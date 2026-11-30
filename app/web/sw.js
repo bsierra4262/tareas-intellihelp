@@ -55,7 +55,8 @@ self.paginaSinConexion = function paginaSinConexion(urlPedida) {
     ? { titulo: 'No connection', texto: 'Tareas IntelliHelp can’t reach the server. Check your connection and try again.', boton: 'Try again' }
     : { titulo: 'Sin conexión', texto: 'Tareas IntelliHelp no llega al servidor. Revisá tu conexión y probá de nuevo.', boton: 'Reintentar' };
   const url = new URL(urlPedida, self.location);
-  const destino = url.origin === new URL(self.location).origin ? url.pathname + url.search : '/';
+  // `//otro.test/x` o `/\otro.test` serían una URL de otro origen: las barras del principio se juntan en una.
+  const destino = url.origin === new URL(self.location).origin ? '/' + (url.pathname + url.search).replace(/^[/\\]+/, '') : '/';
   const css = ['fuentes', 'tokens', 'base', 'componentes', 'celular']
     .map((c) => '<link rel="stylesheet" href="' + BASE + 'css/' + c + '.css">').join('');
   const html = '<!doctype html><html lang="' + (en ? 'en' : 'es') + '"><head><meta charset="utf-8">'

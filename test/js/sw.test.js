@@ -224,3 +224,14 @@ test('fetch de una navegación sin red → página Sin conexión; con red, la de
   assert.equal(await ev2.respuesta, red);
   assert.equal(caches.todos.size, 0);
 });
+
+test('página Sin conexión: el enlace Reintentar nunca empieza con // ni /\\ (sería otro origen)', async () => {
+  const { self } = cargarSw('v1');
+  for (const pedida of ['https://tareas.test//evil.test/x?y=1', 'https://tareas.test/%5Cevil.test', 'https://tareas.test///a']) {
+    const html = await self.paginaSinConexion(pedida).text();
+    const href = /<a class="boton boton--primario" href="([^"]*)"/.exec(html)[1];
+    assert.match(href, /^\/(?![/\\])/, `${pedida} → ${href}`);
+  }
+  const normal = await self.paginaSinConexion('https://tareas.test/boards/1?x=2').text();
+  assert.match(normal, /href="\/boards\/1\?x=2"/);
+});
