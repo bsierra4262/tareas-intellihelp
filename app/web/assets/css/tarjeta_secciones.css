@@ -96,6 +96,10 @@ button.checklist__nombre:hover { background: var(--fondo); }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }
 .tarea__casilla:disabled, .campo__casilla:disabled { opacity: 1; cursor: default; }
+/* Alto contraste: la marca (imagen de fondo) no se pinta; la casilla nativa sí usa los colores del sistema. */
+@media (forced-colors: active) {
+  .tarea__casilla, .campo__casilla { appearance: auto; }
+}
 .tarea__casilla { margin: 6px .25rem 0; }
 .tarea__asa { grid-column: 1; }
 .tarea__casilla { grid-column: 2; }

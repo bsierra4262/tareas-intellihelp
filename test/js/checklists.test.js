@@ -61,13 +61,17 @@ test('casillas dibujadas: legibles y deshabilitadas igual de visibles', async ()
   const deshabilitada = regla('.tarea__casilla:disabled, .campo__casilla:disabled');
   assert.match(deshabilitada, /opacity: 1/);
   assert.doesNotMatch(deshabilitada, /color|background|border/);
+  // Alto contraste (forced-colors): la marca es una imagen de fondo y desaparece; vuelve la casilla nativa.
+  assert.match(css, /@media \(forced-colors: active\) \{\s*\.tarea__casilla, \.campo__casilla \{ appearance: auto; \}/);
   // En cada tema: la marca es --sobre-acento (>= 4.5 sobre --acento) y el borde >= 3 sobre la superficie.
-  for (const sel of [':root, [data-tema=claro]', '[data-tema=oscuro]']) {
+  for (const sel of [':root, [data-tema=claro]', '[data-tema=oscuro]', ':root:not([data-tema=claro], [data-tema=oscuro])']) {
     const i = tokens.indexOf(`${sel} {`);
     const b = tokens.slice(i, tokens.indexOf('}', i));
     const v = (n) => new RegExp(`--${n}:\\s*(#[0-9A-Fa-f]{6})`).exec(b)[1];
     assert.equal(`#${marca}`.toUpperCase(), v('sobre-acento').toUpperCase(), `marca = --sobre-acento (${sel})`);
     assert.ok(contraste(`#${marca}`, v('acento')) >= 4.5, sel);
-    assert.ok(contraste(v('borde-control'), v('superficie')) >= 3, sel);
+    for (const fondo of ['superficie', 'columna', 'fondo']) {
+      assert.ok(contraste(v('borde-control'), v(fondo)) >= 3, `borde-control/${fondo} (${sel})`);
+    }
   }
 });
