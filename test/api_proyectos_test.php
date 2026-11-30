@@ -112,6 +112,25 @@ igual(400, $r->status, 'test_project_patch_tipo_invalido_400');
 $r = fx_llamar('PATCH', '/api/projects/10', 2, ['backgroundGradient' => 'no-existe']);
 igual(400, $r->status, 'test_project_patch_gradiente_invalido_400');
 
+// ---- PATCH: quien no ve el proyecto recibe 404 con cualquier cuerpo; sin cambios no se escribe ni se avisa ----
+$antes = q1('SELECT * FROM project WHERE id = 10');
+$cambiosAntes = $cuenta('cambio');
+$enviosAntes = $cuenta('webhook_envio');
+foreach ([[], ['name' => 'Robado'], ['isHidden' => true]] as $cuerpo) {
+    $r = fx_llamar('PATCH', '/api/projects/10', 5, $cuerpo);
+    igual([404, 'Project not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_project_patch_ajeno_404: ' . json_encode($cuerpo));
+    ok(!isset($r->cuerpo['item']), 'test_project_patch_ajeno_404: no devuelve el proyecto ' . json_encode($cuerpo));
+}
+$r = fx_llamar('PATCH', '/api/projects/11', 1, []);
+igual(404, $r->status, 'test_project_patch_ajeno_404: el admin no toca un proyecto privado ajeno');
+igual($antes, q1('SELECT * FROM project WHERE id = 10'), 'test_project_patch_ajeno_404: el proyecto no cambió');
+$r = fx_llamar('PATCH', '/api/projects/10', 2, []);
+igual([200, '10'], [$r->status, $r->cuerpo['item']['id'] ?? null], 'test_project_patch_sin_cambios: el manager recibe el item');
+$r = fx_llamar('PATCH', '/api/projects/10', 2, ['name' => $antes['name'], 'backgroundType' => $antes['background_type']]);
+igual(200, $r->status, 'test_project_patch_sin_cambios: mismos valores 200');
+igual($antes, q1('SELECT * FROM project WHERE id = 10'), 'test_project_patch_sin_cambios: no escribe (updated_at igual)');
+igual([$cambiosAntes, $enviosAntes], [$cuenta('cambio'), $cuenta('webhook_envio')], 'test_project_patch_sin_cambios: ni projectUpdate ni webhook');
+
 // ---- PATCH: nombre y fondos ----
 $r = fx_llamar('PATCH', '/api/projects/10', 2, ['name' => 'Nuevo', 'description' => 'Desc']);
 igual(200, $r->status, 'test_project_patch_nombre: 200');
@@ -164,7 +183,7 @@ $r = fx_llamar('PATCH', '/api/projects/10', 1, ['ownerProjectManagerId' => '100'
 igual(200, $r->status, 'test_dueno_ultimo_manager: 200');
 igual('100', $r->cuerpo['item']['ownerProjectManagerId'] ?? null, 'test_dueno_ultimo_manager: item.ownerProjectManagerId');
 $r = fx_llamar('PATCH', '/api/projects/10', 1, ['ownerProjectManagerId' => '100']);
-igual(403, $r->status, 'test_dueno_admin_ya_sin_acceso: tras ser privado el admin ya no es parte (403)');
+igual(404, $r->status, 'test_dueno_admin_ya_sin_acceso: tras ser privado el admin ya no lo ve (404)');
 
 // ---- Imágenes de fondo ----
 $r = fx_llamar('POST', '/api/projects/10/background-images', 4, null, pr_subida("$IMG/chico.png", 'f.png'));

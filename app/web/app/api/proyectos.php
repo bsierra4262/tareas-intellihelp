@@ -250,9 +250,15 @@ function actualizar_proyecto(array $proyecto, array $valores, array $actor): arr
     // Los usuarios que ven el proyecto antes del cambio: si deja de ser compartido, los admins ajenos lo pierden.
     $antes = $nuevoDueno !== null ? array_merge(usuarios_relacionados_proyecto($pid), admins_del_proyecto($proyecto)) : [];
 
-    $nuevo = actualizar_fila('project', $pid, $valores);   // $valores nunca queda vacío: el bloque de fondo siempre escribe algo
-    emitir_evento('projectUpdate', ['item' => presentar('project', $nuevo)], ['item' => presentar('project', $proyecto)], $actor,
-        ['boards' => [], 'project' => $pid, 'users' => []]);
+    // Sólo lo que de verdad cambia: un PATCH sin cambios (o sólo isFavorite) no escribe ni avisa.
+    $valores = array_filter($valores, fn($v, $col) => !proyecto_mismo_valor($proyecto[$col] ?? null, $v), ARRAY_FILTER_USE_BOTH);
+    if ($valores === []) {
+        $nuevo = $proyecto;
+    } else {
+        $nuevo = actualizar_fila('project', $pid, $valores);
+        emitir_evento('projectUpdate', ['item' => presentar('project', $nuevo)], ['item' => presentar('project', $proyecto)], $actor,
+            ['boards' => [], 'project' => $pid, 'users' => []]);
+    }
     if ($nuevoDueno !== null) {
         $perdieron = array_values(array_diff(array_unique($antes), usuarios_relacionados_proyecto($pid)));
         if ($perdieron !== []) {
@@ -278,6 +284,13 @@ function actualizar_proyecto(array $proyecto, array $valores, array $actor): arr
     return $nuevo;
 }
 
+/** ¿El valor nuevo de una columna de project es el que ya tiene? (la base devuelve texto; bool e int se comparan como 0/1) */
+function proyecto_mismo_valor(mixed $actual, mixed $nuevo): bool {
+    if ($actual === null || $nuevo === null) { return $actual === $nuevo; }
+    if (is_bool($nuevo)) { $nuevo = (int)$nuevo; }
+    return (string)$actual === (string)$nuevo;
+}
+
 function api_proyecto_actualizar(array $params): never {
     $u = usuario_api();
     $uid = (string)$u['id'];
@@ -296,6 +309,12 @@ function api_proyecto_actualizar(array $params): never {
     if ($proyecto === null) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
 
     $esManager = es_manager($uid, $in['id']);
+    // Quien no ve el proyecto (ni manager, ni miembro de uno de sus boards, ni admin con el proyecto compartido)
+    // recibe 404, pida lo que pida: Planka acá deja pasar un cuerpo vacío y devuelve el proyecto.
+    if (!$esManager && !(es_admin($u) && $proyecto['owner_project_manager_id'] === null)
+        && (int)qv('SELECT COUNT(*) FROM board_membership WHERE project_id = ? AND user_id = ?', [$in['id'], $uid]) === 0) {
+        error_api(404, 'E_NOT_FOUND', 'Project not found');
+    }
     $permitidas = ['id', 'isFavorite'];
     if ($proyecto['owner_project_manager_id'] !== null) {
         if ($esManager) {
@@ -324,11 +343,6 @@ function api_proyecto_actualizar(array $params): never {
         $valores['background_image'] = $imagen;
     } elseif (array_key_exists('backgroundImageId', $in)) {
         $valores['background_image_id'] = null;
-    }
-
-    if (array_key_exists('isFavorite', $in) && (!es_admin($u) || $proyecto['owner_project_manager_id'] !== null) && !$esManager
-        && (int)qv('SELECT COUNT(*) FROM board_membership WHERE project_id = ? AND user_id = ?', [$in['id'], $uid]) === 0) {
-        error_api(404, 'E_NOT_FOUND', 'Project not found');
     }
 
     foreach (['name' => 'name', 'description' => 'description', 'backgroundType' => 'background_type',

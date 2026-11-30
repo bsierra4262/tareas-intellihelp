@@ -91,6 +91,20 @@ function usuarios_relacionados_board(string $boardId, string $proyectoId): array
     ))));
 }
 
+/**
+ * Alcance de un evento de board (boardCreate/Update/Delete): el board y, por usuario, los relacionados con ese
+ * board (getBoardRelatedUserIds de Planka) más los admins si el proyecto es compartido (lo ven en la pantalla
+ * de proyectos). Nunca por proyecto: el miembro de un board hermano no tiene que enterarse.
+ */
+function alcance_board(string $boardId, string $proyectoId): array {
+    $usuarios = usuarios_relacionados_board($boardId, $proyectoId);
+    if (q1('SELECT id FROM project WHERE id = ? AND owner_project_manager_id IS NULL', [$proyectoId]) !== null) {
+        $admins = q("SELECT id FROM user_account WHERE role = 'admin' AND is_deactivated = 0")->fetchAll(PDO::FETCH_COLUMN);
+        $usuarios = array_values(array_unique([...$usuarios, ...array_map('strval', $admins)]));
+    }
+    return ['boards' => [$boardId], 'project' => null, 'users' => $usuarios];
+}
+
 /** Una fila de `cambio` por board, otra por el proyecto (si hay) y una por usuario (esas solo con user_id). */
 function anotar_cambio(string $evento, array $data, array $alcance): void {
     $destinos = [];
@@ -99,11 +113,46 @@ function anotar_cambio(string $evento, array $data, array $alcance): void {
     foreach (array_unique(array_map('strval', $alcance['users'] ?? [])) as $u) { $destinos[] = [null, null, $u]; }
     if ($destinos === []) { return; }
 
-    $datos = json_evento($data);
+    // El feed no lleva lo privado de otros usuarios (el webhook sí): sólo la fila de ese mismo usuario o la de un admin.
+    $admins = [];
+    $usuariosDestino = array_values(array_filter(array_column($destinos, 2), fn($u) => $u !== null));
+    if ($usuariosDestino !== [] && cambio_lleva_usuarios($evento, $data)) {
+        $marcas = implode(', ', array_fill(0, count($usuariosDestino), '?'));
+        $admins = array_map('strval', q("SELECT id FROM user_account WHERE role = 'admin' AND id IN ($marcas)", $usuariosDestino)
+            ->fetchAll(PDO::FETCH_COLUMN));
+    }
+    $publico = json_evento(cambio_sin_privados($evento, $data, null));
     $filas = implode(', ', array_fill(0, count($destinos), '(?, ?, ?, ?, ?, UTC_TIMESTAMP(3))'));
     $valores = [];
-    foreach ($destinos as [$b, $p, $u]) { array_push($valores, $b, $p, $u, $evento, $datos); }
+    foreach ($destinos as [$b, $p, $u]) {
+        $datos = $u === null || !cambio_lleva_usuarios($evento, $data) ? $publico
+            : (in_array($u, $admins, true) ? json_evento($data) : json_evento(cambio_sin_privados($evento, $data, $u)));
+        array_push($valores, $b, $p, $u, $evento, $datos);
+    }
     q("INSERT INTO cambio (board_id, project_id, user_id, evento, datos, creado) VALUES $filas", $valores);
+}
+
+/** Campos de un usuario que sólo ven él mismo y los admins (presentar_usuario con un usuario actual ajeno). */
+function campos_privados_usuario(): array {
+    return array_merge(['email', 'apiKeyPrefix', 'isSsoUser', 'isDefaultAdmin', 'lockedFieldNames'], PRESENTAR_PERSONALES);
+}
+
+/** ¿El evento trae usuarios presentados (item de un user* o included.users)? */
+function cambio_lleva_usuarios(string $evento, array $data): bool {
+    return str_starts_with($evento, 'user') || !empty($data['included']['users']);
+}
+
+/** $data sin los campos privados de los usuarios que trae, salvo los de $dueno (el destinatario de esa fila). */
+function cambio_sin_privados(string $evento, array $data, ?string $dueno): array {
+    $recortar = function ($usuario) use ($dueno) {
+        if (!is_array($usuario) || ($dueno !== null && (string)($usuario['id'] ?? '') === $dueno)) { return $usuario; }
+        return array_diff_key($usuario, array_flip(campos_privados_usuario()));
+    };
+    if (str_starts_with($evento, 'user') && isset($data['item'])) { $data['item'] = $recortar($data['item']); }
+    if (isset($data['included']['users']) && is_array($data['included']['users'])) {
+        $data['included']['users'] = array_map($recortar, $data['included']['users']);
+    }
+    return $data;
 }
 
 /** ¿Este webhook quiere el evento? Mismo filtro que Planka (sin url, excludedEvents, events). */

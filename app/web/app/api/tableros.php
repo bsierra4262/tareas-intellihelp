@@ -108,7 +108,7 @@ function api_tablero_crear(array $params): never {
     $item = presentar('board', q1('SELECT * FROM board WHERE id = ?', [$boardId]));
     $membresia = presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$membresiaId]));
     emitir_evento('boardCreate', ['item' => $item, 'included' => ['projects' => [presentar('project', $proyecto)], 'boardMemberships' => [$membresia]]],
-        null, $u, ['boards' => [$boardId], 'project' => $in['projectId'], 'users' => []]);
+        null, $u, alcance_board($boardId, $in['projectId']));   // después del commit: ya incluye al creador
     json(200, [
         'item' => $item,
         'included' => ['boardMemberships' => [$membresia]],
@@ -127,7 +127,7 @@ function api_tablero_borrar(array $params): never {
     $camino = camino_board($in['id']);
     if ($camino === null || !es_manager((string)$u['id'], (string)$camino['project']['id'])) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
     $board = $camino['board'];
-    $relacionados = usuarios_relacionados_board($in['id'], (string)$camino['project']['id']);   // antes de borrar las membresías
+    $alcance = alcance_board($in['id'], (string)$camino['project']['id']);   // antes de borrar las membresías
 
     en_transaccion(function () use ($in) {
         $listas = ids_en('list', 'board_id', [$in['id']]);
@@ -148,7 +148,7 @@ function api_tablero_borrar(array $params): never {
     });
     $item = presentar('board', $board);
     emitir_evento('boardDelete', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])]]], null, $u,
-        ['boards' => [$in['id']], 'project' => (string)$camino['project']['id'], 'users' => $relacionados]);
+        $alcance);
     json(200, ['item' => $item]);
 }
 
@@ -194,7 +194,7 @@ function api_tablero_actualizar(array $params): never {
         if (array_key_exists($campo, $in)) { $valores[$columna] = $in[$campo]; }
     }
 
-    $alcance = ['boards' => [$in['id']], 'project' => $pid, 'users' => []];
+    $alcance = alcance_board($in['id'], $pid);
     $nuevo = $board;
     if ($valores !== []) {
         if (isset($valores['position'])) {
@@ -203,7 +203,7 @@ function api_tablero_actualizar(array $params): never {
             $valores['position'] = $lugar['position'];
             foreach ($lugar['repositions'] as $r) {
                 actualizar_fila('board', $r['id'], ['position' => $r['position']]);
-                emitir_cambio('boardUpdate', ['item' => ['id' => $r['id'], 'position' => $r['position']]], $alcance);
+                emitir_cambio('boardUpdate', ['item' => ['id' => $r['id'], 'position' => $r['position']]], alcance_board((string)$r['id'], $pid));
             }
         }
         $nuevo = actualizar_fila('board', $in['id'], $valores);

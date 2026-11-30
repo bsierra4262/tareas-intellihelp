@@ -279,6 +279,7 @@ const QUERIES = ['GET /api/search' => '?q=MUNDO', 'GET /api/changes' => '?since=
 /** Segundas variantes de cuerpo: las claves que Planka deja tocar a cualquiera que VEA el objeto. */
 const CUERPOS_EXTRA = [
     ['PATCH', '/api/projects/:id', ['isFavorite' => true]],
+    ['PATCH', '/api/projects/:id', []],   // sin claves: antes pasaba el filtro de permitidas y devolvía el proyecto
     ['PATCH', '/api/boards/:id', ['isSubscribed' => true]],
     ['PATCH', '/api/cards/:id', ['isSubscribed' => true]],
     ['PATCH', '/api/cards/:id', ['listId' => '201', 'position' => 65536]],

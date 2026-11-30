@@ -133,8 +133,9 @@ igual($esperados, $secuencia($esperados), 'test_rutas_plan1_emiten: cambio regis
 // Alcance y datos de algunos eventos
 $ev = fn(string $e) => q('SELECT * FROM cambio WHERE evento = ? ORDER BY id', [$e])->fetchAll();
 $f = $ev('boardCreate');
-igual([[(string)$board, null], [null, (string)$proy]], array_map(fn($x) => [$x['board_id'] === null ? null : (string)$x['board_id'],
-    $x['project_id'] === null ? null : (string)$x['project_id']], $f), 'test_rutas_plan1_emiten: boardCreate va al board y al proyecto');
+igual([[(string)$board, null, null], [null, null, '1']], array_map(fn($x) => [$x['board_id'] === null ? null : (string)$x['board_id'],
+    $x['project_id'] === null ? null : (string)$x['project_id'], $x['user_id'] === null ? null : (string)$x['user_id']], $f),
+    'test_rutas_plan1_emiten: boardCreate va al board y a sus relacionados (no a todo el proyecto)');
 $d = json_decode($f[0]['datos'], true);
 igual([(string)$board, ['projects', 'boardMemberships']], [$d['item']['id'], array_keys($d['included'])],
     'test_rutas_plan1_emiten: boardCreate con included de Planka');

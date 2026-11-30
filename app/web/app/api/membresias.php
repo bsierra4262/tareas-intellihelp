@@ -96,7 +96,9 @@ function api_board_membership_crear(array $params): never {
     $item = presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$id]));
     emitir_evento('boardMembershipCreate', ['item' => $item, 'included' => [
         'users' => [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)], 'boards' => [presentar('board', $board)],
-    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => (string)$proyecto['id'], 'users' => []]);
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => null,
+        'users' => array_values(array_unique([$in['userId'], ...array_map('strval', q('SELECT user_id FROM project_manager WHERE project_id = ?',
+            [$proyecto['id']])->fetchAll(PDO::FETCH_COLUMN))]))]);
     json(200, ['item' => $item]);
 }
 

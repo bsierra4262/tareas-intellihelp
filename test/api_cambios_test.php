@@ -169,3 +169,61 @@ ca_base();
 ca_cambio(1, 1, null, null, 'cardUpdate', 8 * 86400); ca_cambio(2, 1, null, null, 'cardUpdate', 6 * 86400);
 igual(1, purgar_cambios(), 'purgar_cambios: borra las filas de más de 7 días');
 igual(['2'], array_map('strval', q('SELECT id FROM cambio')->fetchAll(PDO::FETCH_COLUMN)), 'purgar_cambios: quedan las recientes');
+
+// --- test_cambios_board_hermano: los eventos de un board no llegan a los miembros de otro board del proyecto ---
+ca_base();
+fx_usuario(4); fx_usuario(5, 'projectOwner'); fx_usuario(6); fx_usuario(7, 'admin');
+fx_manager(2, 1, 5);
+fx_membresia(4, 1, 1, 4);   // el 4 solo ve el board 1
+$asentar = fn() => q('UPDATE cambio SET creado = creado - INTERVAL 2 SECOND');
+$r = fx_llamar('PATCH', '/api/boards/2', 5, ['name' => 'Board 2 renombrado']);
+igual(200, $r->status, 'test_cambios_board_hermano: el manager renombra el board 2');
+$r = fx_llamar('POST', '/api/projects/1/boards', 5, ['position' => 1, 'name' => 'Board nuevo']);
+igual(200, $r->status, 'test_cambios_board_hermano: el manager crea un board');
+$nuevoBoard = (string)$r->cuerpo['item']['id'];
+$r = fx_llamar('POST', '/api/boards/2/board-memberships', 5, ['userId' => '6', 'role' => 'editor']);
+igual(200, $r->status, 'test_cambios_board_hermano: el manager suma al 6 al board 2');
+$r = fx_llamar('DELETE', "/api/boards/$nuevoBoard", 5);
+igual(200, $r->status, 'test_cambios_board_hermano: el manager borra el board nuevo');
+$asentar();
+[, $c] = ca_get('/api/changes?since=0', 4);
+igual([], array_column($c['items'], 'event'), 'test_cambios_board_hermano: el miembro del board 1 no recibe nada de los boards 2 y nuevo');
+[, $c] = ca_get('/api/boards/1/changes?since=0', 4);
+igual([], array_column($c['items'], 'event'), 'test_cambios_board_hermano: tampoco por el feed del board 1');
+[, $c] = ca_get('/api/changes?since=0', 1);
+ok(in_array('boardUpdate', array_column($c['items'], 'event'), true) && !in_array('boardCreate', array_column($c['items'], 'event'), true),
+    'test_cambios_board_hermano: el miembro del board 2 recibe su boardUpdate y no el boardCreate ajeno');
+[, $c] = ca_get('/api/changes?since=0', 6);
+igual(['boardMembershipCreate'], array_column($c['items'], 'event'), 'test_cambios_board_hermano: el usuario agregado recibe su boardMembershipCreate');
+[, $c] = ca_get('/api/changes?since=0', 7);
+$deBoard = array_values(array_unique(array_intersect(array_column($c['items'], 'event'), ['boardCreate', 'boardUpdate', 'boardDelete'])));
+sort($deBoard);
+igual(['boardCreate', 'boardDelete', 'boardUpdate'], $deBoard, 'test_cambios_board_hermano: el admin ve los eventos de board de un proyecto compartido');
+[, $c] = ca_get('/api/changes?since=0', 5);
+igual(4, count(array_intersect(['boardCreate', 'boardUpdate', 'boardDelete', 'boardMembershipCreate'], array_column($c['items'], 'event'))),
+    'test_cambios_board_hermano: el manager recibe los cuatro eventos');
+
+// --- test_cambios_sin_datos_privados: el feed de un no admin nunca trae el email (ni la apiKeyPrefix) de otro usuario ---
+ca_base();
+fx_usuario(4); fx_usuario(5, 'projectOwner'); fx_usuario(6); fx_usuario(7, 'admin');
+fx_manager(2, 1, 5);
+fx_membresia(4, 1, 1, 4);
+q('DELETE FROM webhook');
+fx_insertar('webhook', ['id' => 500, 'name' => 'oyente', 'url' => 'https://o.example/h', 'created_at' => '2026-01-01 10:00:00.000']);
+$r = fx_llamar('POST', '/api/boards/1/board-memberships', 5, ['userId' => '6', 'role' => 'viewer']);
+igual(200, $r->status, 'test_cambios_sin_datos_privados: se suma al 6 al board 1');
+$r = fx_llamar('PATCH', '/api/users/6', 7, ['name' => 'Seis']);
+igual(200, $r->status, 'test_cambios_sin_datos_privados: el admin renombra al 6');
+$asentar();
+$todo = function (int $u, string $path) { [, $c] = ca_get($path, $u); return json_encode($c['items']); };
+foreach ([[4, '/api/boards/1/changes?since=0'], [4, '/api/changes?since=0'], [1, '/api/boards/1/changes?since=0'], [5, '/api/changes?since=0']] as [$u, $p]) {
+    $j = $todo($u, $p);
+    ok(!str_contains($j, 'u6@x.com') && !str_contains($j, '"email"') && !str_contains($j, 'apiKeyPrefix'),
+        "test_cambios_sin_datos_privados: usuario $u en $p no ve email ni apiKeyPrefix");
+}
+ok(str_contains($todo(4, '/api/boards/1/changes?since=0'), 'boardMembershipCreate'), 'test_cambios_sin_datos_privados: el miembro sí recibe el boardMembershipCreate');
+ok(str_contains($todo(6, '/api/changes?since=0'), 'u6@x.com'), 'test_cambios_sin_datos_privados: el propio usuario ve su email');
+ok(str_contains($todo(7, '/api/changes?since=0'), 'u6@x.com'), 'test_cambios_sin_datos_privados: un admin ve el email');
+ok(str_contains((string)qv("SELECT cuerpo FROM webhook_envio WHERE cuerpo LIKE '%boardMembershipCreate%'"), 'u6@x.com'),
+    'test_cambios_sin_datos_privados: el webhook sigue con la forma completa (con email)');
+q('DELETE FROM webhook');
