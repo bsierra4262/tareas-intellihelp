@@ -373,19 +373,36 @@ function api_usuario_api_key(array $params): never {
     $previa = usuario_o_404($in['id']);
 
     $k = generar_api_key();
-    $nueva = actualizar_fila('user_account', $in['id'], ['api_key_prefix' => $k['prefijo'], 'api_key_hash' => hash('sha256', $k['clave'])]);
-    q('UPDATE user_account SET api_key_created_at = UTC_TIMESTAMP(3) WHERE id = ?', [$in['id']]);
+    $nueva = en_transaccion(function () use ($in, $k) {
+        actualizar_fila('user_account', $in['id'], ['api_key_prefix' => $k['prefijo'], 'api_key_hash' => hash('sha256', $k['clave'])]);
+        q('UPDATE user_account SET api_key_created_at = UTC_TIMESTAMP(3) WHERE id = ?', [$in['id']]);
+        return q1('SELECT * FROM user_account WHERE id = ?', [$in['id']]);
+    });
     emitir_usuario('userUpdate', $nueva, $previa, $u);
     json(200, ['item' => presentar('user_account', $nueva, $u), 'included' => ['apiKey' => $k['clave']]]);
 }
 
+/** Borra un proyecto sin boards con lo que cuelga de él (mismas tablas que DELETE /api/projects/:id). */
+function borrar_proyecto_vacio(string $proyectoId): void {
+    q('DELETE FROM project_favorite WHERE project_id = ?', [$proyectoId]);
+    q('DELETE FROM project_manager WHERE project_id = ?', [$proyectoId]);
+    q('DELETE FROM background_image WHERE project_id = ?', [$proyectoId]);
+    $grupos = ids_en('base_custom_field_group', 'project_id', [$proyectoId]);
+    borrar_en('custom_field', 'base_custom_field_group_id', $grupos);
+    borrar_en('custom_field_group', 'base_custom_field_group_id', $grupos);
+    borrar_en('base_custom_field_group', 'id', $grupos);
+    q('DELETE FROM project WHERE id = ?', [$proyectoId]);
+}
+
 /**
  * Borra lo que cuelga del usuario (delete-related de Planka + ruling F20: sin FKs en el esquema).
- * Devuelve los proyectos que se quedaron sin ningún manager.
+ * Los proyectos privados que le pertenecen (sin boards: lo verifica quien llama) se borran enteros.
+ * Devuelve los proyectos compartidos que se quedaron sin ningún manager.
  */
-function borrar_relacionados_usuario(string $id): array {
+function borrar_relacionados_usuario(string $id, array $privados): array {
     $managers = q('SELECT id, project_id FROM project_manager WHERE user_id = ?', [$id])->fetchAll();
-    $proyectos = array_values(array_unique(array_map('strval', array_column($managers, 'project_id'))));
+    $proyectos = array_values(array_diff(array_unique(array_map('strval', array_column($managers, 'project_id'))), $privados));
+    foreach ($privados as $p) { borrar_proyecto_vacio($p); }
     foreach (['identity_provider_user', 'session', 'project_favorite', 'project_manager', 'board_membership', 'board_subscription',
         'card_subscription', 'card_membership', 'notification', 'notification_service', 'api_uso', 'recordatorio_enviado'] as $t) {
         q("DELETE FROM `$t` WHERE user_id = ?", [$id]);
@@ -393,9 +410,6 @@ function borrar_relacionados_usuario(string $id): array {
     foreach ([['card', 'creator_user_id'], ['attachment', 'creator_user_id'], ['action', 'user_id'], ['comment', 'user_id'],
         ['notification', 'creator_user_id'], ['task', 'assignee_user_id']] as [$t, $c]) {
         q("UPDATE `$t` SET `$c` = NULL WHERE `$c` = ?", [$id]);
-    }
-    foreach ($managers as $m) {
-        q('UPDATE project SET owner_project_manager_id = NULL WHERE owner_project_manager_id = ?', [$m['id']]);
     }
     return array_values(array_filter($proyectos,
         fn($p) => (int)qv('SELECT COUNT(*) FROM project_manager WHERE project_id = ?', [$p]) === 0));
@@ -410,15 +424,35 @@ function api_usuario_borrar(array $params): never {
     $defecto = (string)(config_app()['admin_defecto_email'] ?? '');
     if ($defecto !== '' && $usuario['email'] === $defecto) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
 
-    $relacionados = array_map('strval', array_merge(
-        q('SELECT user_id FROM project_manager WHERE project_id IN (SELECT project_id FROM project_manager WHERE user_id = ?)', [$in['id']])->fetchAll(PDO::FETCH_COLUMN),
-    ));
-    $huerfanos = en_transaccion(function () use ($in) {
-        $h = borrar_relacionados_usuario($in['id']);
+    // Proyectos privados del usuario (dueño = uno de sus managers): Planka los borra. Con boards no se toca nada.
+    $privados = array_map('strval', q('SELECT p.id FROM project p JOIN project_manager m ON m.id = p.owner_project_manager_id
+        WHERE m.user_id = ? ORDER BY p.id', [$in['id']])->fetchAll(PDO::FETCH_COLUMN));
+    foreach ($privados as $p) {
+        if ((int)qv('SELECT COUNT(*) FROM board WHERE project_id = ?', [$p]) > 0) {
+            error_api(422, 'E_UNPROCESSABLE_ENTITY', 'User owns private projects with boards');
+        }
+    }
+    // Antes de borrar: después ya no hay a quién avisar.
+    $relacionados = array_map('strval', q('SELECT user_id FROM project_manager WHERE project_id IN
+        (SELECT project_id FROM project_manager WHERE user_id = ?)', [$in['id']])->fetchAll(PDO::FETCH_COLUMN));
+    $datosPrivados = [];
+    foreach ($privados as $p) {
+        $datosPrivados[$p] = [
+            'fila' => q1('SELECT * FROM project WHERE id = ?', [$p]),
+            'usuarios' => usuarios_relacionados_proyecto($p),
+            'fondos' => array_column(q('SELECT uploaded_file_id FROM background_image WHERE project_id = ?', [$p])->fetchAll(), 'uploaded_file_id'),
+        ];
+    }
+    $huerfanos = en_transaccion(function () use ($in, $privados) {
+        $h = borrar_relacionados_usuario($in['id'], $privados);
         q('DELETE FROM user_account WHERE id = ?', [$in['id']]);
-        // Un proyecto que se queda sin managers pasa a manejarlo quien borró (lonelyProjects de Planka).
         return $h;
     });
+    foreach ($datosPrivados as $p => $d) {
+        foreach ($d['fondos'] as $archivo) { soltar_uploaded_file((string)$archivo); }
+        emitir_evento('projectDelete', ['item' => presentar('project', $d['fila'])], null, $u,
+            ['boards' => [], 'project' => (string)$p, 'users' => array_values(array_diff($d['usuarios'], [$in['id']]))]);
+    }
     $avatar = presentar_valor($usuario['avatar'] ?? null, 'json');
     if (is_array($avatar) && isset($avatar['uploadedFileId'])) { soltar_uploaded_file((string)$avatar['uploadedFileId']); }
 

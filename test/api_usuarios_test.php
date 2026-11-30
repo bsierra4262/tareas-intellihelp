@@ -248,6 +248,19 @@ $av2 = presentar_valor(q1('SELECT avatar FROM user_account WHERE id = 2')['avata
 // ---- Borrar ----
 $r = fx_llamar('DELETE', '/api/users/4', 2);
 igual(404, $r->status, 'users_borrar_no_admin: 404 pelado');
+// dueño de un proyecto privado con un board: 422 y no se toca nada
+fx_proyecto(9, 'PrivadoConBoard', null);
+fx_manager(9, 9, 4);
+q('UPDATE project SET owner_project_manager_id = 9 WHERE id = 9');
+fx_board(9, 9);
+$r = fx_llamar('DELETE', '/api/users/4', 1);
+igual(422, $r->status, 'borrar_usuario_privado_con_boards: 422');
+igual(['code' => 'E_UNPROCESSABLE_ENTITY', 'message' => 'User owns private projects with boards'], $r->cuerpo, 'borrar_usuario_privado_con_boards: cuerpo');
+igual(1, $cuenta('user_account', 'id = 4'), 'borrar_usuario_privado_con_boards: el usuario sigue');
+igual(2, $cuenta('project', 'id = 9 AND owner_project_manager_id = 9') + $cuenta('project_manager', 'id = 9'), 'borrar_usuario_privado_con_boards: proyecto y manager intactos');
+q('DELETE FROM board WHERE project_id = 9');
+q('DELETE FROM project WHERE id = 9');
+q('DELETE FROM project_manager WHERE id = 9');
 fx_proyecto(1, 'P', null);
 fx_manager(1, 1, 2);
 fx_proyecto(2, 'Privado', null);
@@ -273,8 +286,12 @@ foreach (['board_membership', 'project_manager', 'card_membership', 'card_subscr
 }
 igual(0, $cuenta('user_account', 'id = 2'), 'borrar_usuario_cascada: el usuario ya no existe');
 igual(1, $cuenta('card', 'id = 1 AND creator_user_id IS NULL'), 'borrar_usuario_cascada: la tarjeta queda con creador NULL');
-igual(null, q1('SELECT owner_project_manager_id AS o FROM project WHERE id = 2')['o'], 'borrar_usuario_cascada: el proyecto privado pierde el dueño');
-igual(1, $cuenta('project_manager', 'project_id = 2 AND user_id = 1'), 'borrar_usuario: el proyecto sin managers pasa al admin que borró');
+igual(0, $cuenta('project', 'id = 2'), 'borrar_usuario_privado_sin_boards: el proyecto privado se borra');
+igual(0, $cuenta('project_manager', 'project_id = 2'), 'borrar_usuario_privado_sin_boards: ningún admin pasa a ser su manager');
+$r = fx_llamar('GET', '/api/projects/2', 7);
+igual(404, $r->status, 'borrar_usuario_privado_sin_boards: otro admin no lo puede leer');
+igual(1, $cuenta('cambio', "evento = 'projectDelete'"), 'borrar_usuario_privado_sin_boards: emite projectDelete');
+igual(1, $cuenta('project_manager', 'project_id = 1 AND user_id = 1'), 'borrar_usuario: el proyecto compartido sin managers pasa al admin que borró');
 igual(0, $cuenta('uploaded_file', 'id = ?', [$av2['uploadedFileId']]), 'borrar_usuario: suelta el avatar');
 ok(!is_dir(dir_uploaded_file('userAvatar', $av2['uploadedFileId'])), 'borrar_usuario: borra la carpeta del avatar');
 ok($cuenta('cambio', "evento = 'userDelete'") > 0, 'borrar_usuario: emite userDelete');
