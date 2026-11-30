@@ -100,6 +100,71 @@ function api_board_membership_crear(array $params): never {
     json(200, ['item' => $item]);
 }
 
+/** PATCH /api/board-memberships/:id — sólo un manager del proyecto. */
+function api_board_membership_actualizar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, [
+        'id' => ['tipo' => 'id', 'requerido' => true],
+        'role' => ['en' => ['editor', 'viewer']],
+        'canComment' => ['tipo' => 'boolean', 'nulo' => true],
+    ]);
+    $membresia = q1('SELECT * FROM board_membership WHERE id = ?', [$in['id']]);
+    $camino = $membresia === null ? null : camino_board((string)$membresia['board_id']);
+    if ($camino === null || !es_manager((string)$u['id'], (string)$camino['project']['id'])) {
+        error_api(404, 'E_NOT_FOUND', 'Board membership not found');
+    }
+    ['board' => $board, 'project' => $proyecto] = $camino;
+
+    // normalizeValues de Planka: editor => canComment null; viewer => false si queda sin valor.
+    $rol = $in['role'] ?? $membresia['role'];
+    $puedeComentar = array_key_exists('canComment', $in) ? $in['canComment'] : $membresia['can_comment'];
+    $puedeComentar = $rol === 'editor' ? null : ($puedeComentar === null ? false : (bool)$puedeComentar);
+    $valores = [];
+    if ($rol !== $membresia['role']) { $valores['role'] = $rol; }
+    if ($puedeComentar !== ($membresia['can_comment'] === null ? null : (bool)$membresia['can_comment'])) { $valores['can_comment'] = $puedeComentar; }
+
+    $nueva = $valores === [] ? $membresia : actualizar_fila('board_membership', $in['id'], $valores);
+    emitir_evento('boardMembershipUpdate', ['item' => presentar('board_membership', $nueva), 'included' => [
+        'projects' => [presentar('project', $proyecto)], 'boards' => [presentar('board', $board)],
+    ]], ['item' => presentar('board_membership', $membresia)], $u,
+        ['boards' => [(string)$board['id']], 'project' => null, 'users' => [(string)$membresia['user_id']]]);
+    json(200, ['item' => presentar('board_membership', $nueva)]);
+}
+
+/** DELETE /api/board-memberships/:id — un manager del proyecto o el propio miembro (salir del board). */
+function api_board_membership_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['id' => ['tipo' => 'id', 'requerido' => true]]);
+    $membresia = q1('SELECT * FROM board_membership WHERE id = ?', [$in['id']]);
+    $camino = $membresia === null ? null : camino_board((string)$membresia['board_id']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Board membership not found'); }
+    ['board' => $board, 'project' => $proyecto] = $camino;
+    if ((string)$membresia['user_id'] !== (string)$u['id'] && !es_manager((string)$u['id'], (string)$proyecto['id'])) {
+        error_api(404, 'E_NOT_FOUND', 'Board membership not found');
+    }
+
+    $usuarioId = (string)$membresia['user_id'];
+    $usuario = q1('SELECT * FROM user_account WHERE id = ?', [$usuarioId]);
+    en_transaccion(function () use ($board, $usuarioId, $in) {
+        $tarjetas = ids_en('card', 'board_id', [$board['id']]);
+        q('DELETE FROM board_subscription WHERE board_id = ? AND user_id = ?', [$board['id'], $usuarioId]);
+        if ($tarjetas !== []) {
+            $marcas = marcas(count($tarjetas));
+            q("DELETE FROM card_subscription WHERE user_id = ? AND card_id IN ($marcas)", [$usuarioId, ...$tarjetas]);
+            q("DELETE FROM card_membership WHERE user_id = ? AND card_id IN ($marcas)", [$usuarioId, ...$tarjetas]);
+            q("UPDATE task SET assignee_user_id = NULL WHERE assignee_user_id = ? AND task_list_id IN
+               (SELECT id FROM task_list WHERE card_id IN ($marcas))", [$usuarioId, ...$tarjetas]);
+        }
+        q('DELETE FROM board_membership WHERE id = ?', [$in['id']]);
+    });
+    $item = presentar('board_membership', $membresia);
+    emitir_evento('boardMembershipDelete', ['item' => $item, 'included' => [
+        'users' => $usuario === null ? [] : [presentar('user_account', $usuario)],
+        'projects' => [presentar('project', $proyecto)], 'boards' => [presentar('board', $board)],
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => null, 'users' => [$usuarioId]]);
+    json(200, ['item' => $item]);
+}
+
 /** POST /api/cards/:cardId/card-memberships */
 function api_card_membership_crear(array $params): never {
     $u = usuario_api();

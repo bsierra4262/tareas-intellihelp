@@ -84,11 +84,14 @@ function api_tablero_crear(array $params): never {
         'projectId' => ['tipo' => 'id', 'requerido' => true],
         'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
         'name' => ['max' => 128, 'requerido' => true],
+        'importType' => ['en' => ['trello']],
     ]);
     $proyecto = q1('SELECT * FROM project WHERE id = ?', [$in['projectId']]);
     if ($proyecto === null || !es_manager((string)$u['id'], $in['projectId'])) {
         error_api(404, 'E_NOT_FOUND', 'Project not found');
     }
+    // Decisión propia: la importación de Trello no está hecha (hoy ITHOS no la usa).
+    if (isset($in['importType'])) { error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Invalid import file'); }
 
     $boardId = nuevo_id(); $membresiaId = nuevo_id(); $archivoId = nuevo_id(); $papeleraId = nuevo_id();
     en_transaccion(function () use ($in, $u, $boardId, $membresiaId, $archivoId, $papeleraId) {
@@ -147,4 +150,80 @@ function api_tablero_borrar(array $params): never {
     emitir_evento('boardDelete', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])]]], null, $u,
         ['boards' => [$in['id']], 'project' => (string)$camino['project']['id'], 'users' => $relacionados]);
     json(200, ['item' => $item]);
+}
+
+// ============================================================
+//  PATCH /api/boards/:id — el manager cambia todo; cualquier miembro sólo su suscripción (isSubscribed).
+//  Pedir algo que no le toca da 403 "Not enough rights" (boards/update.js de Planka).
+// ============================================================
+
+const CAMPOS_BOARD_MANAGER = ['position', 'name', 'defaultView', 'defaultCardType', 'limitCardTypesToDefaultOne',
+    'alwaysDisplayCardCreator', 'displayCardAges', 'expandTaskListsByDefault'];
+
+function api_tablero_actualizar(array $params): never {
+    $u = usuario_api();
+    $uid = (string)$u['id'];
+    $in = leer_entrada($params, [
+        'id' => ['tipo' => 'id', 'requerido' => true],
+        'position' => ['tipo' => 'number', 'min' => 0],
+        'name' => ['max' => 128, 'noVacio' => true],
+        'defaultView' => ['en' => ['kanban', 'grid', 'list']],
+        'defaultCardType' => ['en' => ['project', 'story']],
+        'limitCardTypesToDefaultOne' => ['tipo' => 'boolean'],
+        'alwaysDisplayCardCreator' => ['tipo' => 'boolean'],
+        'displayCardAges' => ['tipo' => 'boolean'],
+        'expandTaskListsByDefault' => ['tipo' => 'boolean'],
+        'isSubscribed' => ['tipo' => 'boolean'],
+    ]);
+    $camino = camino_board($in['id']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
+    ['board' => $board, 'project' => $proyecto] = $camino;
+    $pid = (string)$proyecto['id'];
+    $esManager = es_manager($uid, $pid);
+    $esMiembro = membresia_board($uid, $in['id']) !== null;
+    if (!$esManager && !$esMiembro) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
+
+    $permitidas = ['id', ...($esManager ? CAMPOS_BOARD_MANAGER : []), ...($esMiembro ? ['isSubscribed'] : [])];
+    if (array_diff(array_keys($in), $permitidas) !== []) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
+
+    $columnas = ['position' => 'position', 'name' => 'name', 'defaultView' => 'default_view', 'defaultCardType' => 'default_card_type',
+        'limitCardTypesToDefaultOne' => 'limit_card_types_to_default_one', 'alwaysDisplayCardCreator' => 'always_display_card_creator',
+        'displayCardAges' => 'display_card_ages', 'expandTaskListsByDefault' => 'expand_task_lists_by_default'];
+    $valores = [];
+    foreach ($columnas as $campo => $columna) {
+        if (array_key_exists($campo, $in)) { $valores[$columna] = $in[$campo]; }
+    }
+
+    $alcance = ['boards' => [$in['id']], 'project' => $pid, 'users' => []];
+    $nuevo = $board;
+    if ($valores !== []) {
+        if (isset($valores['position'])) {
+            $otros = array_values(array_filter(filas_en('board', 'project_id', [$pid], 'position, id'), fn($b) => (string)$b['id'] !== $in['id']));
+            $lugar = insertar_en_posicion((float)$valores['position'], $otros);
+            $valores['position'] = $lugar['position'];
+            foreach ($lugar['repositions'] as $r) {
+                actualizar_fila('board', $r['id'], ['position' => $r['position']]);
+                emitir_cambio('boardUpdate', ['item' => ['id' => $r['id'], 'position' => $r['position']]], $alcance);
+            }
+        }
+        $nuevo = actualizar_fila('board', $in['id'], $valores);
+        emitir_evento('boardUpdate', ['item' => presentar('board', $nuevo), 'included' => ['projects' => [presentar('project', $proyecto)]]],
+            ['item' => presentar('board', $board)], $u, $alcance);
+    }
+
+    if (array_key_exists('isSubscribed', $in)) {
+        $estaba = q1('SELECT id FROM board_subscription WHERE board_id = ? AND user_id = ?', [$in['id'], $uid]) !== null;
+        if ($in['isSubscribed'] !== $estaba) {
+            if ($in['isSubscribed']) {
+                try { insertar_fila('board_subscription', ['id' => nuevo_id(), 'board_id' => $in['id'], 'user_id' => $uid]); }
+                catch (PDOException $e) { if ((int)($e->errorInfo[1] ?? 0) !== 1062) { throw $e; } }
+            } else {
+                q('DELETE FROM board_subscription WHERE board_id = ? AND user_id = ?', [$in['id'], $uid]);
+            }
+            // Sólo se entera quien cambió su suscripción, y sin webhook (Planka tampoco lo manda).
+            emitir_cambio('boardUpdate', ['item' => ['isSubscribed' => $in['isSubscribed'], 'id' => $in['id']]],
+                ['boards' => [], 'project' => null, 'users' => [$uid]]);
+        }
+    }
+    json(200, ['item' => presentar('board', $nuevo)]);
 }
