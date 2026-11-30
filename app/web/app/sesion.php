@@ -18,6 +18,7 @@ require_once __DIR__ . '/auth_api.php';   // ip_cliente()
 
 const SESION_COOKIE = 'tareas_sesion';
 const SESION_DURACION = 30 * 86400;   // la cookie dura 30 días; el cierre real es deleted_at
+const SESION_VENCE_DIAS = 30;         // la sesión vale 30 días en el servidor, no sólo en la cookie
 const OIDC_COOKIE = 'tareas_oidc';
 const OIDC_COOKIE_TTL = 600;          // 10 minutos para completar el login en ITHub
 
@@ -47,7 +48,8 @@ function cerrar_sesion(string $token): void {
 function usuario_web(): ?array {
     $tok = (string)($_COOKIE[SESION_COOKIE] ?? '');
     return $tok === '' ? null : q1('SELECT u.* FROM session s JOIN user_account u ON u.id = s.user_id
-        WHERE s.access_token = ? AND s.deleted_at IS NULL AND u.is_deactivated = 0', [hash('sha256', $tok)]);
+        WHERE s.access_token = ? AND s.deleted_at IS NULL AND u.is_deactivated = 0
+        AND s.created_at > UTC_TIMESTAMP(3) - INTERVAL ' . SESION_VENCE_DIAS . ' DAY', [hash('sha256', $tok)]);
 }
 
 /** Token CSRF de una sesión: HMAC del token de cookie, sin guardar nada. */

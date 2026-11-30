@@ -225,4 +225,47 @@ igual($antesS, (int)qv('SELECT COUNT(*) FROM session'), 'callback: sin rol no cr
 // oidc_http real sin red: falla suave
 unset($GLOBALS['_oidc_http']);
 igual([], oidc_http('http://127.0.0.1:9/x', ['a' => 'b']), 'oidc_http: sin conexión devuelve []');
+
+// ---- API por cookie: CSRF, cookie vieja y vencimiento ----
+$_SERVER = ['REMOTE_ADDR' => '6.6.6.6', 'HTTP_USER_AGENT' => 'UA'];
+iniciar_sesion(q1('SELECT * FROM user_account WHERE id = 1'));
+$ck = oidc_t_cookie('tareas_sesion')['valor'];
+$csrfOk = csrf_token($ck);
+/** Llama a usuario_api() con cookie y headers; devuelve el status (200 si pasó). */
+function oidc_t_api(string $metodo, string $cookie, array $hdr = []): int {
+    $_COOKIE = ['tareas_sesion' => $cookie];
+    $_SERVER = array_merge(['REMOTE_ADDR' => '6.6.6.6', 'REQUEST_URI' => '/api/projects', 'REQUEST_METHOD' => $metodo], $hdr);
+    try { usuario_api(); return 200; } catch (RespuestaApi $e) { return $e->status; }
+}
+igual(200, oidc_t_api('GET', $ck), 'csrf: GET con cookie no pide token');
+igual(403, oidc_t_api('POST', $ck), 'csrf: POST con cookie sin header da 403');
+igual(403, oidc_t_api('POST', $ck, ['HTTP_X_CSRF_TOKEN' => 'malo']), 'csrf: POST con header incorrecto da 403');
+igual(200, oidc_t_api('POST', $ck, ['HTTP_X_CSRF_TOKEN' => $csrfOk]), 'csrf: POST con header correcto pasa');
+igual(200, oidc_t_api('PATCH', $ck, ['HTTP_X_CSRF_TOKEN' => $csrfOk, 'HTTP_ORIGIN' => 'https://tareas.test']), 'csrf: Origin propio pasa');
+igual(403, oidc_t_api('POST', $ck, ['HTTP_X_CSRF_TOKEN' => $csrfOk, 'HTTP_ORIGIN' => 'https://otra.intellihelp.tech']), 'csrf: Origin de otro subdominio da 403');
+igual(403, oidc_t_api('DELETE', $ck, ['HTTP_X_CSRF_TOKEN' => $csrfOk, 'HTTP_ORIGIN' => 'null']), 'csrf: Origin null da 403');
+$_COOKIE = [];
+$_SERVER = ['REMOTE_ADDR' => '6.6.6.6', 'REQUEST_URI' => '/api/projects', 'REQUEST_METHOD' => 'POST', 'HTTP_X_API_KEY' => 'clave1'];
+try { usuario_api(); $st = 200; } catch (RespuestaApi $e) { $st = $e->status; }
+igual(200, $st, 'csrf: API key en POST sin header sigue andando');
+$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $ck; unset($_SERVER['HTTP_X_API_KEY']);
+try { usuario_api(); $st = 200; } catch (RespuestaApi $e) { $st = $e->status; }
+igual(200, $st, 'csrf: Bearer en POST sin header sigue andando');
+
+// cookie inválida no cuenta como falla
+$antesF = (int)qv('SELECT COUNT(*) FROM api_falla');
+for ($i = 0; $i < 25; $i++) { oidc_t_api('GET', 'cookie-vieja-' . $i); }
+igual($antesF, (int)qv('SELECT COUNT(*) FROM api_falla'), 'cookie inválida: no registra fallas');
+igual(401, oidc_t_api('GET', 'cookie-vieja'), 'cookie inválida: sigue dando 401 (no 429)');
+
+// vencimiento en el servidor
+q('UPDATE session SET created_at = UTC_TIMESTAMP(3) - INTERVAL 31 DAY WHERE access_token = ?', [hash('sha256', $ck)]);
+igual(401, oidc_t_api('GET', $ck), 'vencimiento: sesión de 31 días da 401 por cookie');
+$_COOKIE = []; $_SERVER = ['REMOTE_ADDR' => '6.6.6.7', 'REQUEST_URI' => '/api/projects', 'HTTP_AUTHORIZATION' => 'Bearer ' . $ck];
+try { usuario_api(); $st = 200; } catch (RespuestaApi $e) { $st = $e->status; }
+igual(401, $st, 'vencimiento: sesión de 31 días da 401 por Bearer');
+q('UPDATE session SET created_at = UTC_TIMESTAMP(3) - INTERVAL 29 DAY WHERE access_token = ?', [hash('sha256', $ck)]);
+igual(200, oidc_t_api('GET', $ck), 'vencimiento: sesión de 29 días sigue valiendo');
+igual(null, (function () use ($ck) { $_COOKIE = ['tareas_sesion' => $ck]; q('UPDATE session SET created_at = UTC_TIMESTAMP(3) - INTERVAL 31 DAY WHERE access_token = ?', [hash('sha256', $ck)]); return usuario_web(); })(), 'vencimiento: usuario_web rechaza la de 31 días');
+
 $_COOKIE = []; $_GET = []; $_POST = []; unset($GLOBALS['_config_app']);

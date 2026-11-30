@@ -40,7 +40,8 @@ function auth_por_api_key(string $clave): ?array {
 /** Fila de user_account activo dueño de la sesión con ese token (se guarda su sha256), o null. */
 function auth_por_bearer(string $token): ?array {
     return q1('SELECT u.* FROM session s JOIN user_account u ON u.id = s.user_id
-               WHERE s.access_token = ? AND s.deleted_at IS NULL AND u.is_deactivated = 0', [hash('sha256', $token)]);
+               WHERE s.access_token = ? AND s.deleted_at IS NULL AND u.is_deactivated = 0
+               AND s.created_at > UTC_TIMESTAMP(3) - INTERVAL ' . SESION_VENCE_DIAS . ' DAY', [hash('sha256', $token)]);
 }
 
 /** Token del header Authorization: Bearer (con o sin el prefijo REDIRECT_ de FastCGI), o null. */
@@ -73,10 +74,24 @@ function usuario_api(): array {
         $hayCredencial = true;
         $usuario = auth_por_bearer($token);
     }
-    // Cookie de sesión web (la misma tabla session que el Bearer). SameSite=Lax frena el CSRF de otros sitios.
+    // Cookie de sesión web (misma tabla session que el Bearer). Una cookie vieja o inválida NO cuenta como
+    // falla (sólo da 401): si no, un navegador con sesión cerrada bloquearía la IP compartida de la oficina.
+    $porCookie = false;
     if ($usuario === null && ($tok = (string)($_COOKIE[SESION_COOKIE] ?? '')) !== '') {
-        $hayCredencial = true;
         $usuario = auth_por_bearer($tok);
+        $porCookie = $usuario !== null;
+    }
+    // Con cookie, los métodos que escriben exigen CSRF: token propio y Origin (si viene) igual al de base_url.
+    // Las cookies de *.intellihelp.tech son same-site, así que SameSite=Lax solo no alcanza.
+    if ($porCookie && !in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
+        $csrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        $origen = $_SERVER['HTTP_ORIGIN'] ?? null;
+        $b = parse_url((string)(config_app()['base_url'] ?? ''));
+        $propio = isset($b['scheme'], $b['host']) ? $b['scheme'] . '://' . $b['host'] . (isset($b['port']) ? ':' . $b['port'] : '') : '';
+        if ($csrf === '' || !hash_equals(csrf_token($_COOKIE[SESION_COOKIE]), $csrf)
+            || ($origen !== null && ($propio === '' || $origen !== $propio))) {
+            error_api(403, 'E_FORBIDDEN', 'CSRF token missing or invalid');
+        }
     }
 
     if ($usuario === null) {
