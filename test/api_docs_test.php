@@ -46,7 +46,7 @@ igual($doc, $r2->cuerpo, 'test_docs_iguales: /swagger.json y /api/docs idéntico
 // ---- test_docs_cubre_todas / test_docs_summary_no_vacio ----
 $faltan = []; $sinResumen = []; $sinSeguridad = []; $total = 0;
 foreach ($GLOBALS['_rutas'] as [$metodo, , , $patron]) {
-    if (!str_starts_with($patron, '/api/')) { continue; }
+    if (!str_starts_with($patron, '/api/') || str_starts_with($patron, '/api/_internal/') || $patron === '/api/access-tokens/debug-oidc') { continue; }
     $total++;
     $op = $doc['paths'][docs_path_esperado($patron)][strtolower($metodo)] ?? null;
     if ($op === null) { $faltan[] = "$metodo $patron"; continue; }
@@ -72,3 +72,12 @@ ok(isset($doc['paths']['/api/cards/{cardId}/custom-field-values/customFieldGroup
    'test_docs_param_planka: valores de campos con dos parámetros');
 ok(isset($doc['components']['schemas']['Error']['properties']['code'], $doc['components']['schemas']['Error']['properties']['message']),
    'test_docs_error_schema: Error {code, message}');
+
+// ---- operationId único y sin nombres internos; rutas ocultas ----
+$ids = [];
+foreach ($doc['paths'] as $ops) { foreach ($ops as $o) { $ids[] = $o['operationId'] ?? ''; } }
+igual(count($ids), count(array_unique($ids)), 'test_docs_operation_id: todos distintos');
+igual([], array_values(array_filter($ids, fn($i) => $i === '' || str_contains($i, 'api_'))), 'test_docs_operation_id: sin nombres de handler');
+igual('delete_cards_cardId_card-memberships_userId_userId', $doc['paths']['/api/cards/{cardId}/card-memberships/userId:{userId}']['delete']['operationId'] ?? null, 'test_docs_operation_id: forma método_path');
+$ocultas = array_filter(array_keys($doc['paths']), fn($p) => str_starts_with($p, '/api/_internal') || $p === '/api/access-tokens/debug-oidc');
+igual([], array_values($ocultas), 'test_docs_ocultas: _internal y debug-oidc no aparecen');

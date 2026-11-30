@@ -165,6 +165,18 @@ function docs_parametros(string $patron): array {
     return $m[1];
 }
 
+/** Rutas que no se publican en el documento (siguen registradas): configuración interna y diagnóstico de OIDC. */
+function docs_oculta(string $patron): bool {
+    return str_starts_with($patron, '/api/_internal/') || $patron === '/api/access-tokens/debug-oidc';
+}
+
+/** operationId único a partir del método y el path (get_cards_cardId, delete_cards_cardId_card-memberships_userId_userId). */
+function docs_operation_id(string $metodo, string $path): string {
+    $p = preg_replace('#^/api(/|$)#', '/', $path);
+    $p = preg_replace('/[^A-Za-z0-9-]+/', '_', $p);
+    return strtolower($metodo) . '_' . trim($p, '_');
+}
+
 /** Recurso al que pertenece la ruta (primer segmento después de /api/). */
 function docs_tag(string $path): string {
     if ($path === '/swagger.json' || $path === '/api/docs') { return 'docs'; }
@@ -178,12 +190,12 @@ function docs_generar(): array {
     $paths = [];
     foreach ($GLOBALS['_rutas'] ?? [] as [$metodo, , $handler, $patron]) {
         $nombre = is_string($handler) ? $handler : '';
-        if (str_starts_with($nombre, 'web_')) { continue; }
+        if (str_starts_with($nombre, 'web_') || docs_oculta($patron)) { continue; }
         $path = docs_path($patron);
         $op = [
             'tags' => [docs_tag($path)],
             'summary' => $resumenes[$nombre] ?? '',
-            'operationId' => $nombre !== '' ? $nombre . '_' . strtolower($metodo) : strtolower($metodo) . '_' . md5($path),
+            'operationId' => docs_operation_id($metodo, $path),
             'parameters' => array_map(fn($n) => ['name' => $n, 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string']],
                                       docs_parametros($patron)),
             'responses' => docs_respuestas(),
