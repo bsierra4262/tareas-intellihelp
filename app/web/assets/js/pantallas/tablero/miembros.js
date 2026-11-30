@@ -19,7 +19,7 @@ import { porPosicion } from '../../nucleo/selectores.js';
 import { confirmar } from '../../componentes/confirmar.js';
 import { abrirModal } from '../../componentes/modal.js';
 import { avatar } from '../../componentes/avatar.js';
-import { abrirSelectorUsuarios, filtrarUsuarios } from '../../componentes/selector_usuarios.js';
+import { abrirSelectorUsuarios, filtrarUsuarios, normalizar } from '../../componentes/selector_usuarios.js';
 import { mensajeError } from './lista.js';
 
 const enc = encodeURIComponent;
@@ -115,22 +115,34 @@ function falla(e) {
 
 // ---------- carga ----------
 
+const CONCURRENCIA = 4;
+const cargados = new WeakMap(); // store → ids de tableros cuyos miembros ya se pidieron
+
+/** Miembros de un tablero: GET /api/boards/:id y se guardan sólo membresías y usuarios. Tira si falla. */
+export async function cargarMiembrosDeTablero(store, boardId) {
+  const r = await pedir('GET', `/api/boards/${enc(boardId)}`);
+  const { boardMemberships = [], users = [] } = r?.included ?? {};
+  store.aplicar({ included: { boardMemberships, users } });
+  if (!cargados.has(store)) cargados.set(store, new Set());
+  cargados.get(store).add(boardId);
+}
+
 /**
  * GET /api/projects sólo trae las membresías propias y los usuarios de los gerentes: para saber quién está en cada
- * tablero del espacio hay que pedir los tableros. De cada uno se guardan sólo membresías y usuarios.
+ * tablero del espacio hay que pedir los tableros (de a 4, y sin repetir los ya pedidos). Devuelve los ids que fallaron.
  */
 export async function cargarMiembrosDelEspacio(store, proyectoId) {
-  const tableros = valores(store.estado, 'boards').filter((b) => b.projectId === proyectoId);
-  const respuestas = await Promise.allSettled(tableros.map((b) => pedir('GET', `/api/boards/${enc(b.id)}`)));
-  let fallo = false;
-  store.lote(() => {
-    for (const r of respuestas) {
-      if (r.status !== 'fulfilled') { fallo = true; continue; }
-      const { boardMemberships = [], users = [] } = r.value?.included ?? {};
-      store.aplicar({ included: { boardMemberships, users } });
+  const hechos = cargados.get(store) ?? new Set();
+  const pendientes = valores(store.estado, 'boards').filter((b) => b.projectId === proyectoId && !hechos.has(b.id)).map((b) => b.id);
+  const fallidos = [];
+  async function trabajador() {
+    while (pendientes.length) {
+      const id = pendientes.shift();
+      try { await cargarMiembrosDeTablero(store, id); } catch (e) { console.error(e); fallidos.push(id); }
     }
-  });
-  if (fallo && respuestas.every((r) => r.status === 'rejected')) throw respuestas[0].reason;
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, pendientes.length) }, trabajador));
+  return fallidos;
 }
 
 /** Todos los usuarios (GET /api/users), sólo si el servidor lo permite; si no, []. */
@@ -178,7 +190,11 @@ export function abrirCompartir({ store, boardId, usuario }) {
   const ayuda = h('p', { class: 'compartir__ayuda', id: `compartir-ayuda-${id}` }, t('miembros.ayuda'));
   const formAlta = h('form', { class: 'compartir__alta', noValidate: true, onSubmit: (e) => {
     e.preventDefault();
-    resultados.querySelector('button')?.click();
+    // Enter agrega sólo ante una coincidencia exacta (nombre, usuario o correo); si no, baja a los resultados.
+    const q = normalizar(campo.value);
+    const exacto = q ? candidatosTablero(store.estado, boardId, extra).filter((u) => [u.name, u.username, u.email].some((x) => x && normalizar(x) === q)) : [];
+    if (exacto.length === 1) sumarA(exacto[0]);
+    else resultados.querySelector('button')?.focus();
   } },
   h('label', { htmlFor: campo.id, class: 'compartir__etiqueta' }, t('miembros.agregarPersona')),
   campo,
@@ -346,7 +362,7 @@ export function abrirCompartir({ store, boardId, usuario }) {
   const cuerpo = h('div', { class: 'compartir' }, formAlta, bloqueSumarme, titulo, lista, error, h('div', { class: 'modal__acciones' }, salir));
   const modal = abrirModal({
     titulo: t('miembros.titulo', { nombre: tablero()?.name ?? '' }), contenido: cuerpo, ancho: 'grande',
-    enfocar: caps().administrar ? campo : null,
+    enfocar: puedeAgregarOtros(usuario, caps()) ? campo : null,
     alCerrar: () => { cerrado = true; desuscribir(); },
   });
   const desuscribir = store.suscribir(() => { if (!cerrado) { pintarMiembros(); pintarResultados(); } });
@@ -421,7 +437,7 @@ function abrirAgregarGerente(boton, { store, proyectoId, usuario }) {
  * Nodos de la pestaña Miembros: administradores del espacio y quién está en cada tablero.
  * `cargaTableros`: 'cargando' | 'listo' | 'error' (los miembros de cada tablero se piden aparte).
  */
-export function seccionesMiembrosEspacio({ store, estado, proyectoId, usuario, cargaTableros = 'listo', reintentar = null }) {
+export function seccionesMiembrosEspacio({ store, estado, proyectoId, usuario, cargaTableros = 'listo', tablerosConError = new Set(), reintentarTablero = null }) {
   const gerentes = valores(estado, 'projectManagers').filter((pm) => pm.projectId === proyectoId)
     .map((pm) => ({ pm, u: estado.users.get(pm.userId) ?? { id: pm.userId, name: '' } }));
   const administra = puedeAdministrarGerentes(estado, proyectoId, usuario);
@@ -449,7 +465,10 @@ export function seccionesMiembrosEspacio({ store, estado, proyectoId, usuario, c
       miembros.length
         ? h('ul', { class: 'espacio__miembros-lista', role: 'list' }, miembros.map(({ m, u }) => h('li', { class: 'espacio__miembro' },
           avatar(u, { tamano: 'chico' }), h('span', {}, h('strong', {}, nombreDe(u)), ` · ${textoRol(m)}`))))
-        : h('p', { class: 'seccion__nota' }, cargaTableros === 'cargando' ? t('miembros.cargando') : t('miembros.sinMiembros')));
+        : tablerosConError.has(board.id)
+          ? h('p', { class: 'seccion__nota', role: 'alert' }, icono('triangle-alert'), t('miembros.errorTablero'),
+            reintentarTablero ? h('button', { type: 'button', class: 'boton boton--chico', onClick: () => reintentarTablero(board.id) }, t('accion.reintentar')) : null)
+          : h('p', { class: 'seccion__nota' }, cargaTableros === 'cargando' ? t('miembros.cargando') : t('miembros.sinMiembros')));
   });
 
   return [
@@ -460,8 +479,6 @@ export function seccionesMiembrosEspacio({ store, estado, proyectoId, usuario, c
     privado && esManager ? h('p', { class: 'seccion__nota' }, icono('lock'), t('miembros.espacioPrivado')) : null,
     h('h2', { class: 'seccion__titulo espacio__subseccion' }, t('miembros.quienEnCada')),
     h('p', { class: 'seccion__texto' }, t('miembros.quienEnCadaTexto')),
-    cargaTableros === 'error' ? h('p', { class: 'seccion__nota', role: 'alert' }, icono('triangle-alert'), t('miembros.errorCarga'),
-      reintentar ? h('button', { type: 'button', class: 'boton boton--chico', onClick: reintentar }, t('accion.reintentar')) : null) : null,
     tableros.length ? h('ul', { class: 'espacio__miembros', role: 'list' }, bloques) : h('p', { class: 'seccion__nota' }, t('espacio.sinTableros')),
   ];
 }

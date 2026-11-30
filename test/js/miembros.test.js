@@ -90,3 +90,30 @@ test('claveErrorMiembros traduce los mensajes conocidos de la API', () => {
   assert.equal(claveErrorMiembros({ status: 422, message: 'User must be admin or project owner' }), 'miembros.error.soloAdmins');
   assert.equal(claveErrorMiembros({ status: 500, message: 'x' }), null);
 });
+
+test('cargarMiembrosDelEspacio: de a 4, sin repetir tableros ya pedidos, y devuelve los que fallan', async () => {
+  const { cargarMiembrosDelEspacio } = await import('../../app/web/assets/js/pantallas/tablero/miembros.js');
+  const store = crearStore();
+  for (let i = 1; i <= 9; i++) store.upsert('boards', { id: `x${i}`, projectId: 'px', name: `B${i}`, position: i });
+  let activas = 0; let maxima = 0; const pedidos = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const id = /boards\/(\w+)/.exec(String(url))[1];
+    pedidos.push(id);
+    activas++; maxima = Math.max(maxima, activas);
+    await new Promise((r) => setTimeout(r, 5));
+    activas--;
+    const ok = id !== 'x3';
+    return { ok, status: ok ? 200 : 500, text: async () => JSON.stringify(ok ? { item: { id }, included: { boardMemberships: [], users: [] } } : { code: 'E', message: 'x' }) };
+  };
+  try {
+    const silencio = console.error; console.error = () => {};
+    const fallidos = await cargarMiembrosDelEspacio(store, 'px');
+    assert.ok(maxima <= 4, `concurrencia ${maxima}`);
+    assert.deepEqual(fallidos, ['x3']);
+    pedidos.length = 0;
+    assert.deepEqual(await cargarMiembrosDelEspacio(store, 'px'), ['x3']);
+    assert.deepEqual(pedidos, ['x3']); // sólo reintenta el que falló
+    console.error = silencio;
+  } finally { globalThis.fetch = original; }
+});
