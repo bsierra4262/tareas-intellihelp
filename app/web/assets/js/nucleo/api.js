@@ -1,6 +1,8 @@
 // Llamadas a /api/* con la cookie de sesión. Toda escritura lleva X-CSRF-Token (el token vive sólo en memoria).
 // 401, o 403 por CSRF (otra pestaña ingresó de nuevo y rotó la sesión, ruling P14) = sesión vencida:
 // se avisa a `alNoAutorizado` (guarda borradores y vuelve a ingresar) y la llamada falla con ErrorApi.
+// Cada respuesta trae X-Tareas-Version (la huella de los assets del servidor): si difiere de la de esta página hubo
+// un deploy, y se avisa una vez a `alVersionNueva(nueva)` (pwa/registro.js ofrece recargar).
 
 const MENSAJE_CSRF = 'CSRF token missing or invalid';
 
@@ -13,12 +15,21 @@ export class ErrorApi extends Error {
   }
 }
 
-let config = { csrf: '', alNoAutorizado: null };
+let config = { csrf: '', alNoAutorizado: null, version: null, alVersionNueva: null };
 let sesionAvisada = false; // varias llamadas que fallan juntas avisan una sola vez
+let versionAvisada = null; // la versión nueva ya avisada (cada respuesta la trae: se avisa una vez)
 
-export function configurarApi({ csrf = '', alNoAutorizado = null } = {}) {
-  config = { csrf, alNoAutorizado };
+export function configurarApi({ csrf = '', alNoAutorizado = null, version = null, alVersionNueva = null } = {}) {
+  config = { csrf, alNoAutorizado, version, alVersionNueva };
   sesionAvisada = false;
+  versionAvisada = null;
+}
+
+/** Compara el X-Tareas-Version de una respuesta con la versión de esta página. */
+function revisarVersion(delServidor) {
+  if (!delServidor || !config.version || delServidor === config.version || delServidor === versionAvisada) return;
+  versionAvisada = delServidor;
+  try { config.alVersionNueva?.(delServidor); } catch (e) { console.error(e); }
 }
 
 const esLectura = (metodo) => metodo === 'GET' || metodo === 'HEAD';
@@ -63,6 +74,7 @@ export async function pedir(metodo, ruta, cuerpo = undefined, { senal } = {}) {
     if (e?.name === 'AbortError') throw e;
     throw new ErrorApi(e?.message || 'Network error', 0, 'E_RED');
   }
+  revisarVersion(res.headers?.get?.('X-Tareas-Version'));
   return resolver(res.status, await res.text());
 }
 
@@ -77,6 +89,7 @@ export function subir(ruta, formData, alProgreso = null) {
       xhr.upload.addEventListener('progress', (e) => { if (e.lengthComputable) alProgreso(e.loaded / e.total); });
     }
     xhr.addEventListener('load', () => {
+      revisarVersion(xhr.getResponseHeader('X-Tareas-Version'));
       try { ok(resolver(xhr.status, xhr.responseText)); } catch (e) { falla(e); }
     });
     xhr.addEventListener('error', () => falla(new ErrorApi('Network error', 0, 'E_RED')));

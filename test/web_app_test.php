@@ -84,6 +84,21 @@ $_COOKIE = [SESION_COOKIE => $tok];
 $v = assets_version();
 ok((bool)preg_match('/^[0-9a-f]{10}$/', $v), 'assets_version: 10 hex');
 igual($v, assets_version(), 'assets_version: estable');
+// ---- test_version_escrita_por_deploy: la huella del deploy (app/version_assets) gana a las fechas ----
+$tmpv = sys_get_temp_dir() . '/tareas_version_' . getmypid();
+@mkdir($tmpv . '/assets', 0777, true);
+file_put_contents($tmpv . '/assets/a.js', 'x');
+$porFechas = assets_version_de($tmpv . '/no_existe', $tmpv . '/assets');
+ok((bool)preg_match('/^[0-9a-f]{10}$/', $porFechas), 'version: sin archivo se calcula de las fechas (10 hex)');
+file_put_contents($tmpv . '/version_assets', "abcdef0123\n");
+igual('abcdef0123', assets_version_de($tmpv . '/version_assets', $tmpv . '/assets'), 'version: la del archivo del deploy');
+file_put_contents($tmpv . '/version_assets', '../../etc');
+igual($porFechas, assets_version_de($tmpv . '/version_assets', $tmpv . '/assets'), 'version: un archivo inválido se ignora');
+@unlink($tmpv . '/version_assets'); @unlink($tmpv . '/assets/a.js'); @rmdir($tmpv . '/assets'); @rmdir($tmpv);
+igual(['X-Tareas-Version' => $v], cabecera_version(), 'version: header X-Tareas-Version con la huella');
+$srcResp = (string)file_get_contents(__DIR__ . '/../app/web/app/respuesta.php');
+$emit = substr($srcResp, (int)strpos($srcResp, 'function emitir_respuesta'), 700);
+ok(str_contains($emit, 'mandar_cabeceras(cabecera_version())'), 'version: emitir_respuesta manda X-Tareas-Version en toda respuesta de la API');
 foreach (['/', '/projects/5', '/boards/1', '/cards/9', '/mis-tarjetas', '/buscar', '/notificaciones', '/perfil', '/admin'] as $uri) {
     $r = wa_get($uri);
     igual(200, $r?->status, "app con sesión: $uri da 200");

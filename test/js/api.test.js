@@ -60,3 +60,32 @@ test('204 sin cuerpo da objeto vacío', async () => {
   respuesta = { status: 204, cuerpo: undefined };
   assert.deepEqual(await pedir('DELETE', '/api/x/stars/1'), {});
 });
+
+test('X-Tareas-Version distinto de la versión de la página avisa una sola vez', async () => {
+  const nuevas = [];
+  configurarApi({ csrf: 't', version: 'aaaaaaaaaa', alVersionNueva: (v) => nuevas.push(v) });
+  let version = 'aaaaaaaaaa';
+  globalThis.fetch = async () => new Response('{}', { status: 200, headers: { 'X-Tareas-Version': version } });
+  await pedir('GET', '/api/changes');
+  assert.deepEqual(nuevas, []);
+  version = 'bbbbbbbbbb';
+  await pedir('GET', '/api/changes');
+  await pedir('GET', '/api/changes');
+  assert.deepEqual(nuevas, ['bbbbbbbbbb']);
+  // También en una respuesta de error (el deploy pudo romper la ruta vieja).
+  version = 'cccccccccc';
+  globalThis.fetch = async () => new Response('{"message":"x"}', { status: 404, headers: { 'X-Tareas-Version': version } });
+  await assert.rejects(pedir('GET', '/api/x'), ErrorApi);
+  assert.deepEqual(nuevas, ['bbbbbbbbbb', 'cccccccccc']);
+});
+
+test('sin X-Tareas-Version o sin versión propia no avisa', async () => {
+  const nuevas = [];
+  configurarApi({ csrf: 't', version: 'aaaaaaaaaa', alVersionNueva: (v) => nuevas.push(v) });
+  globalThis.fetch = async () => new Response('{}', { status: 200 });
+  await pedir('GET', '/api/changes');
+  configurarApi({ csrf: 't', version: null, alVersionNueva: (v) => nuevas.push(v) });
+  globalThis.fetch = async () => new Response('{}', { status: 200, headers: { 'X-Tareas-Version': 'bbbbbbbbbb' } });
+  await pedir('GET', '/api/changes');
+  assert.deepEqual(nuevas, []);
+});

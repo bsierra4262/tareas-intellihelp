@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/pages/estilo.php';   // hash del <style> para el CSP web
+require_once __DIR__ . '/version.php';        // X-Tareas-Version en cada respuesta de la API
 
 // ============================================================
 //  Respuestas de la API con la misma forma que Planka.
@@ -74,6 +75,7 @@ function emitir_respuesta(RespuestaApi $r): void {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     mandar_cabeceras(cabeceras_seguridad('api', request_https()));
+    mandar_cabeceras(cabecera_version());   // X-Tareas-Version: el cliente detecta un deploy (pwa/registro.js)
     // UTF-8 inválido se reemplaza (U+FFFD) en vez de devolver false y dejar el cuerpo vacío.
     echo json_encode($r->cuerpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
 }

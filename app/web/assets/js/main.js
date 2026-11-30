@@ -22,9 +22,10 @@ import { montarShell } from './pantallas/shell.js';
 import { montarCampana, cargarNotificaciones } from './pantallas/notificaciones.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
+import { aplicarBase } from './nucleo/base.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
 import { CLAVES_FILTRO } from './nucleo/filtros.js';
-import { registrarServiceWorker } from './pwa/registro.js';
+import { registrarServiceWorker, hayVersionNueva, avisarFallaDeCarga } from './pwa/registro.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -141,8 +142,7 @@ function registrarCreadores() {
     try {
       fn(await import('./pantallas/espacio.js'));
     } catch (e) {
-      console.error(e);
-      avisar(t('error.generico'), { tipo: 'error' });
+      avisarFallaDeCarga(e);
     }
   };
   shell.alCrear('tablero', crear((m) => m.abrirCrearTablero(contexto)));
@@ -174,10 +174,10 @@ async function traerBase(silenciosa) {
       // Las estrellas son un extra: si fallan, el lateral se muestra igual sin favoritos.
       pedir('GET', '/api/x/stars').catch((e) => { console.warn('estrellas:', e); return null; }),
     ]);
+    // Lo que ya no viene (tablero borrado, acceso o rol de manager perdidos, estrella quitada en otra pestaña) se
+    // quita en el mismo lote: el lateral, Inicio y los permisos nunca ven la mezcla.
     store.lote(() => {
-      store.aplicar(proyectos, 'projects');
-      // Una estrella no tiene id propio: se indexa por el del tablero.
-      for (const s of estrellas?.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
+      aplicarBase(store, { proyectos, fondos, estrellas }, sesion.usuario.id);
       aplicarFondosTableros(store, fondos);
     });
     fijarCarga('listo');
@@ -225,6 +225,11 @@ async function fondoDeTarjeta(ruta, mio) {
   let boardId = null;
   try {
     detalleTarjeta ??= await import('./pantallas/tarjeta/detalle.js');
+  } catch (e) {
+    if (mio === turno) avisarFallaDeCarga(e);
+    return mio === turno ? { nombre: 'noEncontrada', params: {}, query: {} } : null;
+  }
+  try {
     boardId = await detalleTarjeta.tableroDeTarjeta(ruta.params.id, store);
   } catch (e) {
     console.error(e);
@@ -291,8 +296,7 @@ async function montarPantalla(ruta, mio) {
     try {
       montar = (await cargador()).montar;
     } catch (e) {
-      console.error(e);
-      avisar(t('error.generico'), { tipo: 'error' });
+      avisarFallaDeCarga(e);
     }
     if (mio !== turno) return;
   }
@@ -359,6 +363,9 @@ function iniciar() {
   }
   configurarApi({
     csrf: sesion.csrf,
+    // Hubo un deploy: el SW nuevo se instala y se ofrece recargar (registro.js).
+    version: sesion.version,
+    alVersionNueva: hayVersionNueva,
     alNoAutorizado: () => {
       avisar(t('error.sesionVencida'), { tipo: 'error', ms: 0 });
       setTimeout(() => location.reload(), 1500);

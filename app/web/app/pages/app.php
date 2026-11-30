@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../respuesta.php';
+require_once __DIR__ . '/../respuesta.php';   // y version.php: assets_version(), ASSETS_DIR
 require_once __DIR__ . '/../sesion.php';
 require_once __DIR__ . '/../presentar.php';
 require_once __DIR__ . '/../x/preferencias.php';
@@ -14,30 +14,10 @@ require_once __DIR__ . '/../archivos.php';   // subida_limite_efectivo() para el
 //  (no se ejecuta, y con JSON_HEX_* no puede cerrar la etiqueta).
 // ============================================================
 
-const ASSETS_DIR = __DIR__ . '/../../assets';
 /** Hojas de estilo que van primero y en este orden; el resto de assets/css/*.css sigue alfabéticamente. */
 const CSS_PRIMERO = ['fuentes.css', 'tokens.css', 'colores.css', 'base.css'];
 /** Hojas que van al final: celular.css ajusta lo de las demás en pantallas angostas (a igual especificidad, gana). */
 const CSS_ULTIMO = ['celular.css'];
-
-/**
- * Huella de los assets: 10 hex de sha1(fecha de modificación más nueva + cantidad de archivos de app/web/assets/).
- * Se calcula una vez por request. La URL /assets/v/<huella>/... la resuelve el .htaccess.
- */
-function assets_version(): string {
-    static $v = null;
-    if ($v !== null) { return $v; }
-    $max = 0; $n = 0;
-    if (is_dir(ASSETS_DIR)) {
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(ASSETS_DIR, FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) {
-            if (!$f->isFile()) { continue; }
-            $n++;
-            $max = max($max, $f->getMTime());
-        }
-    }
-    return $v = substr(sha1($max . '|' . $n), 0, 10);
-}
 
 /** Nombres de los CSS bajo assets/css, en el orden de carga: CSS_PRIMERO, el resto alfabético, CSS_ULTIMO. */
 function assets_css(): array {

@@ -1,6 +1,7 @@
 // Inicio: Favoritos (estrellas), Recientes y cada espacio de trabajo con su grilla de tableros.
 // También exporta lo que comparten Inicio y Espacio: el mosaico de tablero (180×96 con el fondo y el nombre)
 // y poner/quitar la estrella.
+import { avisarFallaDeCarga } from '../pwa/registro.js';
 import { h, icono, vaciar } from '../nucleo/dom.js';
 import { t, plural } from '../nucleo/i18n.js';
 import { pedir } from '../nucleo/api.js';
@@ -140,7 +141,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
 
   const crearTablero = (proyectoId) => import('./espacio.js')
     .then((m) => m.abrirCrearTablero({ store, sesion }, { proyectoId }))
-    .catch((e) => { console.error(e); avisar(t('error.generico'), { tipo: 'error' }); });
+    .catch(avisarFallaDeCarga);
 
   function grupo(id, titulo, iconoTitulo, nodos, { cabeceraExtra = null } = {}) {
     return h('section', { class: 'grupo', 'aria-labelledby': id },
@@ -190,7 +191,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
         h('p', { class: 'vacio__texto' }, puedeCrear ? t('inicio.vacioCrear') : t('inicio.vacioPedir')),
         puedeCrear ? h('button', {
           type: 'button', class: 'boton boton--primario',
-          onClick: () => import('./espacio.js').then((m) => m.abrirCrearEspacio({ store, sesion })),
+          onClick: () => import('./espacio.js').then((m) => m.abrirCrearEspacio({ store, sesion })).catch(avisarFallaDeCarga),
         }, icono('plus'), t('inicio.crearEspacio')) : null)]);
       return;
     }
