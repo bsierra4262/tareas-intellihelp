@@ -16,7 +16,6 @@ import { registrarAtajo } from '../../nucleo/atajos.js';
 import { listasVisibles, listaDeSistema, tarjetasDeLista, porPosicion, miembrosDeTarjeta, etiquetasDeTarjeta } from '../../nucleo/selectores.js';
 import { posicionParaIndice } from '../../nucleo/posiciones.js';
 import { abrirModal } from '../../componentes/modal.js';
-import { nombreColor } from '../../componentes/selector_etiquetas.js';
 import { mensajeError } from '../tablero/lista.js';
 
 const enc = encodeURIComponent;
@@ -24,8 +23,14 @@ const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : [
 
 // ---------- cronómetro (puro) ----------
 
+/** Parsea un ISO; sin zona ('2026-11-30T10:00:00') se toma como UTC, no como hora local del navegador. */
+export function parsearIso(texto) {
+  const s = String(texto ?? '');
+  return Date.parse(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(s) ? `${s}Z` : s);
+}
+
 function segundosDesde(desde, ahora) {
-  const ms = ahora.getTime() - Date.parse(desde);
+  const ms = ahora.getTime() - parsearIso(desde);
   return Number.isFinite(ms) ? Math.max(0, ms / 1000) : 0;
 }
 
@@ -74,73 +79,112 @@ export function opcionesPosicion(tarjetas, excluirId = null) {
 }
 
 /**
- * Qué cambia al llevar la tarjeta a otro tablero: etiquetas (nombres) que el destino no tiene, y se crean, y
- * miembros que no son del tablero destino y se quitan. `destinoMiembros`: Set de ids.
+ * Qué cambia al llevar la tarjeta a otro tablero. Etiquetas: el servidor las empareja sólo por nombre exacto
+ * (etiquetas_equivalentes; las sin nombre = '' caen todas en la primera sin nombre del destino) y crea las que
+ * faltan. Miembros que no son del tablero destino: se quitan (al mover) o no se copian. Tareas asignadas a quien
+ * no es miembro quedan sin responsable. Los campos personalizados del tablero viejo pasan a ser de la tarjeta.
+ * `etiquetas` y `destinoEtiquetas`: nombres ('' = sin nombre); `destinoMiembros`: Set de ids;
+ * `asignados`: ids de usuario de las tareas con responsable; `camposDelTablero`: ¿el tablero viejo tiene grupos?
  */
-export function avisosDestino({ etiquetas, miembros, destinoEtiquetas, destinoMiembros }) {
-  const tiene = new Set(destinoEtiquetas);
+export function avisosDestino({ etiquetas, miembros, destinoEtiquetas, destinoMiembros, asignados = [], camposDelTablero = false }) {
+  const tiene = new Set(destinoEtiquetas.map((n) => n ?? ''));
   return {
-    etiquetasNuevas: [...new Set(etiquetas)].filter((n) => !tiene.has(n)),
+    etiquetasNuevas: [...new Set(etiquetas.map((n) => n ?? ''))].filter((n) => !tiene.has(n)),
     miembrosFuera: miembros.filter((u) => !destinoMiembros.has(u.id)).map((u) => u.name || u.username || ''),
+    tareasSinResponsable: asignados.filter((id) => !destinoMiembros.has(id)).length,
+    camposPropios: !!camposDelTablero,
   };
+}
+
+/** Tableros donde puedo editar. Con membresías cargadas en el store se decide; si no se sabe, se deja (se verifica al elegir). */
+export function tablerosEditables(estado, tableros, userId, actualId = null) {
+  const membresias = valores(estado, 'boardMemberships');
+  return tableros.filter((b) => {
+    if (b.id === actualId) return true;
+    const delTablero = membresias.filter((m) => m.boardId === b.id);
+    if (!delTablero.length) return true;
+    return delTablero.some((m) => m.userId === userId && m.role === 'editor');
+  });
+}
+
+/** Índice (0 = primera) en que arranca el selector de posición: copiar va al final; mover dentro de la lista se queda. */
+export function indicePosicionInicial({ copiar, mismaLista, tarjetas, card }) {
+  if (copiar || !mismaLista) return tarjetas.length;
+  return tarjetas.filter((c) => c.id !== card.id && (c.position ?? 0) < (card.position ?? 0)).length;
 }
 
 // ---------- escrituras sobre la tarjeta ----------
 
 /** PATCH /api/cards/:id optimista (`local` se ve ya; `cuerpo` es lo que se manda). Mezcla la respuesta. */
-async function patchTarjeta(store, cardId, local, cuerpo) {
-  const r = await store.optimista('cards', cardId, local, pedir('PATCH', `/api/cards/${enc(cardId)}`, cuerpo));
+async function patchTarjeta(store, cardId, local, cuerpo, llamar = pedir) {
+  const r = await store.optimista('cards', cardId, local, llamar('PATCH', `/api/cards/${enc(cardId)}`, cuerpo));
   if (r?.item) store.upsert('cards', { ...store.estado.cards.get(cardId), ...r.item });
   return r;
 }
 
-/** Manda la tarjeta a la lista de sistema `tipo` ('archive' | 'trash'). Con aviso y Deshacer. Devuelve si pudo. */
-export async function mandarASistema(store, cardId, tipo) {
+/**
+ * Manda la tarjeta a la lista de sistema `tipo` ('archive' | 'trash'). Con aviso y Deshacer. Devuelve si pudo.
+ * `deps` ({pedir, avisar}) existe para probarlo sin red.
+ */
+export async function mandarASistema(store, cardId, tipo, deps = {}) {
+  const { pedir: llamar = pedir, avisar: decir = avisar } = deps;
   const card = store.estado.cards.get(cardId);
   const lista = card ? listaDeSistema(store.estado, card.boardId, tipo) : null;
   if (!card || !lista) {
-    avisar(t('acciones.sinListaSistema'), { tipo: 'error' });
+    decir(t('acciones.sinListaSistema'), { tipo: 'error' });
     return false;
   }
   const previa = { listId: card.listId, position: card.position };
   try {
-    await patchTarjeta(store, cardId, { listId: lista.id, position: null, prevListId: card.listId }, { listId: lista.id });
+    await patchTarjeta(store, cardId, { listId: lista.id, position: null, prevListId: card.listId }, { listId: lista.id }, llamar);
   } catch (e) {
     console.error(e);
-    avisar(mensajeError(e), { tipo: 'error' });
+    decir(mensajeError(e), { tipo: 'error' });
     return false;
   }
-  avisar(t(tipo === 'archive' ? 'acciones.archivada' : 'acciones.enPapelera', { nombre: card.name }),
-    { tipo: 'ok', deshacer: () => { restaurarTarjeta(store, cardId, previa); } });
+  decir(t(tipo === 'archive' ? 'acciones.archivada' : 'acciones.enPapelera', { nombre: card.name }),
+    { tipo: 'ok', deshacer: () => { restaurarTarjeta(store, cardId, previa, deps); } });
   return true;
 }
 
 /**
- * Saca la tarjeta del archivo o la papelera: vuelve a `previa.listId` / `prevListId` (si la lista ya no está, a la
- * primera visible del tablero), en su posición de antes o al final.
+ * Saca la tarjeta del archivo o la papelera: vuelve a `previa.listId` / `prevListId`. Si esa lista es activa o
+ * cerrada va en su posición de antes o al final; si es el archivo (papelera -> archivo) se manda tal cual, sin
+ * posición. Si la lista ya no existe, a la primera visible del tablero.
  */
-export async function restaurarTarjeta(store, cardId, previa = null) {
+export async function restaurarTarjeta(store, cardId, previa = null, deps = {}) {
+  const { pedir: llamar = pedir, avisar: decir = avisar } = deps;
   const estado = store.estado;
   const card = estado.cards.get(cardId);
   if (!card) return false;
   const visibles = listasVisibles(estado, card.boardId);
   const deseada = previa?.listId ?? card.prevListId ?? null;
-  const lista = visibles.find((l) => l.id === deseada) ?? visibles[0];
+  const dada = deseada != null ? estado.lists.get(deseada) : null;
+  const lista = dada && dada.boardId === card.boardId && (dada.type === 'archive' || visibles.some((l) => l.id === dada.id))
+    ? dada : visibles[0];
   if (!lista) {
-    avisar(t('acciones.sinLista'), { tipo: 'error' });
+    decir(t('acciones.sinLista'), { tipo: 'error' });
     return false;
   }
-  const posiciones = tarjetasDeLista(estado, lista.id).filter((c) => c.id !== cardId).map((c) => c.position);
-  const position = previa?.listId === lista.id && previa.position != null
-    ? previa.position : posicionParaIndice(posiciones, posiciones.length);
+  let local; let cuerpo;
+  if (lista.type === 'archive') {
+    local = { listId: lista.id, position: null, prevListId: null };
+    cuerpo = { listId: lista.id };
+  } else {
+    const posiciones = tarjetasDeLista(estado, lista.id).filter((c) => c.id !== cardId).map((c) => c.position);
+    const position = previa?.listId === lista.id && previa.position != null
+      ? previa.position : posicionParaIndice(posiciones, posiciones.length);
+    local = { listId: lista.id, position, prevListId: null };
+    cuerpo = { listId: lista.id, position };
+  }
   try {
-    await patchTarjeta(store, cardId, { listId: lista.id, position, prevListId: null }, { listId: lista.id, position });
+    await patchTarjeta(store, cardId, local, cuerpo, llamar);
   } catch (e) {
     console.error(e);
-    avisar(mensajeError(e), { tipo: 'error' });
+    decir(mensajeError(e), { tipo: 'error' });
     return false;
   }
-  avisar(t('acciones.restaurada', { nombre: card.name, lista: lista.name }), { tipo: 'ok' });
+  decir(t('acciones.restaurada', { nombre: card.name, lista: lista.type === 'archive' ? t('acciones.listaArchivo') : lista.name }), { tipo: 'ok' });
   return true;
 }
 
@@ -231,7 +275,7 @@ export function abrirDestino(modo, ctx) {
   let datos = null;
   let enviando = false;
 
-  const tableros = valores(estado, 'boards');
+  const tableros = tablerosEditables(estado, valores(estado, 'boards'), ctx.usuario.id, card.boardId);
   const proyectos = valores(estado, 'projects').filter((p) => tableros.some((b) => b.projectId === p.id))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
   const tablerosDe = (projectId) => tableros.filter((b) => b.projectId === projectId).sort(porPosicion);
@@ -250,18 +294,12 @@ export function abrirDestino(modo, ctx) {
 
   function pintarPosiciones(listaId) {
     const tarjetas = datos?.tarjetasDe(listaId) ?? [];
-    const opts = opcionesPosicion(tarjetas, cardId);
+    const opts = opcionesPosicion(tarjetas, copiar ? null : cardId);
     const mismaLista = listaId === card.listId && datos && selTablero.value === card.boardId;
     selPosicion.replaceChildren(...opts.map((o, i) => h('option', { value: String(i) }, String(o.numero))));
-    // Mover dentro de la misma lista: queda donde está; si no, copiar y mover van al final.
-    const actual = mismaLista ? tarjetasDeListaActual(tarjetas) : opts.length - 1;
-    selPosicion.value = String(Math.min(actual, opts.length - 1));
+    selPosicion.value = String(Math.min(indicePosicionInicial({ copiar, mismaLista, tarjetas, card }), opts.length - 1));
     selPosicion._opciones = opts;
   }
-  function tarjetasDeListaActual(tarjetas) {
-    return copiar ? tarjetas.length : tarjetas.filter((c) => c.id !== cardId && (c.position ?? 0) < (card.position ?? 0)).length;
-  }
-
   function pintarListas() {
     const listas = datos?.listas ?? [];
     selLista.replaceChildren(...opciones(listas, (l) => l.name));
@@ -282,15 +320,24 @@ export function abrirDestino(modo, ctx) {
       nota.classList.add('destino__nota--error');
       nota.append(icono('triangle-alert'), h('p', {}, t('acciones.sinListas')));
     } else if (otro) {
+      const nombres = (lista) => lista.map((n) => n || t('acciones.etiquetaSinNombre')).join(', ');
+      const tareas = valores(estado, 'taskLists').filter((tl) => tl.cardId === cardId).map((tl) => tl.id);
       const a = avisosDestino({
-        etiquetas: etiquetasDeTarjeta(estado, cardId).map((l) => l.name || nombreColor(l.color)),
+        etiquetas: etiquetasDeTarjeta(estado, cardId).map((l) => l.name ?? ''),
         miembros: miembrosDeTarjeta(estado, cardId),
         destinoEtiquetas: datos.etiquetas,
         destinoMiembros: datos.miembros,
+        asignados: valores(estado, 'tasks').filter((x) => tareas.includes(x.taskListId) && x.assigneeUserId).map((x) => x.assigneeUserId),
+        camposDelTablero: valores(estado, 'customFieldGroups').some((g) => g.boardId === card.boardId),
       });
       const lineas = [];
-      if (a.etiquetasNuevas.length) lineas.push(t('acciones.etiquetasSeCrean', { nombres: a.etiquetasNuevas.join(', ') }));
-      if (a.miembrosFuera.length) lineas.push(plural('acciones.miembrosSeQuitan', a.miembrosFuera.length, { nombres: a.miembrosFuera.join(', ') }));
+      if (a.etiquetasNuevas.length) lineas.push(t('acciones.etiquetasSeCrean', { nombres: nombres(a.etiquetasNuevas) }));
+      if (a.miembrosFuera.length) {
+        lineas.push(plural(copiar ? 'acciones.miembrosNoSeCopian' : 'acciones.miembrosSeQuitan', a.miembrosFuera.length, { nombres: a.miembrosFuera.join(', ') }));
+      }
+      if (!copiar) lineas.push(t('acciones.suscripcionesSeQuitan'));
+      if (a.tareasSinResponsable) lineas.push(plural('acciones.tareasSinResponsable', a.tareasSinResponsable));
+      if (a.camposPropios) lineas.push(t(copiar ? 'acciones.camposSeCopian' : 'acciones.camposPasanALaTarjeta'));
       if (lineas.length) nota.append(icono('info'), h('div', {}, lineas.map((l) => h('p', {}, l))));
     }
     confirmarBtn.disabled = enviando || !datos.editor || !datos.listas.length;

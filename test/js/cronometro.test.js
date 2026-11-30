@@ -51,5 +51,5 @@ test('avisosDestino: etiquetas que se crean y miembros que se pierden', () => {
   assert.deepEqual(a.etiquetasNuevas, ['Urgente']);
   assert.deepEqual(a.miembrosFuera, ['Beto']);
   const b = avisosDestino({ etiquetas: [], miembros: [], destinoEtiquetas: [], destinoMiembros: new Set() });
-  assert.deepEqual(b, { etiquetasNuevas: [], miembrosFuera: [] });
+  assert.deepEqual(b, { etiquetasNuevas: [], miembrosFuera: [], tareasSinResponsable: 0, camposPropios: false });
 });
