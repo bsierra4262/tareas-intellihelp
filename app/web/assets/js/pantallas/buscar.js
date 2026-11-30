@@ -5,7 +5,7 @@ import { h, icono, vaciar } from '../nucleo/dom.js';
 import { t, plural } from '../nucleo/i18n.js';
 import { pedir } from '../nucleo/api.js';
 import { navegar } from '../nucleo/rutas.js';
-import { LIMITE_MAXIMO, consultaValida, urlBusqueda, normalizarBusqueda, espaciosQue, filtrarBusqueda, recortar }
+import { LIMITE_MAXIMO, MAX_CONSULTA, consultaValida, urlBusqueda, normalizarBusqueda, espaciosQue, filtrarBusqueda, recortar }
   from '../nucleo/busqueda.js';
 
 function filaTarjeta({ card, board, list, proyecto, archivada }, q) {
@@ -41,7 +41,7 @@ export function montar(contenedor, ruta, { store, alCambiarCarga }) {
   let filtro = { proyectoId: '', boardId: '' };
 
   const campo = h('input', {
-    type: 'search', name: 'q', class: 'buscar__campo', value: q, autocomplete: 'off', enterKeyHint: 'search',
+    type: 'search', name: 'q', class: 'buscar__campo', maxLength: 128, value: q, autocomplete: 'off', enterKeyHint: 'search',
     'aria-label': t('buscar.campo'),
   });
   const formulario = h('form', {
@@ -134,8 +134,9 @@ export function montar(contenedor, ruta, { store, alCambiarCarga }) {
   async function cargar() {
     if (!consultaValida(q)) {
       cuerpo.removeAttribute('aria-busy');
-      resumen.textContent = t('buscar.corta');
-      vaciar(cuerpo).append(vacio(t('buscar.corta'), t('buscar.bajada')));
+      const aviso = q.length > MAX_CONSULTA ? t('buscar.larga') : t('buscar.corta');
+      resumen.textContent = aviso;
+      vaciar(cuerpo).append(vacio(aviso, t('buscar.bajada')));
       return;
     }
     vaciar(cuerpo).append(h('p', { class: 'grupo__titulo--cargando' }, t('buscar.buscando')));

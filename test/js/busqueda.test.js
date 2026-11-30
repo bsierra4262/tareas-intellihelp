@@ -84,3 +84,9 @@ test('recortar deja un fragmento de una línea con el término a la vista', () =
   assert.ok(!r.includes('\n'));
   assert.equal(recortar('una\n\nlínea   con   espacios', 'x'), 'una línea con espacios');
 });
+
+test('recortar centra sin distinguir acentos ni mayúsculas', () => {
+  const largo = `${'palabra '.repeat(40)}COTIZACIÓN${' final'.repeat(40)}`;
+  assert.ok(recortar(largo, 'cotizacion', 80).includes('COTIZACIÓN'));
+  assert.ok(recortar(largo.replace('COTIZACIÓN', 'cotización'), 'COTIZACIÓN', 80).includes('cotización'));
+});

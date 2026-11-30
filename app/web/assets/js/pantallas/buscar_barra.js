@@ -5,7 +5,7 @@ import { h, icono, vaciar } from '../nucleo/dom.js';
 import { t, plural } from '../nucleo/i18n.js';
 import { pedir } from '../nucleo/api.js';
 import { navegar } from '../nucleo/rutas.js';
-import { consultaValida, urlBusqueda, normalizarBusqueda } from '../nucleo/busqueda.js';
+import { MAX_CONSULTA, consultaValida, urlBusqueda, normalizarBusqueda } from '../nucleo/busqueda.js';
 
 const PAUSA_MS = 250;
 const POR_GRUPO = 5;
@@ -113,14 +113,16 @@ export function montarDesplegable({ campo, ancla, store, alNavegar = null }) {
       [h('span', { class: 'busqueda__icono' }, icono('search')),
         h('span', { class: 'busqueda__texto' }, h('span', { class: 'busqueda__nombre' }, t('buscar.verTodo', { q }))) ], 'busqueda__opcion--todo');
     lista.append(...grupos.filter(Boolean),
-      ...(total ? [] : [h('p', { class: 'busqueda__vacio' }, t('buscar.sinResultados', { q }))]), verTodo);
+      ...(total ? [] : [h('p', { class: 'busqueda__vacio', role: 'presentation' }, t('buscar.sinResultados', { q }))]), verTodo);
     abrir();
-    aviso.textContent = total ? plural('buscar.resumen', total) : t('buscar.sinResultados', { q });
+    aviso.textContent = `${t('buscar.titulo', { q })}: ${total ? plural('buscar.resumen', total) : t('buscar.sinResultados', { q })}`;
   }
 
   function mensaje(texto) {
-    vaciar(lista).append(h('p', { class: 'busqueda__vacio' }, texto));
+    vaciar(lista).append(h('p', { class: 'busqueda__vacio', role: 'presentation' }, texto));
     opciones = [];
+    activa = -1;
+    campo.removeAttribute('aria-activedescendant');
     abrir();
   }
 
@@ -144,6 +146,10 @@ export function montarDesplegable({ campo, ancla, store, alNavegar = null }) {
 
   campo.addEventListener('input', () => {
     clearTimeout(temporizador);
+    control?.abort(); // una consulta en vuelo ya no corresponde a lo escrito
+    control = null;
+    pedido++;
+    if (campo.value.trim().length > MAX_CONSULTA) { mensaje(t('buscar.larga')); return; }
     if (!consultaValida(campo.value)) { cerrar(); return; }
     temporizador = setTimeout(consultar, PAUSA_MS);
   });

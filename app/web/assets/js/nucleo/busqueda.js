@@ -81,11 +81,19 @@ export function filtrarBusqueda(res, { proyectoId = null, boardId = null } = {})
 export function recortar(texto, q = '', max = 120) {
   const plano = String(texto ?? '').replace(/\s+/g, ' ').trim();
   if (plano.length <= max) return plano;
-  const baja = plano.toLowerCase();
+  // Se busca sin acentos ni mayúsculas; `donde[k]` = posición en `plano` del carácter k del texto normalizado.
+  let baja = '';
+  const donde = [];
+  [...plano].reduce((pos, c) => {
+    const n = sinAcentos(c);
+    for (let k = 0; k < n.length; k++) donde.push(pos);
+    baja += n;
+    return pos + c.length;
+  }, 0);
   let i = -1;
-  for (const w of String(q).toLowerCase().split(/\s+/).filter(Boolean)) {
-    i = baja.indexOf(w);
-    if (i >= 0) break;
+  for (const w of sinAcentos(q).split(/\s+/).filter(Boolean)) {
+    const k = baja.indexOf(w);
+    if (k >= 0) { i = donde[k]; break; }
   }
   const desde = i < 0 ? 0 : Math.max(0, i - Math.floor(max / 3));
   const hasta = Math.min(plano.length, desde + max);

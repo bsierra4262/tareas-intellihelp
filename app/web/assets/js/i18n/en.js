@@ -269,6 +269,7 @@ export default {
     sinResultados: 'No results for “{q}”',
     sinResultadosTexto: 'Try other words or fewer letters.',
     corta: 'Type at least 2 letters to search.',
+    larga: 'Search accepts up to 128 characters.',
     error: 'We could not search. Try again.',
     archivada: 'Archived',
     espacio: 'Workspace',

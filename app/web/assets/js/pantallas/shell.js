@@ -85,7 +85,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
   }, h('span', {}, t('shell.espacios')), icono('chevron-down'));
 
   const campoBuscar = h('input', {
-    type: 'search', name: 'q', class: 'barra__campo', placeholder: t('shell.buscarTexto'),
+    type: 'search', name: 'q', class: 'barra__campo', maxLength: 128, placeholder: t('shell.buscarTexto'),
     autocomplete: 'off', enterKeyHint: 'search', 'aria-label': t('shell.buscarTexto'),
   });
   const formBuscar = h('form', {

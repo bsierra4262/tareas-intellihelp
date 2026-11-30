@@ -269,6 +269,7 @@ export default {
     sinResultados: 'Sin resultados para «{q}»',
     sinResultadosTexto: 'Probá con otras palabras o con menos letras.',
     corta: 'Escribí al menos 2 letras para buscar.',
+    larga: 'La búsqueda admite hasta 128 caracteres.',
     error: 'No pudimos buscar. Probá de nuevo.',
     archivada: 'Archivada',
     espacio: 'Espacio',
