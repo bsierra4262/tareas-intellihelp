@@ -19,6 +19,7 @@ require_once __DIR__ . '/api/fondos.php';
 require_once __DIR__ . '/api/adjuntos.php';
 require_once __DIR__ . '/api/comentarios.php';
 require_once __DIR__ . '/api/campos.php';
+require_once __DIR__ . '/api/notificaciones.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -115,6 +116,17 @@ ruta('PATCH', '/api/users/:id/username', 'api_usuario_username');
 ruta('POST', '/api/users/:id/avatar', 'api_usuario_avatar');
 ruta('POST', '/api/users/:id/api-key', 'api_usuario_api_key');
 ruta('DELETE', '/api/users/:id', 'api_usuario_borrar');
+
+// Notificaciones en la app y servicios de notificación
+ruta('GET', '/api/notifications', 'api_notificaciones_index');
+ruta('POST', '/api/notifications/read-all', 'api_notificaciones_leer_todas');
+ruta('GET', '/api/notifications/:id', 'api_notificacion_ver');
+ruta('PATCH', '/api/notifications/:id', 'api_notificacion_actualizar');
+ruta('POST', '/api/users/:userId/notification-services', 'api_servicio_crear_en_usuario');
+ruta('POST', '/api/boards/:boardId/notification-services', 'api_servicio_crear_en_board');
+ruta('PATCH', '/api/notification-services/:id', 'api_servicio_actualizar');
+ruta('POST', '/api/notification-services/:id/test', 'api_servicio_probar');
+ruta('DELETE', '/api/notification-services/:id', 'api_servicio_borrar');
 
 // Refresco cada 4 s (propias: reemplazan el socket de Planka)
 ruta('GET', '/api/boards/:id/changes', 'api_cambios_board');
