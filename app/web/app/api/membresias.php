@@ -40,6 +40,33 @@ function api_project_manager_crear(array $params): never {
     json(200, ['item' => $item]);
 }
 
+/** DELETE /api/project-managers/:id */
+function api_project_manager_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['id' => ['tipo' => 'id', 'requerido' => true]]);
+    $manager = q1('SELECT * FROM project_manager WHERE id = ?', [$in['id']]);
+    $proyecto = $manager === null ? null : q1('SELECT * FROM project WHERE id = ?', [$manager['project_id']]);
+    if ($proyecto === null) { error_api(404, 'E_NOT_FOUND', 'Project manager not found'); }
+    if (!es_admin($u) && !es_manager((string)$u['id'], (string)$proyecto['id'])) { error_api(404, 'E_NOT_FOUND', 'Project manager not found'); }
+    if ($proyecto['owner_project_manager_id'] !== null) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
+    if ((int)qv('SELECT COUNT(*) FROM project_manager WHERE project_id = ? AND id <> ?', [$proyecto['id'], $in['id']]) === 0) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Must not be last');
+    }
+
+    $usuario = q1('SELECT * FROM user_account WHERE id = ?', [$manager['user_id']]);
+    $relacionados = usuarios_relacionados_proyecto((string)$proyecto['id']);   // incluye al que se va: también tiene que enterarse
+    en_transaccion(function () use ($in, $proyecto) {
+        q('DELETE FROM project_manager WHERE id = ?', [$in['id']]);
+        // Defensivo: con dueño se contesta 403 arriba, pero nunca queda un dueño sin fila.
+        q('UPDATE project SET owner_project_manager_id = NULL WHERE id = ? AND owner_project_manager_id = ?', [$proyecto['id'], $in['id']]);
+    });
+    $item = presentar('project_manager', $manager);
+    emitir_evento('projectManagerDelete', ['item' => $item, 'included' => [
+        'users' => $usuario === null ? [] : [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)],
+    ]], null, $u, ['boards' => [], 'project' => (string)$proyecto['id'], 'users' => $relacionados]);
+    json(200, ['item' => $item]);
+}
+
 /** POST /api/boards/:boardId/board-memberships */
 function api_board_membership_crear(array $params): never {
     $u = usuario_api();

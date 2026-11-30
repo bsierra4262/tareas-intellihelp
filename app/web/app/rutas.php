@@ -13,6 +13,7 @@ require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
 require_once __DIR__ . '/api/cambios.php';
 require_once __DIR__ . '/api/usuarios.php';
+require_once __DIR__ . '/api/fondos.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -24,10 +25,15 @@ ruta('POST', '/logout', 'web_logout');
 
 ruta('GET', '/api/projects', 'api_proyectos_index');
 ruta('GET', '/api/boards/:id', 'api_tablero_ver');
+ruta('GET', '/api/projects/:id', 'api_proyecto_ver');
 
 // Escritura (las que usa ITHOS)
 ruta('POST', '/api/projects', 'api_proyecto_crear');
+ruta('PATCH', '/api/projects/:id', 'api_proyecto_actualizar');
 ruta('DELETE', '/api/projects/:id', 'api_proyecto_borrar');
+ruta('DELETE', '/api/project-managers/:id', 'api_project_manager_borrar');
+ruta('POST', '/api/projects/:projectId/background-images', 'api_fondo_crear');
+ruta('DELETE', '/api/background-images/:id', 'api_fondo_borrar');
 ruta('POST', '/api/projects/:projectId/boards', 'api_tablero_crear');
 ruta('DELETE', '/api/boards/:id', 'api_tablero_borrar');
 ruta('POST', '/api/projects/:projectId/project-managers', 'api_project_manager_crear');
