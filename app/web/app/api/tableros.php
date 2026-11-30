@@ -4,6 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/comun.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
+require_once __DIR__ . '/escritura.php';
+require_once __DIR__ . '/tarjetas.php';
 
 // ============================================================
 //  GET /api/boards/:id — el board con todo lo que cuelga (api/controllers/boards/show.js de Planka).
@@ -69,4 +71,71 @@ function api_tablero_ver(array $params): never {
             'attachments' => array_map('presentar_attachment', filas_en('attachment', 'card_id', $cardIds)),
         ],
     ]);
+}
+
+// ============================================================
+//  POST /api/projects/:projectId/boards — crea el board con su membresía de editor para el creador
+//  y las listas archive y trash (como Planka 2.x). Sólo un manager del proyecto.
+// ============================================================
+
+function api_tablero_crear(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, [
+        'projectId' => ['tipo' => 'id', 'requerido' => true],
+        'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
+        'name' => ['max' => 128, 'requerido' => true],
+    ]);
+    if (q1('SELECT id FROM project WHERE id = ?', [$in['projectId']]) === null || !es_manager((string)$u['id'], $in['projectId'])) {
+        error_api(404, 'E_NOT_FOUND', 'Project not found');
+    }
+
+    $boardId = nuevo_id(); $membresiaId = nuevo_id(); $archivoId = nuevo_id(); $papeleraId = nuevo_id();
+    en_transaccion(function () use ($in, $u, $boardId, $membresiaId, $archivoId, $papeleraId) {
+        $lugar = insertar_en_posicion((float)$in['position'], filas_en('board', 'project_id', [$in['projectId']], 'position, id'));
+        aplicar_reposiciones('board', $lugar['repositions']);
+        insertar_fila('board', ['id' => $boardId, 'project_id' => $in['projectId'], 'position' => $lugar['position'], 'name' => $in['name'],
+            'default_view' => 'kanban', 'default_card_type' => 'project', 'limit_card_types_to_default_one' => 0,
+            'always_display_card_creator' => 0, 'expand_task_lists_by_default' => 0, 'display_card_ages' => 0]);
+        insertar_fila('board_membership', ['id' => $membresiaId, 'project_id' => $in['projectId'], 'board_id' => $boardId,
+            'user_id' => $u['id'], 'role' => 'editor']);
+        insertar_fila('list', ['id' => $archivoId, 'board_id' => $boardId, 'type' => 'archive']);
+        insertar_fila('list', ['id' => $papeleraId, 'board_id' => $boardId, 'type' => 'trash']);
+    });
+    json(200, [
+        'item' => presentar('board', q1('SELECT * FROM board WHERE id = ?', [$boardId])),
+        'included' => ['boardMemberships' => [presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$membresiaId]))]],
+    ]);
+}
+
+// ============================================================
+//  DELETE /api/boards/:id — sólo un manager del proyecto. Borra todo lo que cuelga del board
+//  (boards/delete-related de Planka). Las acciones de tarjetas se van con ellas; las que
+//  queden sueltas del board pierden el board_id.
+// ============================================================
+
+function api_tablero_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['id' => ['tipo' => 'id', 'requerido' => true]]);
+    $camino = camino_board($in['id']);
+    if ($camino === null || !es_manager((string)$u['id'], (string)$camino['project']['id'])) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
+    $board = $camino['board'];
+
+    en_transaccion(function () use ($in) {
+        $listas = ids_en('list', 'board_id', [$in['id']]);
+        $tarjetas = array_unique([...ids_en('card', 'list_id', $listas), ...ids_en('card', 'board_id', [$in['id']])]);
+        borrar_tarjetas($tarjetas);
+        borrar_en('list', 'id', $listas);
+        q('DELETE FROM board_membership WHERE board_id = ?', [$in['id']]);
+        q('DELETE FROM board_subscription WHERE board_id = ?', [$in['id']]);
+        q('DELETE FROM label WHERE board_id = ?', [$in['id']]);
+        q('DELETE FROM notification WHERE board_id = ?', [$in['id']]);
+        q('DELETE FROM notification_service WHERE board_id = ?', [$in['id']]);
+        $grupos = ids_en('custom_field_group', 'board_id', [$in['id']]);
+        borrar_en('custom_field_value', 'custom_field_group_id', $grupos);
+        borrar_en('custom_field', 'custom_field_group_id', $grupos);
+        borrar_en('custom_field_group', 'id', $grupos);
+        q('UPDATE action SET board_id = NULL WHERE board_id = ?', [$in['id']]);
+        q('DELETE FROM board WHERE id = ?', [$in['id']]);
+    });
+    json(200, ['item' => presentar('board', $board)]);
 }

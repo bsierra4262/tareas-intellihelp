@@ -64,9 +64,13 @@ function fx_insertar(string $tabla, array $f): void {
     q("INSERT INTO `$tabla` ($cols) VALUES ($marcas)", array_values($f));
 }
 
-/** Llama a la API simulada: devuelve la RespuestaApi (status + cuerpo). $usuario = id (su clave es "clave<id>"). */
-function fx_llamar(string $metodo, string $path, ?int $usuario): RespuestaApi {
+/**
+ * Llama a la API simulada: devuelve la RespuestaApi (status + cuerpo). $usuario = id (su clave es "clave<id>").
+ * $cuerpo = el JSON del request (lo que leería cuerpo_request()); null = sin cuerpo.
+ */
+function fx_llamar(string $metodo, string $path, ?int $usuario, ?array $cuerpo = null): RespuestaApi {
     $_SERVER = ['REMOTE_ADDR' => '8.8.8.8', 'REQUEST_URI' => $path, 'REQUEST_METHOD' => $metodo];
+    $GLOBALS['_cuerpo_request'] = $cuerpo;
     if ($usuario !== null) { $_SERVER['HTTP_X_API_KEY'] = "clave$usuario"; }
     rutas_limpiar();
     require __DIR__ . '/../../app/web/app/rutas.php';

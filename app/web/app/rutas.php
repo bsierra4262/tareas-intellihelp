@@ -8,6 +8,22 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/api/proyectos.php';
 require_once __DIR__ . '/api/tableros.php';
+require_once __DIR__ . '/api/listas.php';
+require_once __DIR__ . '/api/tarjetas.php';
+require_once __DIR__ . '/api/membresias.php';
 
 ruta('GET', '/api/projects', 'api_proyectos_index');
 ruta('GET', '/api/boards/:id', 'api_tablero_ver');
+
+// Escritura (las que usa ITHOS)
+ruta('POST', '/api/projects', 'api_proyecto_crear');
+ruta('DELETE', '/api/projects/:id', 'api_proyecto_borrar');
+ruta('POST', '/api/projects/:projectId/boards', 'api_tablero_crear');
+ruta('DELETE', '/api/boards/:id', 'api_tablero_borrar');
+ruta('POST', '/api/projects/:projectId/project-managers', 'api_project_manager_crear');
+ruta('POST', '/api/boards/:boardId/lists', 'api_lista_crear');
+ruta('PATCH', '/api/lists/:id', 'api_lista_actualizar');
+ruta('POST', '/api/boards/:boardId/board-memberships', 'api_board_membership_crear');
+ruta('POST', '/api/lists/:listId/cards', 'api_tarjeta_crear');
+ruta('PATCH', '/api/cards/:id', 'api_tarjeta_actualizar');
+ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear');

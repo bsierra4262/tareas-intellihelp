@@ -1,0 +1,97 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/escritura.php';
+require_once __DIR__ . '/../permisos.php';
+require_once __DIR__ . '/../validar.php';
+require_once __DIR__ . '/../acciones.php';
+
+// ============================================================
+//  Membresías: de proyecto (project-managers), de board (board-memberships) y de tarjeta
+//  (card-memberships). Reglas y mensajes de los controladores de Planka.
+// ============================================================
+
+/** POST /api/projects/:projectId/project-managers */
+function api_project_manager_crear(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['projectId' => ['tipo' => 'id', 'requerido' => true], 'userId' => ['tipo' => 'id', 'requerido' => true]]);
+    $proyecto = q1('SELECT * FROM project WHERE id = ?', [$in['projectId']]);
+    if ($proyecto === null) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
+    // El admin puede sumar managers aunque no maneje el proyecto; los demás tienen que ser managers.
+    if (!es_admin($u) && !es_manager((string)$u['id'], $in['projectId'])) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
+    // Un proyecto privado tiene dueño y no admite más managers (es lo que contesta Planka con la key de ITHOS).
+    if ($proyecto['owner_project_manager_id'] !== null) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
+
+    $usuario = usuario_activo($in['userId']);
+    if ($usuario === null) { error_api(404, 'E_NOT_FOUND', 'User not found'); }
+    if (!in_array($usuario['role'], ['admin', 'projectOwner'], true)) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'User must be admin or project owner');
+    }
+    if (es_manager($in['userId'], $in['projectId'])) { error_api(409, 'E_CONFLICT', 'User already project manager'); }
+
+    $id = nuevo_id();
+    insertar_fila('project_manager', ['id' => $id, 'project_id' => $in['projectId'], 'user_id' => $in['userId']]);
+    json(200, ['item' => presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$id]))]);
+}
+
+/** POST /api/boards/:boardId/board-memberships */
+function api_board_membership_crear(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, [
+        'boardId' => ['tipo' => 'id', 'requerido' => true],
+        'userId' => ['tipo' => 'id', 'requerido' => true],
+        'role' => ['en' => ['editor', 'viewer'], 'requerido' => true],
+        'canComment' => ['tipo' => 'boolean', 'nulo' => true],
+    ]);
+    $camino = camino_board($in['boardId']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
+    ['board' => $board, 'project' => $proyecto] = $camino;
+    if (!es_manager((string)$u['id'], (string)$proyecto['id'])) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
+    // Un manager que no es admin ni projectOwner sólo puede sumarse a sí mismo.
+    if (!in_array($u['role'], ['admin', 'projectOwner'], true) && $in['userId'] !== (string)$u['id']) {
+        error_api(403, 'E_FORBIDDEN', 'Not enough rights');
+    }
+    if (usuario_activo($in['userId']) === null) { error_api(404, 'E_NOT_FOUND', 'User not found'); }
+    if (membresia_board($in['userId'], $in['boardId']) !== null) { error_api(409, 'E_CONFLICT', 'User already board member'); }
+
+    // editor: canComment siempre null; viewer: false salvo que lo pidan
+    $puedeComentar = $in['role'] === 'editor' ? null : (bool)($in['canComment'] ?? false);
+    $id = nuevo_id();
+    insertar_fila('board_membership', ['id' => $id, 'project_id' => $board['project_id'], 'board_id' => $board['id'],
+        'user_id' => $in['userId'], 'role' => $in['role'], 'can_comment' => $puedeComentar]);
+    json(200, ['item' => presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$id]))]);
+}
+
+/** POST /api/cards/:cardId/card-memberships */
+function api_card_membership_crear(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['cardId' => ['tipo' => 'id', 'requerido' => true], 'userId' => ['tipo' => 'id', 'requerido' => true]]);
+    $camino = camino_tarjeta($in['cardId']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Card not found'); }
+    ['card' => $tarjeta, 'list' => $lista, 'board' => $board] = $camino;
+    exigir_editor($u, (string)$board['id'], 'Card not found');
+
+    // Sólo se asigna a miembros del board: cualquier otro es "User not found" (así lo espera ITHOS).
+    $usuario = q1('SELECT * FROM user_account WHERE id = ?', [$in['userId']]);
+    if ($usuario === null || membresia_board($in['userId'], (string)$board['id']) === null) {
+        error_api(404, 'E_NOT_FOUND', 'User not found');
+    }
+    if (q1('SELECT id FROM card_membership WHERE card_id = ? AND user_id = ?', [$in['cardId'], $in['userId']]) !== null) {
+        error_api(409, 'E_CONFLICT', 'User already card member');
+    }
+
+    $id = nuevo_id();
+    $subId = nuevo_id();
+    en_transaccion(function () use ($id, $subId, $in) {
+        insertar_fila('card_membership', ['id' => $id, 'card_id' => $in['cardId'], 'user_id' => $in['userId']]);
+        // El asignado queda suscripto a la tarjeta (si ya lo estaba, no se toca)
+        if (q1('SELECT id FROM card_subscription WHERE card_id = ? AND user_id = ?', [$in['cardId'], $in['userId']]) === null) {
+            insertar_fila('card_subscription', ['id' => $subId, 'card_id' => $in['cardId'], 'user_id' => $in['userId'], 'is_permanent' => 0]);
+        }
+    });
+    registrar_accion($in['cardId'], (string)$u['id'], 'addMemberToCard', [
+        'user' => ['id' => (string)$usuario['id'], 'name' => $usuario['name']],
+        'card' => ['name' => $tarjeta['name']],
+    ], (string)$board['id']);
+    json(200, ['item' => presentar('card_membership', q1('SELECT * FROM card_membership WHERE id = ?', [$id]))]);
+}

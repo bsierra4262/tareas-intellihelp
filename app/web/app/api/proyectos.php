@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/comun.php';
 require_once __DIR__ . '/../permisos.php';
+require_once __DIR__ . '/../validar.php';
+require_once __DIR__ . '/escritura.php';
 
 // ============================================================
 //  GET /api/projects — proyectos accesibles del usuario (api/controllers/projects/index.js de Planka).
@@ -71,4 +73,62 @@ function api_proyectos_index(array $params): never {
             'backgroundImages' => array_map('presentar_background_image', $imagenes),
         ],
     ]);
+}
+
+// ============================================================
+//  POST /api/projects — crea el proyecto; el que lo crea queda de project_manager y, si es privado,
+//  también de dueño (owner_project_manager_id). Sólo admin o projectOwner (a los demás Planka les
+//  contesta 404 pelado).
+// ============================================================
+
+function api_proyecto_crear(array $params): never {
+    $u = usuario_api();
+    if (!in_array($u['role'], ['admin', 'projectOwner'], true)) { no_encontrado_pelado(); }
+    $in = leer_entrada($params, [
+        'type' => ['en' => ['private', 'shared'], 'requerido' => true],
+        'name' => ['max' => 128, 'requerido' => true],
+        'description' => ['noVacio' => true, 'max' => 1024, 'nulo' => true],
+    ]);
+
+    $proyectoId = nuevo_id();
+    $managerId = nuevo_id();
+    $proyecto = en_transaccion(function () use ($in, $u, $proyectoId, $managerId) {
+        insertar_fila('project', ['id' => $proyectoId, 'name' => $in['name'], 'description' => $in['description'] ?? null, 'is_hidden' => 0]);
+        insertar_fila('project_manager', ['id' => $managerId, 'project_id' => $proyectoId, 'user_id' => $u['id']]);
+        if ($in['type'] === 'private') {
+            return actualizar_fila('project', $proyectoId, ['owner_project_manager_id' => $managerId]);
+        }
+        return q1('SELECT * FROM project WHERE id = ?', [$proyectoId]);
+    });
+    json(200, [
+        'item' => presentar('project', $proyecto),
+        'included' => ['projectManagers' => [presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$managerId]))]],
+    ]);
+}
+
+// ============================================================
+//  DELETE /api/projects/:id — sólo un manager, y sólo si no tiene boards (422 si tiene).
+// ============================================================
+
+function api_proyecto_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['id' => ['tipo' => 'id', 'requerido' => true]]);
+    $proyecto = q1('SELECT * FROM project WHERE id = ?', [$in['id']]);
+    if ($proyecto === null || !es_manager((string)$u['id'], $in['id'])) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
+    if ((int)qv('SELECT COUNT(*) FROM board WHERE project_id = ?', [$in['id']]) > 0) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Must not have boards');
+    }
+
+    en_transaccion(function () use ($in) {
+        q('DELETE FROM project_favorite WHERE project_id = ?', [$in['id']]);
+        q('DELETE FROM project_manager WHERE project_id = ?', [$in['id']]);
+        q('DELETE FROM background_image WHERE project_id = ?', [$in['id']]);
+        $grupos = ids_en('base_custom_field_group', 'project_id', [$in['id']]);
+        borrar_en('custom_field', 'base_custom_field_group_id', $grupos);
+        borrar_en('custom_field_group', 'base_custom_field_group_id', $grupos);
+        borrar_en('base_custom_field_group', 'id', $grupos);
+        q('DELETE FROM project WHERE id = ?', [$in['id']]);
+    });
+    // Las imágenes de fondo dejan su uploaded_file sin referencia: la limpieza de archivos es de otro plan.
+    json(200, ['item' => presentar('project', $proyecto)]);
 }
