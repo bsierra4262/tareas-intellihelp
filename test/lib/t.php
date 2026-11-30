@@ -57,7 +57,9 @@ function test_db(): PDO {
     $pdo->exec('USE tareas_test');
     $schema = __DIR__ . '/../../app/db/schema.sql';
     if (is_file($schema)) {
-        $pdo->exec((string)file_get_contents($schema));
+        // Sentencia por sentencia: un exec() multi-sentencia ignora errores después de la primera.
+        require_once __DIR__ . '/../../app/web/app/db.php';
+        db_cargar_script($pdo, (string)file_get_contents($schema));
     }
     return $pdo;
 }
