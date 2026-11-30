@@ -103,9 +103,10 @@ export function aplicarCambios(store, cambios, { boardId = null, ahora = Date.no
   const e = store.estado;
   const tablero = boardId == null ? null : String(boardId);
 
-  /** Lo quitado no vuelve: se olvidan sus cambios diferidos (los de este lote y los que venían de antes). */
+  /** Lo quitado no vuelve: se olvidan sus cambios diferidos (los de este lote y los que venían de antes) y su llegada. */
   function olvidar(tipo, id) {
     if (res.diferidos.length) res.diferidos = res.diferidos.filter((c) => c.tipo !== tipo || c.id !== id);
+    if (res.llegadas.length) res.llegadas = res.llegadas.filter((x) => x.tipo !== tipo || x.id !== id);
   }
   function quitarTarjeta(id) {
     if (e.cards?.has(id) || store.esPendiente('cards', id)) res.quitadas.cards.push(id);
@@ -306,7 +307,10 @@ export function iniciarSondeo({
     timer = detenido || perdido ? null : setTimeout(consultar, ms);
   }
 
-  /** Completa lo que llegó de otro tablero: pocas tarjetas, una por una; si no, una recarga (con espera). */
+  /**
+   * Completa lo que llegó de otro tablero: pocas tarjetas, una por una; si no, una recarga (con espera). La respuesta
+   * se descarta si la tarjeta ya no está en el store o el servidor la da en otro tablero.
+   */
   function completarLlegadas(llegadas) {
     const plan = planLlegadas(llegadas);
     if (plan.recargar) {
@@ -316,7 +320,11 @@ export function iniciarSondeo({
     }
     for (const id of plan.tarjetas) {
       pedir('GET', `/api/cards/${enc(id)}`, undefined, { senal: control?.signal })
-        .then((r) => { if (!detenido) store.aplicar(r, 'cards'); })
+        .then((r) => {
+          // Mientras volvía el GET pudo irse (o quitarse) otra vez: no se revive ni se pisa con la de otro tablero.
+          if (detenido || String(r?.item?.boardId) !== tablero || !store.estado.cards?.has(id)) return;
+          store.aplicar(r, 'cards');
+        })
         .catch(() => { /* se borró o se fue de nuevo: lo dirá el próximo cambio */ });
     }
   }

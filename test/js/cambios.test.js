@@ -561,3 +561,47 @@ test('aplicarExtras saca los extras del tablero que ya no vienen y deja los de o
   assert.equal(s.estado.xCards.has('500'), true);
   assert.equal(s.estado.xBoards.get('10')?.boardId, '10');
 });
+
+// ---------- arrastre a T20 ----------
+
+test('una tarjeta que llega y se va en el mismo lote no queda en llegadas', () => {
+  const s = conTablero();
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { id: '778', boardId: '10', listId: '20', name: 'Vino', position: 5 } } },
+    { id: '2', event: 'cardDelete', data: { item: { id: '778' } } },
+    { id: '3', event: 'listUpdate', data: { item: { id: '779', boardId: '10', type: 'active', name: 'L', position: 9 } } },
+    { id: '4', event: 'listUpdate', data: { item: { id: '779', boardId: null } } },
+  ], cursor: '4' }).cambios, { boardId: '10' });
+  assert.deepEqual(r.llegadas, []);
+  assert.equal(s.estado.cards.has('778'), false);
+});
+
+test('sondeo: la respuesta de GET /api/cards/:id de otro tablero o de una tarjeta que ya se fue se descarta', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const s = conTablero();
+  const pedir = pedirFalso();
+  const esperas = {};
+  const conTarjeta = async (m, ruta, ...resto) => {
+    const id = /^\/api\/cards\/(\d+)$/.exec(ruta)?.[1];
+    if (id) return new Promise((ok) => { esperas[id] = ok; });
+    return pedir(m, ruta, ...resto);
+  };
+  const detener = iniciarSondeo({ boardId: '10', store: s, pedir: conTarjeta, documento: documentoFalso(), espejos: 0 });
+  await detener.listo;
+  const llega = (id) => ({ id, event: 'cardUpdate', data: { item: { id, boardId: '10', listId: '20', name: id, position: 5 } } });
+  pedir.respuesta = { items: [llega('778'), llega('779')], cursor: '2', resync: false };
+  await avanzar(4000);
+  assert.ok(esperas['778'] && esperas['779']);
+  // 778 se va antes de que vuelva su GET; 779 ya se movió a otro tablero cuando el servidor contestó.
+  pedir.respuesta = { items: [{ id: '3', event: 'cardDelete', data: { item: { id: '778' } } }], cursor: '3', resync: false };
+  await avanzar(4000);
+  esperas['778']({ item: { id: '778', boardId: '10', listId: '20', name: 'revive' }, included: { cardLabels: [{ id: '881', cardId: '778', labelId: '40' }] } });
+  esperas['779']({ item: { id: '779', boardId: '11', listId: '99', name: 'otro' }, included: { cardLabels: [{ id: '882', cardId: '779', labelId: '40' }] } });
+  await vaciar();
+  assert.equal(s.estado.cards.has('778'), false, 'no revive');
+  assert.equal(s.estado.cardLabels.has('881'), false);
+  assert.equal(s.estado.cards.get('779')?.boardId, '10', 'no se pisa con la de otro tablero');
+  assert.equal(s.estado.cardLabels.has('882'), false);
+  detener();
+});
