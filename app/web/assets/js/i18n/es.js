@@ -284,6 +284,7 @@ export default {
     titulo: 'Archivo',
     pestana: { tarjetas: 'Tarjetas', listas: 'Listas', papelera: 'Papelera' },
     buscar: 'Buscar en el archivo…',
+    reintentar: 'Reintentar',
     cargarMas: 'Cargar más',
     errorCarga: 'No se pudo cargar. Probá de nuevo.',
     sinTarjetas: 'No hay tarjetas archivadas.',

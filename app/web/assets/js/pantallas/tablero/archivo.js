@@ -19,6 +19,7 @@ import { confirmar } from '../../componentes/confirmar.js';
 import { abrirModal } from '../../componentes/modal.js';
 import { mensajeError } from './lista.js';
 import { restaurarTarjeta } from '../tarjeta/acciones.js';
+import { cerrarTarjeta } from '../tarjeta/detalle.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -42,6 +43,37 @@ export function listasArchivadas(estado, boardId, filtro = '') {
 export function cursorSiguiente(items) {
   const ultima = items.at(-1);
   return ultima ? { listChangedAt: ultima.listChangedAt, id: ultima.id } : null;
+}
+
+/**
+ * Lo que se manda como `search`: el servidor trata un texto que empieza con "/" como expresión regular, y una
+ * inválida no devuelve nada útil; se le quitan las barras iniciales para que siempre sea búsqueda por palabras.
+ */
+export const terminoDeBusqueda = (texto) => String(texto ?? '').trim().replace(/^\/+\s*/, '');
+
+/** ¿La tarjeta coincide con la búsqueda? (como el servidor: todas las palabras en el nombre, o todas en la descripción). */
+function coincide(card, busqueda) {
+  const palabras = normalizar(terminoDeBusqueda(busqueda)).split(/[\s,;]+/).filter(Boolean);
+  if (!palabras.length) return true;
+  const en = (texto) => { const n = normalizar(texto); return palabras.every((w) => n.includes(w)); };
+  return en(card.name) || en(card.description);
+}
+
+/**
+ * Tarjetas que muestra una pestaña: las ya pedidas (`ids`) y las que el store tiene en la lista de sistema
+ * `sistemaId` sin haberlas pedido (llegaron por acciones del tablero o por /changes; con búsqueda, sólo las que
+ * coinciden), menos las que se fueron de esa lista. Orden del servidor: listChangedAt y id, de más nuevo a más viejo.
+ */
+export function tarjetasDePestana(estado, sistemaId, ids, busqueda = '') {
+  if (!sistemaId) return [];
+  const vistos = new Set();
+  const salida = [];
+  const sumar = (c) => { if (c && c.listId === sistemaId && !vistos.has(c.id)) { vistos.add(c.id); salida.push(c); } };
+  for (const id of ids) sumar(estado.cards.get(id));
+  for (const c of valores(estado, 'cards')) if (!vistos.has(c.id) && coincide(c, busqueda)) sumar(c);
+  const fecha = (c) => String(c.listChangedAt ?? '');
+  const porId = (a, b) => String(b.id).length - String(a.id).length || String(b.id).localeCompare(String(a.id));
+  return salida.sort((a, b) => fecha(b).localeCompare(fecha(a)) || porId(a, b));
 }
 
 /** Una página llena puede tener otra detrás. */
@@ -107,6 +139,7 @@ async function borrarParaSiempre(store, card) {
     avisar(mensajeError(e), { tipo: 'error' });
     return false;
   }
+  if (globalThis.location?.pathname === `/cards/${enc(card.id)}`) cerrarTarjeta();
   store.quitar('cards', card.id);
   avisar(t('archivo.borrada', { nombre: card.name }), { tipo: 'ok' });
   return true;
@@ -149,11 +182,13 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   const buscador = h('input', { type: 'search', id: 'archivo-buscar', class: 'archivo__buscar', autocomplete: 'off',
     maxLength: 128, placeholder: t('archivo.buscar'), 'aria-label': t('archivo.buscar') });
   const estado = h('p', { class: 'archivo__estado', role: 'status' });
+  const reintentar = h('button', { type: 'button', class: 'boton archivo__reintentar', hidden: true,
+    onClick: () => cargar(pestana, datos[pestana].ids.length > 0) }, t('archivo.reintentar'));
   const lista = h('ul', { class: 'archivo__lista', role: 'list' });
   const mas = h('button', { type: 'button', class: 'boton archivo__mas', onClick: () => cargar(pestana, true) }, t('archivo.cargarMas'));
   const vaciarBtn = h('button', { type: 'button', class: 'boton boton--peligro archivo__vaciar', onClick: () => vaciar() },
     icono('trash-2'), t('archivo.vaciar'));
-  const cuerpo = h('div', { class: 'archivo__cuerpo', id: 'archivo-panel', role: 'tabpanel', tabIndex: -1 }, estado, lista, mas);
+  const cuerpo = h('div', { class: 'archivo__cuerpo', id: 'archivo-panel', role: 'tabpanel', tabIndex: -1 }, estado, reintentar, lista, mas);
 
   const tabs = h('div', { class: 'pestanas archivo__pestanas', role: 'tablist', 'aria-label': t('archivo.titulo') },
     PESTANAS.map((p) => h('button', {
@@ -198,7 +233,7 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
     pintar();
     const params = [];
     if (siguiente && d.ultima) params.push(`before=${enc(JSON.stringify(d.ultima))}`);
-    if (busqueda.trim()) params.push(`search=${enc(busqueda.trim())}`);
+    if (terminoDeBusqueda(busqueda)) params.push(`search=${enc(terminoDeBusqueda(busqueda))}`);
     try {
       const r = await pedir('GET', `/api/lists/${enc(sistema.id)}/cards${params.length ? `?${params.join('&')}` : ''}`);
       if (version !== d.version || cerrado) return;
@@ -222,15 +257,14 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   let espera = null;
   buscador.addEventListener('input', () => {
     busqueda = buscador.value;
-    if (pestana === 'listas') { pintar(); return; }
+    // Las dos pestañas de tarjetas quedan viejas con cualquier texto nuevo (también si se escribe en Listas).
+    for (const p of ['tarjetas', 'papelera']) {
+      Object.assign(datos[p], { ids: [], ultima: null, hayMas: false, cargado: false, cargando: false, error: false });
+      datos[p].version++;
+    }
     clearTimeout(espera);
-    espera = setTimeout(() => {
-      for (const p of ['tarjetas', 'papelera']) {
-        Object.assign(datos[p], { ids: [], ultima: null, hayMas: false, cargado: false, cargando: false });
-        datos[p].version++;
-      }
-      cargar(pestana, false);
-    }, 300);
+    pintar();
+    if (pestana !== 'listas') espera = setTimeout(() => cargar(pestana, false), 300);
   });
 
   async function vaciar() {
@@ -282,10 +316,9 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
         boton(t('acciones.restaurar'), 'archive-restore', () => restaurarLista(store, l), { nombreItem: l.name })) : null);
   }
 
-  /** Tarjetas de la pestaña que el store todavía tiene en su lista de sistema (si se restauró o borró, ya no están). */
+  /** Tarjetas de la pestaña: las pedidas y las que el store ya tiene en esa lista de sistema, sin las que se fueron. */
   function tarjetasDe(p) {
-    const sistema = listaDeSistema(store.estado, boardId, tipoDe(p));
-    return datos[p].ids.map((id) => store.estado.cards.get(id)).filter((c) => c && sistema && c.listId === sistema.id);
+    return tarjetasDePestana(store.estado, listaDeSistema(store.estado, boardId, tipoDe(p))?.id, datos[p].ids, busqueda);
   }
 
   function pintar() {
@@ -303,10 +336,12 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
     if (pestana === 'listas') {
       nodos = listasArchivadas(store.estado, boardId, busqueda).map(filaLista);
       mas.hidden = true;
+      reintentar.hidden = true;
       estado.textContent = nodos.length ? '' : t(busqueda.trim() ? 'archivo.sinResultados' : 'archivo.sinListas');
     } else {
       const d = datos[pestana];
       const cs = tarjetasDe(pestana);
+      reintentar.hidden = !d.error;
       nodos = cs.map((c) => filaTarjeta(c, pestana));
       mas.hidden = !d.hayMas;
       mas.disabled = d.cargando;

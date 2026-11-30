@@ -284,6 +284,7 @@ export default {
     titulo: 'Archive',
     pestana: { tarjetas: 'Cards', listas: 'Lists', papelera: 'Trash' },
     buscar: 'Search the archive…',
+    reintentar: 'Retry',
     cargarMas: 'Load more',
     errorCarga: 'Could not load. Try again.',
     sinTarjetas: 'There are no archived cards.',

@@ -55,3 +55,4 @@ a.archivo__nombre:hover { text-decoration: underline; }
 .archivo__mas { display: block; width: 100%; margin-top: .75rem; }
 @media (pointer: coarse) { .archivo__accion { min-height: 40px; } }
 @media (max-width: 520px) { .archivo { width: 100%; } }
+.archivo__reintentar { margin-bottom: .5rem; }
