@@ -3,7 +3,8 @@
 // marcado con una línea lima. Sin inicio, la barra ocupa el día del vencimiento; sin vencimiento no aparece (se
 // cuenta arriba). Respeta los filtros del tablero (`comun.cumple`).
 // Editar: arrastrar la barra corre las dos fechas los mismos días; arrastrar un borde cambia sólo esa fecha (el
-// izquierdo crea el inicio si no había). Con teclado, con el foco en la barra: Alt+←/→ corre las dos, Alt+Mayús+←/→
+// izquierdo crea el inicio si no había). Con teclado (una sola barra en el orden de tabulación; ↑/↓ recorren las
+// demás), con el foco en la barra: Alt+←/→ o [ ] corren las dos, Alt+Mayús+←/→ o { }
 // cambia el vencimiento. Son PATCH optimistas (los mismos del detalle, por ctxTarjeta) que conservan la hora.
 // Lo puro (barrasCronograma, moverBarra) se prueba en node.
 import { h, icono } from '../../nucleo/dom.js';
@@ -13,11 +14,10 @@ import { inicioDeDia } from '../../nucleo/fechas.js';
 import { listasVisibles, porPosicion, estadoVencimiento } from '../../nucleo/selectores.js';
 import { ETIQUETAS } from '../../nucleo/colores.js';
 import { esTemporal } from '../tablero/lista.js';
-import { sumarDias, fechaDeClave, tarjetasSinFecha } from './calendario.js';
+import { sumarDias, fechaDeClave, tarjetasSinFecha, diasEntre } from './calendario.js';
 import { claveDia, ctxTarjeta } from './comun.js';
 
 const enc = encodeURIComponent;
-const DIA = 24 * 3600 * 1000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -30,12 +30,6 @@ const fechaValida = (iso) => {
 };
 const compararId = (a, b) => String(a).length - String(b).length || (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
 
-/** Días de la clave `a` a la `b` (negativo si `b` es antes). */
-function diasEntre(a, b) {
-  const x = fechaDeClave(a);
-  const y = fechaDeClave(b);
-  return x && y ? Math.round((y.getTime() - x.getTime()) / DIA) : 0;
-}
 
 /**
  * Barras del cronograma agrupadas: `{id, grupo, barras: {cardId, inicio, fin, color}[]}[]`. `inicio`/`fin` son
@@ -92,7 +86,7 @@ export function barrasCronograma(estado, boardId, filtro = null, { agrupar = 'li
       if (!suyas.length) continue;
       for (const b of suyas) conMiembro.add(b.cardId);
       const u = estado.users?.get(userId);
-      grupos.push({ id: `u:${userId}`, grupo: String(u?.name ?? u?.username ?? userId), barras: suyas.map(sinLista) });
+      grupos.push({ id: `u:${userId}`, grupo: String(u?.name || u?.username || userId), barras: suyas.map(sinLista) });
     }
     grupos.sort((a, b) => a.grupo.localeCompare(b.grupo, idioma()) || compararId(a.id, b.id));
     const sinAsignar = barras.filter((b) => !conMiembro.has(b.cardId));
@@ -155,7 +149,13 @@ const ALTO_CABECERA = 44;
 const BORDE = 8; // px de cada borde que se agarra para estirar
 
 const locale = () => (idioma() === 'en' ? 'en-US' : 'es-AR');
-const formato = (opciones) => new Intl.DateTimeFormat(locale(), opciones);
+// Los Intl.DateTimeFormat se reusan (crear uno por barra costaba la mayor parte de una pintada con cientos).
+const formatos = new Map();
+const formato = (opciones) => {
+  const clave = locale() + JSON.stringify(opciones);
+  if (!formatos.has(clave)) formatos.set(clave, new Intl.DateTimeFormat(locale(), opciones));
+  return formatos.get(clave);
+};
 const fechaMedia = (d) => formato({ day: 'numeric', month: 'long' }).format(d);
 let contador = 0;
 
@@ -191,6 +191,7 @@ export function crearCronograma(ctx) {
   let pendiente = false;
   let llevarAHoy = true;
   let enfocar = null; // [grupoId, cardId] a enfocar después de pintar
+  let activa = null; // [grupoId, cardId] de la barra con tabindex 0 (una sola: las demás se recorren con ↑/↓)
 
   const titulo = h('h2', { class: 'cronograma__titulo', 'aria-live': 'polite' });
   const botonNav = (clave, ic, accion) => h('button', { type: 'button', class: 'boton boton--chico cronograma__nav',
@@ -289,12 +290,12 @@ export function crearCronograma(ctx) {
     const g = s('g', {
       class: ['cronograma__barra', situacion && `cronograma__barra--${situacion}`, x.color && 'cronograma__barra--color',
         sigueAntes && 'cronograma__barra--sigue-antes', editar && !pendienteCard && 'cronograma__barra--editable'].filter(Boolean).join(' '),
-      tabindex: 0, role: 'button', 'aria-label': texto, 'aria-describedby': editar ? idAyuda : null,
+      tabindex: -1, role: 'button', 'aria-label': texto, 'aria-describedby': editar ? idAyuda : null,
       'data-card-id': card.id, 'data-grupo': grupoId, 'data-x': izquierda + 1, 'data-ancho': ancho,
     });
     if (x.color) g.style.setProperty('--barra-color', `var(${x.color})`);
     const cuerpo = s('rect', { class: 'cronograma__cuerpo', x: izquierda + 1, y: y + 7, width: ancho, height: ALTO_FILA - 14, rx: 4 });
-    g.append(s('title', {}, texto), cuerpo);
+    g.append(cuerpo);
     if (situacion === 'hecho' && ancho >= 22) g.append(s('path', { class: 'cronograma__hecha', d: `M${izquierda + 8} ${y + 18} l3 3 l6 -6` }));
     if (editar && !pendienteCard && ancho >= 3 * BORDE) { // barras muy angostas: sólo se mueven (o con teclado)
       g.append(s('rect', { class: 'cronograma__borde cronograma__borde--inicio', 'data-modo': 'inicio', x: izquierda + 1 - 2, y: y + 4, width: BORDE, height: ALTO_FILA - 8 }));
@@ -315,9 +316,11 @@ export function crearCronograma(ctx) {
     const grupos = barrasCronograma(estado, boardId, comun.cumple ?? null, { agrupar, desde, hasta });
     const sinFecha = tarjetasSinFecha(estado, boardId, comun.cumple ?? null).length;
     const hoy = claveDia(new Date());
+    const ahora = comun.ahora ?? new Date();
+    // La situación (vencida, pronto…) cambia sola con la hora: va en la firma para que el reloj del tablero repinte.
     const datosFirma = grupos.map((g) => [g.id, g.grupo, g.barras.map((b) => {
       const c = estado.cards.get(b.cardId);
-      return [b.cardId, b.inicio, b.fin, b.color, c?.name, c?.dueDate, c?.isDueCompleted, esTemporal(b.cardId)];
+      return [b.cardId, b.inicio, b.fin, b.color, c?.name, c?.dueDate, estadoVencimiento(c, ahora), esTemporal(b.cardId)];
     })]);
     const nueva = JSON.stringify([escala, agrupar, claveDia(desde), hoy, editar, sinFecha, idioma(), datosFirma]);
     if (nueva === firma) return;
@@ -327,15 +330,14 @@ export function crearCronograma(ctx) {
     sinFechas.textContent = sinFecha ? plural('vistas.cronograma.sinFechas', sinFecha) : '';
     sinFechas.hidden = !sinFecha;
     el.classList.toggle('cronograma--lector', !editar);
-    const hayBarras = grupos.some((g) => g.barras.length);
-    vacio.hidden = hayBarras;
-
-    // Filas: un encabezado por grupo y una fila por barra (o "sin tarjetas" si el grupo quedó vacío).
+    // Filas: un encabezado por grupo con barras y una fila por barra. Sin ninguna, un solo mensaje y sin grilla.
+    const conBarras = grupos.filter((g) => g.barras.length);
+    vacio.hidden = conBarras.length > 0;
+    marco.hidden = !conBarras.length;
     const filas = [];
-    for (const g of grupos) {
+    for (const g of conBarras) {
       filas.push({ tipo: 'grupo', g });
-      if (g.barras.length) for (const b of g.barras) filas.push({ tipo: 'barra', g, b, card: estado.cards.get(b.cardId) });
-      else filas.push({ tipo: 'vacio', g });
+      for (const b of g.barras) filas.push({ tipo: 'barra', g, b, card: estado.cards.get(b.cardId) });
     }
     const ancho = nDias * px;
     const alto = ALTO_CABECERA + filas.length * ALTO_FILA;
@@ -349,7 +351,6 @@ export function crearCronograma(ctx) {
           return h('li', { class: 'cronograma__nombre cronograma__nombre--grupo' },
             h('h3', { class: 'cronograma__grupo' }, f.g.grupo || '—', h('span', { class: 'cronograma__cuenta' }, ` · ${f.g.barras.length}`)));
         }
-        if (f.tipo === 'vacio') return h('li', { class: 'cronograma__nombre cronograma__nombre--vacio' }, t('vistas.cronograma.grupoVacio'));
         return h('li', { class: 'cronograma__nombre' },
           h('a', { class: 'cronograma__enlace', href: `/cards/${enc(f.b.cardId)}`, tabIndex: -1 }, f.card?.name ?? ''));
       }));
@@ -372,17 +373,28 @@ export function crearCronograma(ctx) {
     }
     lienzo.replaceChildren(svg);
 
-    if (enfocada) {
-      const g = lienzo.querySelector(`.cronograma__barra[data-grupo="${CSS.escape(enfocada[0])}"][data-card-id="${CSS.escape(enfocada[1])}"]`)
-        ?? lienzo.querySelector(`.cronograma__barra[data-card-id="${CSS.escape(enfocada[1])}"]`);
-      g?.focus({ preventScroll: true });
-    }
+    const elegida = buscarBarra(enfocada) ?? buscarBarra(activa) ?? lienzo.querySelector('.cronograma__barra');
+    if (elegida) activar(elegida, !!enfocada);
     if (llevarAHoy) {
       llevarAHoy = false;
       requestAnimationFrame(() => {
         if (iHoy >= 0 && iHoy < nDias) marco.scrollLeft = Math.max(0, xHoy - (marco.clientWidth - nombres.offsetWidth) / 3);
       });
     }
+  }
+
+  function buscarBarra(par) {
+    if (!par) return null;
+    return lienzo.querySelector(`.cronograma__barra[data-grupo="${CSS.escape(par[0])}"][data-card-id="${CSS.escape(par[1])}"]`)
+      ?? lienzo.querySelector(`.cronograma__barra[data-card-id="${CSS.escape(par[1])}"]`);
+  }
+
+  /** Deja a `g` como la única barra con tabindex 0 (y la enfoca si `foco`). */
+  function activar(g, foco = false) {
+    for (const otra of lienzo.querySelectorAll('.cronograma__barra[tabindex="0"]')) if (otra !== g) otra.setAttribute('tabindex', '-1');
+    g.setAttribute('tabindex', '0');
+    activa = [g.dataset.grupo, g.dataset.cardId];
+    if (foco) g.focus({ preventScroll: true });
   }
 
   // ---------- editar ----------
@@ -396,11 +408,13 @@ export function crearCronograma(ctx) {
     const llamadas = [];
     if (cambios.dueDate) llamadas.push(escribir.actualizar({ dueDate: cambios.dueDate }));
     if ('startDate' in cambios) llamadas.push(escribir.actualizarX({ startDate: cambios.startDate }));
-    const fin = new Date(cambios.dueDate ?? card.dueDate);
-    const ini = fechaValida(cambios.startDate ?? startDate) ?? fin;
-    anunciar(t('vistas.cronograma.movida', { nombre: card.name ?? '', inicio: fechaMedia(ini), fin: fechaMedia(fin) }));
     if (grupoId) enfocar = [grupoId, cardId];
-    await Promise.allSettled(llamadas);
+    const resultados = await Promise.allSettled(llamadas);
+    // Se anuncia cuando el servidor respondió los dos PATCH; si alguno falló, ya avisó ctxTarjeta (y el store volvió).
+    if (resultados.some((r) => r.status === 'rejected')) return;
+    const fin = new Date(cambios.dueDate ?? card.dueDate);
+    const ini = fechaValida('startDate' in cambios ? cambios.startDate : startDate) ?? fin;
+    anunciar(t('vistas.cronograma.movida', { nombre: card.name ?? '', inicio: fechaMedia(ini), fin: fechaMedia(fin) }));
   }
 
   function alTeclear(e) {
@@ -411,9 +425,28 @@ export function crearCronograma(ctx) {
       navegar(`/cards/${enc(g.dataset.cardId)}`);
       return;
     }
-    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    // ↑/↓ (Inicio/Fin): otra barra (tabindex itinerante).
+    const paso = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[e.key];
+    if (paso && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      const todas = [...lienzo.querySelectorAll('.cronograma__barra')];
+      const i = Number.isFinite(paso) ? todas.indexOf(g) + paso : (paso < 0 ? 0 : todas.length - 1);
+      const otra = todas[Math.max(0, Math.min(todas.length - 1, i))];
+      if (otra) activar(otra, true);
+      return;
+    }
+    if (e.metaKey || !ctx.caps().editar) return;
+    // [ y ] corren la barra un día; con Mayúscula ({ y }), sólo el vencimiento. No se miran Ctrl/Alt: en teclados
+    // como el español los corchetes salen con AltGr (= Ctrl+Alt en Windows).
+    const corchete = { '[': -1, ']': 1, '{': -1, '}': 1 }[e.key];
+    if (corchete) {
+      e.preventDefault();
+      aplicar(g.dataset.cardId, e.shiftKey || e.key === '{' || e.key === '}' ? 'fin' : 'mover', corchete, g.dataset.grupo);
+      return;
+    }
+    if (!e.altKey || e.ctrlKey) return;
     const delta = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!delta || !ctx.caps().editar) return;
+    if (!delta) return;
     e.preventDefault();
     aplicar(g.dataset.cardId, e.shiftKey ? 'fin' : 'mover', delta, g.dataset.grupo);
   }
@@ -423,6 +456,8 @@ export function crearCronograma(ctx) {
     if (e.button !== 0 || !ctx.caps().editar) return;
     const g = e.target.closest?.('.cronograma__barra--editable');
     if (!g) return;
+    e.preventDefault(); // sin selección de texto ni arrastre nativo; el foco se pone a mano
+    activar(g, true);
     const modo = e.target.dataset?.modo ?? 'mover';
     arrastre = { g, cardId: g.dataset.cardId, grupo: g.dataset.grupo, modo, x0: e.clientX, dias: 0, movio: false,
       x: Number(g.dataset.x), ancho: Number(g.dataset.ancho), id: e.pointerId };
@@ -445,6 +480,10 @@ export function crearCronograma(ctx) {
     else { const corrida = Math.min(dias * px, ancho - px + 2); x += corrida; ancho -= corrida; }
     cuerpo.setAttribute('x', x);
     cuerpo.setAttribute('width', ancho);
+    // Los bordes y el tilde acompañan al cuerpo.
+    arrastre.g.querySelector('.cronograma__borde--inicio')?.setAttribute('x', x - 2);
+    arrastre.g.querySelector('.cronograma__borde--fin')?.setAttribute('x', x + ancho - BORDE + 2);
+    arrastre.g.querySelector('.cronograma__hecha')?.setAttribute('transform', `translate(${x - arrastre.x} 0)`);
   }
 
   let soltadoEn = -Infinity;

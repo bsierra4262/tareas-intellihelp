@@ -103,3 +103,18 @@ test('moverBarra: mover corre las dos fechas; estirar cambia una sin cruzarlas',
   assert.deepEqual(moverBarra({ dueDate: due, startDate: null }, 'inicio', 1), {});
   assert.deepEqual(moverBarra({ dueDate: due, startDate: start }, 'mover', 0), {});
 });
+
+test('graficos.css: cada color de dato de los gráficos tiene contraste >= 3:1 con su superficie', async () => {
+  const { contraste } = await import('../../app/web/assets/js/nucleo/colores.js');
+  const css = readFileSync(new URL('../../app/web/assets/css/graficos.css', import.meta.url), 'utf8');
+  const bloques = css.split(/\{/).slice(1).map((b) => b.split('}')[0]);
+  const conColores = bloques.filter((b) => b.includes('--grafico-serie:'));
+  assert.equal(conColores.length, 3); // claro, [data-tema=oscuro] y prefers-color-scheme: dark
+  conColores.forEach((b, i) => {
+    const superficie = i === 0 ? '#FFFFFF' : '#333333';
+    for (const [, nombre, hex] of b.matchAll(/--grafico-([a-z]+):\s*(#[0-9A-Fa-f]{6})/g)) {
+      if (nombre === 'grilla') continue;
+      assert.ok(contraste(hex, superficie) >= 3, `--grafico-${nombre} ${hex} sobre ${superficie}: ${contraste(hex, superficie).toFixed(2)}`);
+    }
+  });
+});

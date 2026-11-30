@@ -71,7 +71,7 @@ export function datosPanel(estado, boardId, filtro = null, ahora = new Date()) {
   const deMasAMenos = (a, b) => b.valor - a.valor || porNombre(a, b);
   const sinNombre = t('vistas.panel.sinNombre');
   const porMiembro = [...miembros].map(([userId, valor]) => ({
-    etiqueta: nombre(estado.users?.get(userId)?.name ?? estado.users?.get(userId)?.username, sinNombre),
+    etiqueta: nombre(estado.users?.get(userId)?.name || estado.users?.get(userId)?.username, sinNombre),
     valor,
     color: '--grafico-serie',
   })).sort(deMasAMenos);
@@ -157,9 +157,10 @@ export function crearPanel(ctx) {
   const nota = h('p', { class: 'panel__nota' }, t('vistas.panel.nota'));
   const estadoEl = h('div', { class: 'panel__estado', role: 'status' }, t('vistas.panel.cargando'));
   const reintentar = h('button', { type: 'button', class: 'boton', hidden: true, onClick: () => iniciar() }, t('accion.reintentar'));
-  const grilla = h('div', { class: 'panel__grilla' });
+  const grilla = h('div', { class: 'panel__grilla', hidden: true });
+  const cabeceraEl = h('div', { class: 'panel__cabecera', hidden: true }, resumen, nota);
   const el = h('section', { class: 'panel', 'aria-label': t('vistas.panel.region') },
-    h('div', { class: 'panel__cabecera' }, resumen, nota), estadoEl, reintentar, grilla);
+    cabeceraEl, estadoEl, reintentar, grilla);
 
   // Un bloque por gráfico: título, lienzo y tabla. El <canvas> tiene un contenedor con el alto en una variable.
   const bloques = GRAFICOS.map((g) => {
@@ -167,7 +168,6 @@ export function crearPanel(ctx) {
     const titulo = t(`vistas.panel.${g.id}`);
     const canvas = h('canvas', { role: 'img', 'aria-label': t(g.tipo === 'anillo' ? 'vistas.panel.graficoAnillo' : 'vistas.panel.graficoBarras', { titulo }) });
     const lienzo = h('div', { class: ['panel-grafico__lienzo', `panel-grafico__lienzo--${g.tipo}`] }, canvas);
-    const vacio = h('p', { class: 'panel-grafico__vacio', hidden: true });
     const cuerpo = h('tbody');
     const tabla = h('table', { class: 'panel-tabla', 'aria-labelledby': idTitulo },
       h('thead', {}, h('tr', {},
@@ -177,9 +177,9 @@ export function crearPanel(ctx) {
       cuerpo);
     const figura = h('section', { class: ['panel-grafico', `panel-grafico--${g.tipo}`], 'aria-labelledby': idTitulo },
       h('h3', { id: idTitulo, class: 'panel-grafico__titulo' }, titulo),
-      h('div', { class: 'panel-grafico__cuerpo' }, lienzo, vacio, h('div', { class: 'panel-grafico__tabla' }, tabla)));
+      h('div', { class: 'panel-grafico__cuerpo' }, lienzo, h('div', { class: 'panel-grafico__tabla' }, tabla)));
     grilla.append(figura);
-    return { ...g, canvas, lienzo, vacio, cuerpo, grafico: null, datos: [] };
+    return { ...g, canvas, lienzo, cuerpo, grafico: null, datos: [] };
   });
 
   // ---------- colores (variables CSS, por tema) ----------
@@ -291,15 +291,16 @@ export function crearPanel(ctx) {
     if (nueva === firma) return;
     firma = nueva;
     resumen.textContent = plural('vistas.panel.total', d.total);
-    estadoEl.hidden = true;
+    // Sin tarjetas (o ninguna pasa los filtros): un solo mensaje, sin gráficos ni tablas vacías.
+    const vacio = !d.total;
+    cabeceraEl.hidden = vacio;
+    grilla.hidden = vacio;
+    estadoEl.hidden = !vacio;
+    if (vacio) estadoEl.textContent = comun.filtrando ? t('vistas.panel.vacioFiltro') : t('vistas.panel.vacio');
     for (const b of bloques) {
-      b.datos = d[b.id];
-      const sinDatos = !d.total || !b.datos.length;
-      b.lienzo.hidden = sinDatos;
-      b.vacio.hidden = !sinDatos;
-      b.vacio.textContent = comun.filtrando ? t('vistas.panel.vacioFiltro') : t('vistas.panel.vacio');
+      b.datos = vacio ? [] : d[b.id];
       pintarTabla(b, d.total);
-      if (sinDatos) { b.grafico?.destroy(); b.grafico = null; } else dibujar(b, d.total);
+      if (vacio) { b.grafico?.destroy(); b.grafico = null; } else dibujar(b, d.total);
     }
   }
 

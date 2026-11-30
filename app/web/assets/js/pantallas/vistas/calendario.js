@@ -128,7 +128,7 @@ export function tarjetasSinFecha(estado, boardId, filtro = null) {
 }
 
 /** Cuántos días de calendario hay de la clave `a` a la `b` (negativo si `b` es antes). */
-function diasEntre(a, b) {
+export function diasEntre(a, b) {
   const x = fechaDeClave(a);
   const y = fechaDeClave(b);
   return x && y ? Math.round((y.getTime() - x.getTime()) / DIA) : 0;

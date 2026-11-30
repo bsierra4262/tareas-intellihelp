@@ -12,7 +12,7 @@
   --grafico-pronto: #BE8600;
   --grafico-futuro: #663399;
   --grafico-hecho: #56812D;
-  --grafico-sin: #9B9DA1;
+  --grafico-sin: #8C8E93;
 }
 [data-tema=oscuro] :is(.panel, .cronograma) {
   --grafico-serie: #9A6CD0;
@@ -91,7 +91,6 @@
   height: var(--alto-grafico, 12rem);
 }
 .panel-grafico__lienzo--anillo { height: 17.5rem; }
-.panel-grafico__vacio { margin: 0; padding: 1.5rem 0; color: var(--texto-2); }
 
 .panel-tabla {
   width: 100%;
@@ -202,7 +201,6 @@
   font-weight: 600;
 }
 .cronograma__nombre--grupo { background: var(--columna); }
-.cronograma__nombre--vacio { color: var(--texto-3); font-size: var(--fs-chico); font-style: italic; }
 .cronograma__grupo {
   margin: 0;
   overflow: hidden;
