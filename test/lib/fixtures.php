@@ -16,7 +16,8 @@ function fx_usuario(int $id, string $rol = 'boardUser', array $extra = []): void
         'default_editor_mode' => 'wysiwyg', 'default_home_view' => 'groupedProjects',
         'default_projects_order' => 'byDefault', 'is_sso_user' => 0, 'is_deactivated' => 0,
         'created_at' => '2026-01-01 10:00:00.000', 'api_key_hash' => hash('sha256', "clave$id"),
-        'api_key_prefix' => 'pref',
+        'api_key_prefix' => 'pref', 'phone' => '123', 'organization' => 'Org', 'language' => 'es-ES',
+        'avatar' => json_encode(['uploadedFileId' => 'av1', 'extension' => 'png']),
     ], $extra);
     fx_insertar('user_account', $f);
 }
@@ -56,6 +57,8 @@ function fx_card(int $id, int $board, int $lista, string $nombre = 'Tarjeta', fl
 
 /** INSERT genérico desde un array columna => valor. */
 function fx_insertar(string $tabla, array $f): void {
+    // updated_at con valor salvo que se pida otro: el comparador de contrato no acepta null donde Planka devolvió fecha.
+    if (isset($f['created_at']) && !array_key_exists('updated_at', $f)) { $f['updated_at'] = $f['created_at']; }
     $cols = implode(',', array_map(fn($c) => "`$c`", array_keys($f)));
     $marcas = implode(',', array_fill(0, count($f), '?'));
     q("INSERT INTO `$tabla` ($cols) VALUES ($marcas)", array_values($f));

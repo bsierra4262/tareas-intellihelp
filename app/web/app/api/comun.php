@@ -21,6 +21,8 @@ function marcas(int $n): string {
  */
 function filas_en(string $tabla, string $columna, array $ids, string $orden = 'id'): array {
     if ($ids === []) { return []; }
+    // PostgreSQL (Planka) ordena los NULL al final; MariaDB al principio: se fuerza igual que Planka.
+    $orden = preg_replace('/\bposition\b/', '`position` IS NULL, `position`', $orden);
     return q("SELECT * FROM `$tabla` WHERE `$columna` IN (" . marcas(count($ids)) . ") ORDER BY $orden", array_values($ids))->fetchAll();
 }
 

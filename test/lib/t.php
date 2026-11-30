@@ -78,5 +78,7 @@ function contrato(string $paso): ?array {
 ";
         return null;
     }
-    return json_decode((string)file_get_contents($f), true);
+    $g = json_decode((string)file_get_contents($f), true);
+    if (!is_array($g)) { throw new RuntimeException("Grabación con JSON roto: $f"); }
+    return $g;
 }

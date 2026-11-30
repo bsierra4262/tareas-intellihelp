@@ -34,7 +34,7 @@ fx_proyecto(13, 'Compartido sin manager');   // compartido que ITHOS no maneja
 fx_manager(5000, 10, 1); fx_manager(5001, 11, 2); fx_manager(5002, 10, 2); fx_manager(5003, 12, 1);
 fx_board(200, 10, 'MENSUAL'); fx_board(201, 11, 'Semana 1');
 fx_board(301, 12, 'Del ajeno'); fx_board(302, 12, 'Otro del ajeno'); fx_board(400, 13, 'Compartido');
-fx_membresia(1, 200, 10, 2); fx_membresia(2, 201, 11, 2); fx_membresia(3, 301, 12, 3, 'viewer');
+fx_membresia(1, 200, 10, 2); fx_membresia(2, 201, 11, 2); fx_membresia(3, 301, 12, 3, 'viewer'); fx_membresia(4, 301, 12, 1);
 fx_insertar('project_favorite', ['id' => 1, 'project_id' => 11, 'user_id' => 2, 'created_at' => $fx_fecha]);
 fx_insertar('background_image', ['id' => 1, 'project_id' => 10, 'uploaded_file_id' => 'abc', 'extension' => 'jpg',
     'size' => 10, 'created_at' => $fx_fecha]);
@@ -45,8 +45,10 @@ fx_insertar('notification_service', ['id' => 1, 'board_id' => 200, 'url' => 'htt
 
 // Board 200 completo: listas de todos los tipos y tarjetas con todo colgado
 fx_lista(601, 200, 'active', 65536, 'Hacer'); fx_lista(602, 200, 'closed', 131072, 'Hecho');
+fx_lista(605, 201, 'archive', null, null); fx_lista(606, 201, 'trash', null, null);   // board 201: como el recién creado de la grabación 04
 fx_lista(603, 200, 'archive', null, null);    fx_lista(604, 200, 'trash', null, null);
 fx_card(701, 200, 601, 'Activa', 65536, 3);
+q("UPDATE card SET description = 'Descripción' WHERE id = 701");
 fx_card(702, 200, 602, 'Cerrada', 65536);
 fx_card(703, 200, 603, 'Archivada');          // lista no finita: no debe venir
 fx_insertar('label', ['id' => 1, 'board_id' => 200, 'position' => 65536, 'name' => 'Urgente', 'color' => 'berry-red', 'created_at' => $fx_fecha]);
@@ -102,8 +104,11 @@ igual(401, fx_llamar('GET', '/api/projects', null)->status, 'projects: sin crede
 // test_projects_contrato (forma de la grabación 01)
 $grabado = contrato('01');
 if ($grabado) {
-    igual([], comparar_contrato('01', $r->cuerpo), 'projects: la forma calza con la grabación de Planka (01)');
+    $nc = [];
+    igual([], comparar_contrato('01', $r->cuerpo, $nc), 'projects: la forma calza con la grabación de Planka (01)');
     igual(200, $grabado['status'], 'projects: la grabación fue 200');
+    foreach ($nc as $m) { echo "  [NO COMPARADO] 01 $m
+"; }
 }
 
 // === GET /api/boards/:id ===
@@ -112,7 +117,7 @@ igual(200, $b->status, 'board: 200');
 $it = $b->cuerpo['item']; $bi = $b->cuerpo['included'];
 igual('200', $it['id'], 'board: item.id');
 igual(true, $it['isSubscribed'], 'board: isSubscribed por board_subscription');
-igual(['603', '604', '601', '602'], array_column($bi['lists'], 'id'), 'board: todas las listas (archive y trash también), por posición con las sin posición primero');
+igual(['601', '602', '603', '604'], array_column($bi['lists'], 'id'), 'board: todas las listas (archive y trash también); las sin posición van al final como en PostgreSQL');
 igual(['701', '702'], array_column($bi['cards'], 'id'), 'board: sólo tarjetas de listas active/closed');
 igual(['701' => true, '702' => false], array_column($bi['cards'], 'isSubscribed', 'id'), 'board: cards.isSubscribed');
 igual(['2', '3'], array_column($bi['users'], 'id'), 'board: users = miembros + creadores de tarjetas, por id');
@@ -137,8 +142,34 @@ ok(!isset($bi['attachments'][1]['data']['hostname']), 'board: adjunto link sin h
 
 // test_board_contrato (forma de la grabación 04)
 if (contrato('04')) {
-    igual([], comparar_contrato('04', $b->cuerpo), 'board: la forma calza con la grabación de Planka (04)');
+    // La grabación 04 sólo trae al usuario propio; los demás (sin language, etc.) se cubren en el test de no-admin.
+    // (se usa el board 201 porque el proyecto de la grabación es privado, como el 11)
+    $propio = fx_llamar('GET', '/api/boards/201', 2)->cuerpo;
+    $propio['included']['users'] = array_values(array_filter($propio['included']['users'], fn($x) => $x['id'] === '2'));
+    $nc = [];
+    igual([], comparar_contrato('04', $propio, $nc), 'board: la forma calza con la grabación de Planka (04)');
+    foreach ($nc as $m) { echo "  [NO COMPARADO] 04 $m
+"; }
 }
+// Tarjeta: en el board es el item de Planka (grabaciones 09, 10 y 11b) más isSubscribed
+foreach (['09', '10', '11b'] as $paso) {
+    if (!($g = contrato($paso))) { continue; }
+    $card = $bi['cards'][0];
+    ok(array_key_exists('isSubscribed', $card), "board: la tarjeta trae isSubscribed (se suma sólo en boards/show)");
+    unset($card['isSubscribed']);
+    igual([], comparar_forma($g['response']['item'], $card), "board: la tarjeta calza con el item de la grabación $paso");
+}
+// Un usuario sin privilegios ve a los demás sin email, apiKeyPrefix ni isSsoUser
+$v = fx_llamar('GET', '/api/boards/301', 3)->cuerpo['included']['users'];
+ok(count($v) >= 1, 'board 301 como usuario 3: trae users');
+foreach ($v as $usr) {
+    $propio = $usr['id'] === '3';   // el propio sí ve sus datos
+    ok(array_key_exists('email', $usr) === $propio && array_key_exists('apiKeyPrefix', $usr) === $propio && array_key_exists('isSsoUser', $usr) === $propio,
+        "board: no-admin ve al usuario {$usr['id']} " . ($propio ? '(él mismo) con' : 'sin') . ' email, apiKeyPrefix e isSsoUser');
+}
+ok(count($v) === 2, 'board 301 como usuario 3: users = él y el otro miembro');
+$vadm = fx_llamar('GET', '/api/boards/200', 2)->cuerpo['included']['users'];
+ok(array_key_exists('email', $vadm[0]) && array_key_exists('apiKeyPrefix', $vadm[0]), 'board: el admin sí ve email y apiKeyPrefix');
 
 // test_board_ajeno_404
 $nf = contrato('14');
