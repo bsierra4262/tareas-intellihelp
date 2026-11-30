@@ -46,11 +46,11 @@ que dice el comentario. Los valores reales no van en el repo: viven en `~/tareas
 | `db`, `base_url`, `secret_key`, `oidc` | Base de datos, dirección pública del sitio, clave de la aplicación y ITHub (OIDC). |
 | `admin_defecto_email` | Email del usuario que entra siempre como administrador. |
 | `idioma_defecto` | Idioma para quien no eligió uno (`es-ES` si está vacío). |
-| `correo.*` | SMTP de Google con clave de aplicación. Sin `clave_app` el correo queda apagado. |
+| `correo.*` | SMTP de Google con clave de aplicación. Sin `clave_app` el correo queda apagado. `correo.max_dia`: tope diario (300). |
 | `recordatorios.horas_antes` | Cuántas horas antes del vencimiento se avisa (24 por defecto). |
 | `datos_dir` | Carpeta de los archivos subidos, fuera del webroot. |
 | `subidas.max_bytes` | Máximo por archivo subido (25 MB por defecto). |
-| `backup.dir`, `backup.dias` | Dónde se guardan los backups y cuántos días se conservan (14 por defecto). |
+| `backup.dir`, `backup.dias`, `backup.copias_archivos` | Dónde se guardan los backups, cuántas bases diarias (14) y cuántos zips semanales de archivos (4) se conservan. |
 
 ## Operación
 
@@ -72,10 +72,21 @@ Hostinger (hPanel, Avanzado, Cron jobs), cada minuto:
     * * * * * php ~/tareas_bin/<destino>/cron.php --app ~/domains/<dominio>/public_html/<carpeta>/app
 
 `--app` es la carpeta `app/` del sitio desplegado (de ahí salen el código y la config). Hace el correo, los webhooks, los avisos,
-los recordatorios, las purgas y el backup diario. A mano se puede correr una sola tarea con `--solo`
-(`correo`, `webhooks`, `avisos`, `recordatorios`, `purgas`, `backup`), aunque no le toque:
+los recordatorios, las purgas, el backup diario y un chequeo de salud diario. A mano se puede correr una sola tarea con `--solo`
+(`correo`, `webhooks`, `avisos`, `recordatorios`, `purgas`, `backup`, `salud`), aunque no le toque:
 
     php cron.php --app <webroot>/app --solo backup
+
+**Log:** el cron de Hostinger tira la salida, así que el cron escribe sus errores en `~/tareas_logs/cron-<destino>-AAAA-MM.log`
+(uno por mes, carpeta 0700 fuera del webroot; se borran solos a los 12 meses). Ahí quedan un backup incompleto o salteado,
+un SMTP que falla, el tope diario de correo, etc.
+
+**Chequeo de salud:** una vez por día, después del backup, si el último backup completo tiene más de 36 horas, si quedó una
+carpeta `<fecha>.incompleto` o si el backup se salteó por falta de espacio, encola **un** correo por día a `admin_defecto_email`.
+
+**Tope de correo:** la cuenta de Google se comparte con ITHOS y Google la corta 24 h si se pasa de su límite diario. Por eso el
+cron manda como mucho `correo.max_dia` correos por día de Buenos Aires (300 por defecto); al llegar, el resto queda pendiente
+para el día siguiente y se anota una sola vez en el log.
 
 ### Probar el correo
 
@@ -86,16 +97,20 @@ dirección: **todo** el correo del sistema va a esa dirección, sin importar el 
 ### Backups
 
 Cada día el cron guarda en `backup.dir` (por defecto `~/tareas_backups/<carpeta del sitio>`, fuera del webroot) una carpeta
-`AAAA-MM-DD` con dos archivos: `base.sql.gz` (la base entera) y `archivos.zip` (todo `datos_dir`). Se conservan 14 días
-(`backup.dias`) y los más viejos se borran solos. Hace falta la extensión `zip` de PHP en el hosting.
+`AAAA-MM-DD` con `base.sql.gz` (la base entera). Los domingos (o si no queda ningún zip) le suma `archivos.zip` (todo
+`datos_dir`). Se conservan las últimas 14 bases (`backup.dias`) y los últimos 4 zips (`backup.copias_archivos`); lo demás se
+borra solo. Hace falta la extensión `zip` de PHP en el hosting.
 
-**Cuota de disco:** son hasta 14 copias de la base más 14 de los archivos subidos. Con muchos adjuntos el espacio crece rápido;
-mirá cuánto ocupa `~/tareas_backups` de vez en cuando y bajá `backup.dias` si el plan se queda corto.
+**Cuota de disco:** antes de escribir, el backup mira el espacio libre; si no alcanza para el doble del backup anterior, no lo
+hace, lo anota en el log y el chequeo de salud avisa por correo. Igual conviene mirar cuánto ocupa `~/tareas_backups` de vez en
+cuando y bajar `backup.dias` o `backup.copias_archivos` si el plan se queda corto.
 
 **Restaurar** (con el sitio sin uso, y mejor probarlo antes en el sitio de pruebas):
 
     gunzip < base.sql.gz | mariadb -h 127.0.0.1 -u <usuario> -p <base>
-    unzip -o archivos.zip -d <datos_dir>
+    unzip -o archivos.zip -d <datos_dir>      # el archivos.zip más reciente (del último domingo)
+
+Los adjuntos subidos después de ese zip no están en el backup hasta el domingo siguiente.
 
 `base.sql.gz` trae `DROP` y `CREATE` de cada tabla, así que pisa lo que haya.
 

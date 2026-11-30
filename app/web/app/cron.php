@@ -11,6 +11,7 @@ require_once __DIR__ . '/recordatorios.php';
 require_once __DIR__ . '/webhooks_envio.php';
 require_once __DIR__ . '/servicios_aviso.php';
 require_once __DIR__ . '/backup.php';
+require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/api/cambios.php';
 
 // ============================================================
@@ -18,13 +19,16 @@ require_once __DIR__ . '/api/cambios.php';
 //  Con un flock sobre datos_dir/cron.lock: dos cron nunca se pisan.
 //    cada minuto  correo, webhooks, avisos, recordatorios   (antes, se rescatan las filas colgadas en `enviando`)
 //    cada hora    purgas (cambios, api_uso, api_falla, colas, session, uploaded_file huérfanos)
-//    cada día     backup, después de las 03:00 de Buenos Aires
+//    cada día     backup y chequeo de salud, después de las 03:00 de Buenos Aires
 //  Cada tarea va en su propio try/catch: una que tira no corta las demás ni se anota en cron_estado.
 //  Las tareas horarias y la diaria, si tiran, esperan una hora antes de reintentar.
 // ============================================================
 
 /** Nombres de las tareas (también los de --solo). */
-const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'purgas', 'backup'];
+const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'purgas', 'backup', 'salud'];
+
+/** Horas sin un backup completo a partir de las cuales el chequeo de salud avisa. */
+const CRON_SALUD_HORAS_BACKUP = 36;
 
 /** Pasados estos segundos de la corrida no se arranca ningún envío más: un destino lento no puede estirar la corrida más allá del minuto. */
 const CRON_LIMITE_ENVIOS_SEG = 40;
@@ -76,7 +80,8 @@ function cron_tareas(DateTimeImmutable $ahora, ?string $solo): array {
         'avisos' => ['minuto', fn() => enviar_avisos_pendientes(50, $inicio + CRON_LIMITE_ENVIOS_SEG)],
         'recordatorios' => ['minuto', fn() => encolar_recordatorios()],
         'purgas' => ['hora', 'cron_purgas'],
-        'backup' => ['dia', function () { hacer_backup(); return 1; }],
+        'backup' => ['dia', function () use ($ahora) { return hacer_backup($ahora) === null ? 0 : 1; }],
+        'salud' => ['dia', fn() => cron_salud($ahora)],   // después del backup: mira cómo quedó
     ];
 
     $res = [];
@@ -121,6 +126,43 @@ function cron_toca(string $tarea, string $frecuencia, DateTimeImmutable $ahora):
 function cron_anotar(string $tarea, DateTimeImmutable $ahora): void {
     q('INSERT INTO cron_estado (tarea, ultima) VALUES (?, ?) ON DUPLICATE KEY UPDATE ultima = VALUES(ultima)',
         [$tarea, $ahora->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v')]);
+}
+
+/**
+ * Chequeo de salud diario: si el último backup completo tiene más de CRON_SALUD_HORAS_BACKUP horas, si quedó una carpeta
+ * <fecha>.incompleto o si el último backup se salteó por falta de espacio, lo anota en el log y encola UN correo por día
+ * (fecha de Buenos Aires) a admin_defecto_email. Devuelve 1 si encoló el aviso, 0 si no.
+ */
+function cron_salud(DateTimeImmutable $ahora): int {
+    $problemas = [];
+    $estado = backup_estado();
+    if ($estado['ultimo'] === null) {
+        $problemas[] = 'No hay ningún backup completo en ' . backup_dir() . '.';
+    } elseif ($ahora->getTimestamp() - $estado['ultimo'] > CRON_SALUD_HORAS_BACKUP * 3600) {
+        $problemas[] = 'El último backup completo es de hace ' . intdiv($ahora->getTimestamp() - $estado['ultimo'], 3600) . ' horas.';
+    }
+    foreach ($estado['incompletos'] as $n) { $problemas[] = "Quedó un backup incompleto: $n (el detalle está en el log del cron)."; }
+    $sinEspacio = qv('SELECT ultima FROM cron_estado WHERE tarea = ?', ['backup_sin_espacio']);
+    if ($sinEspacio !== null
+        && (new DateTimeImmutable((string)$sinEspacio, new DateTimeZone('UTC')))->getTimestamp() > $ahora->getTimestamp() - CRON_SALUD_HORAS_BACKUP * 3600) {
+        $problemas[] = 'El último backup no se hizo por falta de espacio en disco.';
+    }
+    if ($problemas === []) { return 0; }
+    error_log('cron salud: ' . implode(' ', $problemas));
+
+    $zona = new DateTimeZone('America/Argentina/Buenos_Aires');
+    $hoy = $ahora->setTimezone($zona)->format('Y-m-d');
+    $avisado = qv('SELECT ultima FROM cron_estado WHERE tarea = ?', ['salud_aviso']);
+    if ($avisado !== null && (new DateTimeImmutable((string)$avisado, new DateTimeZone('UTC')))->setTimezone($zona)->format('Y-m-d') === $hoy) { return 0; }
+    $para = (string)(config_app()['admin_defecto_email'] ?? '');
+    if ($para === '') { error_log('cron salud: falta admin_defecto_email, no se manda el aviso'); return 0; }
+    $sitio = (string)(config_app()['base_url'] ?? '');
+    $texto = "Aviso del cron de Tareas IntelliHelp ($sitio):\n\n- " . implode("\n- ", $problemas) . "\n";
+    $html = '<p>Aviso del cron de Tareas IntelliHelp (' . htmlspecialchars($sitio) . '):</p><ul>'
+        . implode('', array_map(fn($p) => '<li>' . htmlspecialchars($p) . '</li>', $problemas)) . '</ul>';
+    encolar_correo($para, 'Tareas IntelliHelp: revisar los backups', $html, $texto);
+    cron_anotar('salud_aviso', $ahora);
+    return 1;
 }
 
 /** Todas las purgas. Cada una corre aunque otra falle; si alguna tiró, tira la primera al final. Devuelve cuántas filas borró en total. */

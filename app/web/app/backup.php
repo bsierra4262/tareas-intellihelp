@@ -6,17 +6,25 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/archivos.php';
 
 // ============================================================
-//  Backup diario en PHP puro (en Hostinger no hay shell_exec ni mysqldump desde PHP).
-//  <backup.dir>/<AAAA-MM-DD>/base.sql.gz   cada tabla: DROP, CREATE y INSERT de a 500 filas (una sentencia por línea)
-//                            archivos.zip  todo datos_dir menos cron.lock
+//  Backup en PHP puro (en Hostinger no hay shell_exec ni mysqldump desde PHP).
+//  <backup.dir>/<AAAA-MM-DD>/base.sql.gz   todos los días: cada tabla con DROP, CREATE e INSERT de a 500 filas (una sentencia por línea)
+//                            archivos.zip  una vez por semana (domingo de Buenos Aires, o si no hay ningún zip guardado):
+//                                          todo datos_dir menos cron.lock
+//  Se guardan las últimas backup.dias bases (14) y los últimos backup.copias_archivos zips (4).
+//  Antes de escribir se mira el espacio libre: si no alcanza para dos veces el backup anterior, no se hace (queda en el
+//  log y en cron_estado 'backup_sin_espacio', que el chequeo de salud del cron avisa por correo).
 //  Se arma en <fecha>.tmp y recién al terminar bien se mueve a <fecha>. Si algo falla queda como
 //  <fecha>.incompleto, se anota en el log, no se rota nada y el backup bueno anterior no se toca.
-//  Para restaurar: zcat base.sql.gz | mysql <base>   y descomprimir archivos.zip en datos_dir.
+//  Para restaurar: zcat base.sql.gz | mysql <base>   y descomprimir en datos_dir el archivos.zip más reciente.
+//  Ojo: los adjuntos subidos después de ese zip no están en el backup hasta el domingo siguiente.
 // ============================================================
 
 const BACKUP_FILAS_POR_INSERT = 500;
 const BACKUP_BYTES_POR_INSERT = 1048576;   // también se vuelca el lote al pasar ~1 MB (filas con textos grandes)
 const BACKUP_DIAS_DEFECTO = 14;
+const BACKUP_COPIAS_ARCHIVOS_DEFECTO = 4;
+const BACKUP_DIA_ARCHIVOS = 0;   // domingo (format('w'))
+const BACKUP_MARGEN_ESPACIO = 2;   // hace falta libre al menos el doble del backup anterior
 const BACKUP_ZIP_REABRIR_CADA = 200;   // ZipArchive mantiene abierto cada archivo hasta close(): se cierra seguido para no pasar el límite de descriptores
 
 /** Carpeta de los backups: backup.dir o, por defecto, ~/tareas_backups/<carpeta del sitio> (fuera del webroot). */
@@ -27,15 +35,66 @@ function backup_dir(): string {
     return dirname($cfg, 2) . '/tareas_backups/' . basename($cfg, '.php');
 }
 
-/** Días que se guardan los backups (backup.dias, 14 por defecto). */
+/** Cuántas bases (base.sql.gz, una por día) se guardan: backup.dias, 14 por defecto. */
 function backup_dias(): int {
     $n = (int)(config_app()['backup']['dias'] ?? 0);
     return $n > 0 ? $n : BACKUP_DIAS_DEFECTO;
 }
 
-/** Fecha de hoy en Buenos Aires (el nombre de la carpeta del día). */
-function backup_fecha(): string {
-    return (new DateTimeImmutable('now', new DateTimeZone('America/Argentina/Buenos_Aires')))->format('Y-m-d');
+/** Cuántos archivos.zip (uno por semana) se guardan: backup.copias_archivos, 4 por defecto. */
+function backup_copias_archivos(): int {
+    $n = (int)(config_app()['backup']['copias_archivos'] ?? 0);
+    return $n > 0 ? $n : BACKUP_COPIAS_ARCHIVOS_DEFECTO;
+}
+
+/** Fecha de $ahora (o de hoy) en Buenos Aires: el nombre de la carpeta del día. */
+function backup_fecha(?DateTimeImmutable $ahora = null): string {
+    return ($ahora ?? new DateTimeImmutable('now'))->setTimezone(new DateTimeZone('America/Argentina/Buenos_Aires'))->format('Y-m-d');
+}
+
+/** Carpetas de backups completos (<fecha>, sin sufijo), de la más nueva a la más vieja. */
+function backup_completos(string $base): array {
+    $sal = [];
+    foreach (is_dir($base) ? (scandir($base) ?: []) : [] as $n) {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $n) && is_dir("$base/$n")) { $sal[] = $n; }
+    }
+    rsort($sal);
+    return $sal;
+}
+
+/** Ruta del $nombre (base.sql.gz o archivos.zip) más reciente entre los backups completos, sin mirar la carpeta $excepto; null si no hay. */
+function backup_ultimo(string $base, string $nombre, ?string $excepto = null): ?string {
+    foreach (backup_completos($base) as $n) {
+        if ($n !== $excepto && is_file("$base/$n/$nombre")) { return "$base/$n/$nombre"; }
+    }
+    return null;
+}
+
+/** ¿El backup de $ahora lleva archivos.zip? El domingo, o si no hay ningún zip guardado (sin contar el de ese día, que se rehace). */
+function backup_toca_archivos(string $base, DateTimeImmutable $ahora): bool {
+    $ba = $ahora->setTimezone(new DateTimeZone('America/Argentina/Buenos_Aires'));
+    return (int)$ba->format('w') === BACKUP_DIA_ARCHIVOS || backup_ultimo($base, 'archivos.zip', $ba->format('Y-m-d')) === null;
+}
+
+/** Espacio libre en $dir, en bytes (las pruebas lo reemplazan con $GLOBALS['_backup_espacio_libre']); null si no se puede saber. */
+function backup_espacio_libre(string $dir): ?float {
+    if (isset($GLOBALS['_backup_espacio_libre'])) { return ($GLOBALS['_backup_espacio_libre'])($dir); }
+    $libre = @disk_free_space($dir);
+    return $libre === false ? null : (float)$libre;
+}
+
+/**
+ * Para el chequeo de salud del cron: 'ultimo' = momento (timestamp) del base.sql.gz completo más reciente, null si no hay;
+ * 'incompletos' = carpetas <fecha>.incompleto que quedan.
+ */
+function backup_estado(): array {
+    $base = backup_dir();
+    $ultimo = backup_ultimo($base, 'base.sql.gz');
+    $incompletos = [];
+    foreach (is_dir($base) ? (scandir($base) ?: []) : [] as $n) {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}\.incompleto$/', $n)) { $incompletos[] = $n; }
+    }
+    return ['ultimo' => $ultimo === null ? null : (int)filemtime($ultimo), 'incompletos' => $incompletos];
 }
 
 /** Ruta absoluta y sin enlaces, aunque el último tramo todavía no exista (se resuelve el ancestro que sí existe). */
@@ -72,19 +131,40 @@ function backup_exigir_dir_privado(string $base): void {
     }
 }
 
-/** Hace el backup de hoy y devuelve su carpeta. Tira RuntimeException si algo falla (queda <fecha>.incompleto). */
-function hacer_backup(): string {
+/**
+ * Hace el backup del día de $ahora (hoy si es null) y devuelve su carpeta. $conArchivos: null = lo decide
+ * backup_toca_archivos(). Si no hay espacio libre para dos veces el backup anterior, no escribe nada, lo anota
+ * y devuelve null. Tira RuntimeException si algo falla (queda <fecha>.incompleto).
+ */
+function hacer_backup(?DateTimeImmutable $ahora = null, ?bool $conArchivos = null): ?string {
+    $ahora ??= new DateTimeImmutable('now');
     $base = backup_dir();
-    $fecha = backup_fecha();
+    $fecha = backup_fecha($ahora);
     backup_exigir_dir_privado($base);
     if (!is_dir($base) && !@mkdir($base, 0700, true) && !is_dir($base)) { throw new RuntimeException('backup: no puedo crear ' . $base); }
     @chmod($base, 0700);
+    $conArchivos ??= backup_toca_archivos($base, $ahora);
+
+    // Espacio: lo que ocupó el backup anterior (su base y, si hoy va zip, el último zip) por el margen.
+    $previo = 0.0;
+    if (($b = backup_ultimo($base, 'base.sql.gz')) !== null) { $previo += (float)filesize($b); }
+    if ($conArchivos && ($z = backup_ultimo($base, 'archivos.zip')) !== null) { $previo += (float)filesize($z); }
+    $libre = backup_espacio_libre($base);
+    if ($previo > 0 && $libre !== null && $libre < BACKUP_MARGEN_ESPACIO * $previo) {
+        error_log(sprintf('hacer_backup: backup de %s NO hecho por falta de espacio: quedan %.1f MB libres y el anterior ocupa %.1f MB (hace falta el doble)',
+            $fecha, $libre / 1048576, $previo / 1048576));
+        try {
+            q('INSERT INTO cron_estado (tarea, ultima) VALUES (?, UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE ultima = VALUES(ultima)', ['backup_sin_espacio']);
+        } catch (Throwable $e) { error_log('hacer_backup: no pude anotar backup_sin_espacio: ' . $e->getMessage()); }
+        return null;
+    }
+
     $tmp = "$base/$fecha.tmp";
     borrar_directorio($tmp);
     if (!@mkdir($tmp, 0700)) { throw new RuntimeException('backup: no puedo crear ' . $tmp); }
     try {
         backup_base("$tmp/base.sql.gz");
-        backup_archivos("$tmp/archivos.zip");
+        if ($conArchivos) { backup_archivos("$tmp/archivos.zip"); }
     } catch (Throwable $e) {
         $marca = "$base/$fecha.incompleto";
         borrar_directorio($marca);
@@ -93,6 +173,8 @@ function hacer_backup(): string {
         throw new RuntimeException('backup incompleto: ' . $e->getMessage(), 0, $e);
     }
     $final = "$base/$fecha";
+    // Una segunda corrida del mismo día sin zip conserva el zip que ya tenía la carpeta.
+    if (!$conArchivos && is_file("$final/archivos.zip")) { @rename("$final/archivos.zip", "$tmp/archivos.zip"); }
     borrar_directorio($final);
     if (!rename($tmp, $final)) { throw new RuntimeException("backup: no puedo mover $tmp a $final"); }
     backup_rotar($base, $fecha);
@@ -196,11 +278,30 @@ function backup_archivos(string $destino): void {
     $cerrar();
 }
 
-/** Borra las carpetas <fecha> y <fecha>.incompleto con más de backup.dias días. Lo que no tiene forma de fecha no se toca. */
+/**
+ * Deja las últimas backup.dias bases y los últimos backup.copias_archivos zips (contando las carpetas completas de la más
+ * nueva a la más vieja); una carpeta anterior a $hoy que ya no guarda ninguno de los dos se borra entera. Las
+ * <fecha>.incompleto de $hoy o anteriores también se borran: este backup bueno las reemplaza (el detalle quedó en el log).
+ * Lo que no tiene forma de fecha no se toca.
+ */
 function backup_rotar(string $base, string $hoy): void {
-    $limite = (new DateTimeImmutable($hoy))->modify('-' . backup_dias() . ' days')->format('Y-m-d');
+    $bases = 0;
+    $zips = 0;
+    foreach (backup_completos($base) as $n) {
+        $d = "$base/$n";
+        $tieneBase = is_file("$d/base.sql.gz");
+        $tieneZip = is_file("$d/archivos.zip");
+        $quedaBase = $tieneBase && ++$bases <= backup_dias();
+        $quedaZip = $tieneZip && ++$zips <= backup_copias_archivos();
+        if (!$quedaBase && !$quedaZip) {
+            if ($n < $hoy) { borrar_directorio($d); }
+            continue;
+        }
+        if ($tieneBase && !$quedaBase) { @unlink("$d/base.sql.gz"); }
+        if ($tieneZip && !$quedaZip) { @unlink("$d/archivos.zip"); }
+    }
     foreach (scandir($base) ?: [] as $n) {
-        if (preg_match('/^(\d{4}-\d{2}-\d{2})(\.incompleto)?$/', $n, $m) && $m[1] < $limite && is_dir("$base/$n")) {
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})\.incompleto$/', $n, $m) && $m[1] <= $hoy && is_dir("$base/$n")) {
             borrar_directorio("$base/$n");
         }
     }

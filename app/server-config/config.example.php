@@ -19,13 +19,15 @@ return [
     // host vacío = smtp.gmail.com. puerto vacío = 587. nombre_remitente vacío = sin nombre.
     // solo_a: si tiene valor, TODO el correo va a esa dirección (modo de pruebas).
     // descartar_dias: con el correo apagado, los pendientes de más de N días se descartan (vacío = 7).
-    'correo' => ['host' => '', 'puerto' => '', 'usuario' => '', 'remitente' => '', 'nombre_remitente' => '', 'clave_app' => '', 'solo_a' => '', 'descartar_dias' => ''],
+    // max_dia: tope de correos por día de Buenos Aires (vacío = 300); al llegar, los pendientes salen al día siguiente.
+    'correo' => ['host' => '', 'puerto' => '', 'usuario' => '', 'remitente' => '', 'nombre_remitente' => '', 'clave_app' => '', 'solo_a' => '', 'descartar_dias' => '', 'max_dia' => ''],
     // Cuántas horas antes del vencimiento se avisa una tarjeta (vacío = 24).
     'recordatorios' => ['horas_antes' => ''],
     // Carpeta de los archivos subidos, fuera del webroot (por ejemplo ~/tareas_datos/<destino>).
     'datos_dir' => '',
-    // Backup diario (PHP puro). dir vacío = ~/tareas_backups/<carpeta del sitio>, fuera del webroot. dias vacío = 14.
-    'backup' => ['dir' => '', 'dias' => ''],
+    // Backup (PHP puro): la base todos los días, los archivos los domingos. dir vacío = ~/tareas_backups/<carpeta del sitio>,
+    // fuera del webroot. dias = cuántas bases diarias se guardan (vacío = 14). copias_archivos = cuántos zips semanales (vacío = 4).
+    'backup' => ['dir' => '', 'dias' => '', 'copias_archivos' => ''],
     // Máximo por archivo subido, en bytes (vacío = 26214400, 25 MB).
     'subidas' => ['max_bytes' => ''],
     // Clave pública VAPID (base64url) para las notificaciones push del navegador. Vacío = push apagado. La privada NO va acá.

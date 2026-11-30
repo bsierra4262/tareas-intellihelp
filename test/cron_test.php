@@ -248,6 +248,7 @@ ok(!is_dir(dir_uploaded_file('attachment', 'huerfano')) && is_dir(dir_uploaded_f
 
 // --- test_backup_restaurable ---
 cr_base();
+borrar_arbol($BACKUPS);   // sin zips de corridas anteriores: el primer backup lleva archivos.zip
 $GLOBALS['_config_app'] = $cfg();
 fx_usuario(3); fx_card(2, 1, 1, "Con 'comilla' y \\ y\nsalto; y -- guiones", 131072, 1);
 q("INSERT INTO cambio (evento, datos, creado) VALUES ('x', ?, UTC_TIMESTAMP(3))", ["a;\nb"]);
@@ -338,6 +339,7 @@ $hoyBA = new DateTimeImmutable('now', $BA);
 $fecha = fn(int $d) => $hoyBA->modify("-$d days")->format('Y-m-d');
 foreach ([3, 1] as $d) { mkdir($BACKUPS . '/' . $fecha($d), 0777, true); }
 file_put_contents($BACKUPS . '/' . $fecha(3) . '/base.sql.gz', 'x');
+file_put_contents($BACKUPS . '/' . $fecha(1) . '/base.sql.gz', 'x');
 mkdir($BACKUPS . '/otra-cosa', 0777, true);
 hacer_backup();
 ok(!is_dir($BACKUPS . '/' . $fecha(3)), 'test_backup_rota_viejos: con dias=2 la carpeta de hace 3 días desaparece');
@@ -355,6 +357,121 @@ ok(is_file($BACKUPS . '/' . $fecha(0) . '/base.sql.gz'), 'test_backup_incompleto
 ok(glob($BACKUPS . '/*.incompleto') !== [], 'test_backup_incompleto: deja la carpeta marcada como incompleta');
 $GLOBALS['_config_app'] = $cfg();
 
+/** Lo escrito en el log de errores de la prueba a partir del byte $desde (para contar avisos nuevos). */
+$logDesde = function (int $desde): string {
+    clearstatcache();
+    $f = (string)ini_get('error_log');
+    return is_file($f) ? (string)file_get_contents($f, false, null, $desde) : '';
+};
+$logTam = function (): int { clearstatcache(); $f = (string)ini_get('error_log'); return is_file($f) ? (int)filesize($f) : 0; };
+$dia = fn(string $f) => new DateTimeImmutable("$f 04:00", $BA);
+
+// --- test_backup_semanal: la base todos los días, archivos.zip el domingo (o si no hay ninguno) ---
+borrar_arbol($BACKUPS);
+$GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $BACKUPS, 'dias' => 2, 'copias_archivos' => 2]]);
+$d = hacer_backup($dia('2026-12-01'));   // martes, sin ningún zip guardado
+ok(is_file("$d/base.sql.gz") && is_file("$d/archivos.zip"), 'test_backup_semanal: el primer backup lleva zip aunque no sea domingo');
+$d = hacer_backup($dia('2026-12-02'));   // miércoles
+ok(is_file("$d/base.sql.gz") && !is_file("$d/archivos.zip"), 'test_backup_semanal: un día de semana con zip guardado lleva solo la base');
+$d = hacer_backup($dia('2026-12-06'));   // domingo
+ok(is_file("$d/archivos.zip"), 'test_backup_semanal: el domingo lleva zip');
+$d = hacer_backup($dia('2026-12-06'), false);   // segunda corrida del mismo día, sin zip
+ok(is_file("$d/archivos.zip"), 'test_backup_semanal: rehacer el día sin zip conserva el zip que tenía');
+mkdir("$BACKUPS/2026-12-10.incompleto", 0777, true);
+foreach (['2026-12-07', '2026-12-13', '2026-12-14'] as $f) { hacer_backup($dia($f)); }
+$quedan = array_values(array_filter(scandir($BACKUPS), fn($n) => $n[0] !== '.'));
+igual(['2026-12-06', '2026-12-13', '2026-12-14'], $quedan, 'test_backup_rota_copias: quedan las carpetas con alguna de las 2 bases o de los 2 zips');
+$conBase = array_values(array_filter($quedan, fn($n) => is_file("$BACKUPS/$n/base.sql.gz")));
+$conZip = array_values(array_filter($quedan, fn($n) => is_file("$BACKUPS/$n/archivos.zip")));
+igual([['2026-12-13', '2026-12-14'], ['2026-12-06', '2026-12-13']], [$conBase, $conZip],
+    'test_backup_rota_copias: backup.dias=2 bases y backup.copias_archivos=2 zips (al 06 le queda solo el zip)');
+ok(!is_dir("$BACKUPS/2026-12-10.incompleto"), 'test_backup_rota_copias: un backup bueno posterior borra el .incompleto');
+$GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $BACKUPS]]);
+igual([14, 4], [backup_dias(), backup_copias_archivos()], 'test_backup_rota_copias: por defecto 14 bases y 4 zips');
+
+// --- test_backup_sin_espacio: con menos del doble del backup anterior libre, no escribe y lo anota ---
+cr_base();
+$GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $BACKUPS, 'dias' => 2, 'copias_archivos' => 2]]);
+$pedido = null;
+$GLOBALS['_backup_espacio_libre'] = function (string $dir) use (&$pedido) { $pedido = $dir; return 10.0; };
+$tam = $logTam();
+igual(null, hacer_backup($dia('2026-12-15')), 'test_backup_sin_espacio: devuelve null');
+ok(!is_dir("$BACKUPS/2026-12-15") && !is_dir("$BACKUPS/2026-12-15.tmp") && !is_dir("$BACKUPS/2026-12-15.incompleto"), 'test_backup_sin_espacio: no escribe nada');
+igual($BACKUPS, $pedido, 'test_backup_sin_espacio: mide el espacio de backup.dir');
+ok(str_contains($logDesde($tam), 'falta de espacio'), 'test_backup_sin_espacio: lo deja en el log');
+ok(qv('SELECT ultima FROM cron_estado WHERE tarea = ?', ['backup_sin_espacio']) !== null, 'test_backup_sin_espacio: lo anota para el chequeo de salud');
+$prev = (float)filesize("$BACKUPS/2026-12-14/base.sql.gz");
+$GLOBALS['_backup_espacio_libre'] = fn() => 2 * $prev + 1;   // alcanza para el doble de la base (el martes no va zip)
+ok(is_dir((string)hacer_backup($dia('2026-12-15'))), 'test_backup_sin_espacio: con el doble libre sí lo hace');
+unset($GLOBALS['_backup_espacio_libre']);
+$GLOBALS['_config_app'] = $cfg();
+
+// --- test_cron_salud: avisa por correo (una vez por día) si el backup es viejo, quedó incompleto o no hubo espacio ---
+cr_base();
+borrar_arbol($BACKUPS);
+$GLOBALS['_config_app'] = $cfg(['admin_defecto_email' => 'admin@x.test']);
+$ahora = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+$avisos = fn() => q('SELECT para, asunto, texto FROM correo_cola ORDER BY id')->fetchAll();
+igual(1, cron_salud($ahora), 'test_cron_salud: sin ningún backup avisa');
+q('DELETE FROM correo_cola'); q('DELETE FROM cron_estado');
+$d = hacer_backup($ahora);
+igual([0, []], [cron_salud($ahora), $avisos()], 'test_cron_salud: con un backup reciente no avisa');
+touch("$d/base.sql.gz", $ahora->getTimestamp() - 37 * 3600);
+igual(1, cron_salud($ahora), 'test_cron_salud: backup de hace más de 36 h avisa');
+$a = $avisos();
+igual(['admin@x.test', 'Tareas IntelliHelp: revisar los backups'], [$a[0]['para'] ?? null, $a[0]['asunto'] ?? null], 'test_cron_salud: el correo va a admin_defecto_email');
+ok(str_contains($a[0]['texto'] ?? '', '37 horas'), 'test_cron_salud: dice cuántas horas tiene');
+igual([0, 1], [cron_salud($ahora), count($avisos())], 'test_cron_salud: un solo correo por día');
+igual([1, 2], [cron_salud($ahora->modify('+1 day')), count($avisos())], 'test_cron_salud: al otro día vuelve a avisar');
+touch("$d/base.sql.gz", $ahora->getTimestamp() + 2 * 86400);
+mkdir("$BACKUPS/2000-01-01.incompleto", 0777, true);
+igual(1, cron_salud($ahora->modify('+2 days')), 'test_cron_salud: un .incompleto avisa');
+ok(str_contains($avisos()[2]['texto'] ?? '', '2000-01-01.incompleto'), 'test_cron_salud: nombra la carpeta incompleta');
+borrar_arbol("$BACKUPS/2000-01-01.incompleto");
+igual(0, cron_salud($ahora->modify('+3 days')), 'test_cron_salud: sin problemas no avisa');
+touch("$d/base.sql.gz", $ahora->getTimestamp() + 4 * 86400);
+q('INSERT INTO cron_estado (tarea, ultima) VALUES (?, ?)', ['backup_sin_espacio', $ahora->modify('+4 days')->format('Y-m-d H:i:s.v')]);
+igual(1, cron_salud($ahora->modify('+4 days')->modify('+1 hour')), 'test_cron_salud: un backup salteado por falta de espacio avisa');
+ok(str_contains($avisos()[3]['texto'] ?? '', 'falta de espacio'), 'test_cron_salud: dice que faltó espacio');
+$GLOBALS['_config_app'] = $cfg();
+
+// --- test_correo_tope_diario: correo.max_dia frena los envíos hasta el día siguiente y avisa una vez en el log ---
+cr_base();
+$GLOBALS['_config_app'] = $cfg(['correo' => ['max_dia' => 2] + $CORREO]);
+$smtp = 0;
+$GLOBALS['_smtp_conexion'] = function () use (&$smtp) { $smtp++; return new CronSmtpFalso(); };
+for ($i = 0; $i < 3; $i++) { cr_cola('correo_cola'); }
+$tam = $logTam();
+igual(2, enviar_correos_pendientes(20), 'test_correo_tope_diario: con max_dia=2 salen 2');
+igual(0, enviar_correos_pendientes(20), 'test_correo_tope_diario: llegado el tope no sale ninguno más');
+igual(0, enviar_correos_pendientes(20), 'test_correo_tope_diario: ni en la corrida siguiente');
+igual([2, 1], [$smtp, (int)qv("SELECT COUNT(*) FROM correo_cola WHERE estado = 'pendiente'")], 'test_correo_tope_diario: el tercero queda pendiente');
+igual(1, substr_count($logDesde($tam), 'tope diario'), 'test_correo_tope_diario: un solo aviso en el log');
+q("UPDATE correo_cola SET proximo = proximo - INTERVAL 1 DAY WHERE estado = 'enviado'");   // los envíos pasan a ser de ayer
+q("UPDATE cron_estado SET ultima = ultima - INTERVAL 1 DAY WHERE tarea = 'correo_tope'");
+igual(1, enviar_correos_pendientes(20), 'test_correo_tope_diario: al otro día sale el pendiente');
+igual(300, correo_tope_dia([]), 'test_correo_tope_diario: por defecto 300 por día');
+unset($GLOBALS['_smtp_conexion']);
+$GLOBALS['_config_app'] = $cfg();
+
+// --- test_cron_log: bin/cron.php escribe su log en ~/tareas_logs/cron-<destino>-AAAA-MM.log ---
+$home = sys_get_temp_dir() . '/cron_test_home_' . getmypid();
+borrar_arbol($home);
+mkdir("$home/tareas_logs", 0777, true);
+file_put_contents("$home/tareas_logs/cron-bin-2000-01.log", 'viejo');
+$env = getenv();
+$env['HOME'] = $home;
+$p = proc_open([PHP_BINARY, '-n', dirname(__DIR__) . '/bin/cron.php', '--app', $home . '/no-existe'],
+    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+stream_get_contents($pipes[1]); stream_get_contents($pipes[2]);
+fclose($pipes[1]); fclose($pipes[2]);
+$rc = proc_close($p);
+$mes = (new DateTimeImmutable('now', $BA))->format('Y-m');
+igual(2, $rc, 'test_cron_log: --app inválido sale con 2');
+ok(str_contains((string)@file_get_contents("$home/tareas_logs/cron-bin-$mes.log"), '--app inválido'), 'test_cron_log: el error queda en el log del mes');
+ok(!is_file("$home/tareas_logs/cron-bin-2000-01.log"), 'test_cron_log: borra los logs de más de 12 meses');
+borrar_arbol($home);
+
 // --- backup diario en el cron (después de las 03:00 BA, una vez por día) ---
 cr_base();
 borrar_arbol($BACKUPS);
@@ -362,6 +479,7 @@ $r = cron_correr($hora('2026-12-04 02:59'));
 ok(!isset($r['backup']), 'test_cron_backup_diario: antes de las 03:00 no corre');
 $r = cron_correr($hora('2026-12-04 03:00'));
 ok(isset($r['backup']), 'test_cron_backup_diario: a las 03:00 corre');
+ok(isset($r['salud']), 'test_cron_backup_diario: y después el chequeo de salud');
 $r = cron_correr($hora('2026-12-04 15:00'));
 ok(!isset($r['backup']), 'test_cron_backup_diario: ya corrió hoy, no repite');
 $r = cron_correr($hora('2026-12-05 03:01'));
