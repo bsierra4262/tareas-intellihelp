@@ -411,6 +411,12 @@ ok(!request_https(), 'test_headers_seguridad: HTTPS=off no');
 $ht = (string)file_get_contents(__DIR__ . '/../app/web/.htaccess');
 ok(str_contains($ht, 'X-Frame-Options') && str_contains($ht, "frame-ancestors 'none'") && str_contains($ht, 'Referrer-Policy')
     && str_contains($ht, 'nosniff'), 'test_headers_seguridad: .htaccess manda los mismos headers a los estáticos');
+// /assets/v/<huella>/: caché inmutable con Apache (REDIRECT_ASSET_V, tras el rewrite interno) y con LiteSpeed
+// (Hostinger: la variable queda sin prefijo). Visto en pruebas: sólo con REDIRECT_ no salía la cabecera.
+foreach (['ASSET_V', 'REDIRECT_ASSET_V'] as $var) {
+    ok(preg_match('/^\s*Header set Cache-Control "public, max-age=31536000, immutable" env=' . $var . '\s*$/m', $ht) === 1,
+        "test_assets_versionados: .htaccess pone la caché inmutable con env=$var");
+}
 
 // ---- test_html_servidor_escapa ----
 $_COOKIE = []; $_SERVER = ['REMOTE_ADDR' => '8.8.8.8'];

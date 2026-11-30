@@ -35,8 +35,11 @@ AddType application/manifest+json .webmanifest
 # Assets versionados: /assets/v/<huella>/css/base.css sirve /assets/css/base.css con caché de un año.
 # Va antes del front controller.
 RewriteRule ^assets/v/[^/]+/(.+)$ assets/$1 [L,E=ASSET_V:1]
+# Apache pasa la variable como REDIRECT_ASSET_V (el rewrite es una redirección interna); LiteSpeed (Hostinger) la deja
+# como ASSET_V. Van las dos: la que no existe no hace nada.
 <IfModule mod_headers.c>
   Header set Cache-Control "public, max-age=31536000, immutable" env=REDIRECT_ASSET_V
+  Header set Cache-Control "public, max-age=31536000, immutable" env=ASSET_V
 </IfModule>
 
 # Todo lo que no sea un archivo existente va al front controller.
