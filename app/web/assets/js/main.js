@@ -21,6 +21,7 @@ import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
+import { borrarBorradoresDe } from './nucleo/borradores.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -349,6 +350,10 @@ function iniciar() {
   iniciarAtajos();
   store.upsert('users', sesion.usuario);
   document.addEventListener('click', interceptarEnlaces);
+  // Salir a propósito (el formulario de /logout) borra los borradores de este usuario; si la sesión vence, quedan.
+  document.addEventListener('submit', (e) => {
+    if (e.target?.matches?.('form[action="/logout"]')) borrarBorradoresDe(sesion.usuario.id);
+  });
   montarTodo();
   alCambiarRuta(mostrar);
   // Fuera de un tablero la base se carga al tener el cursor de /changes (sondearPara); en un tablero, ya. Una tarjeta

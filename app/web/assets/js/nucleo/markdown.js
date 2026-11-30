@@ -1,14 +1,19 @@
 // Markdown de descripciones y comentarios: marked (GFM) → DOMPurify. Es el único camino a innerHTML de la app.
 // - Menciones: el texto guarda `@[Nombre](id)` (como Planka); se muestran como <span class="mencion" data-user-id>.
-// - El HTML que escribe el usuario no se interpreta: prepararMarkdown escapa `<` y `&` fuera del código (en el código
-//   marked ya escapa todo). Igual DOMPurify limpia la salida: sólo enlaces http(s)/mailto, sin style/iframe/form/input.
+// - El HTML que escribe el usuario no se interpreta: prepararMarkdown escapa `<` y `&` en TODO el texto (código
+//   incluido: no hay forma de esquivarlo con backticks escapados, código indentado ni código de varias líneas). Como
+//   marked vuelve a escapar el contenido del código, markdownAHtml le saca ese nivel de más sólo dentro de <code>.
+//   Los autoenlaces `<https://…>` / `<mail@…>` no se escapan (son Markdown, no HTML).
+// - Igual DOMPurify limpia la salida (CONFIG_PURIFY): enlaces http(s), mailto, rutas propias y anclas; sin
+//   style/iframe/form/input. Las imágenes https externas quedan (paridad con Planka), sin referrer.
 // textoMenciones, prepararMarkdown y markdownAHtml son puras (se prueban en node); renderizarMarkdown necesita el DOM.
 
 const MENCION = /@\[([^\]\n]{1,128})\]\((\d{1,20})\)/g;
 const VALLA = /^ {0,3}(`{3,}|~{3,})/;
+// Autoenlace de CommonMark: <esquema:…> o <correo@dominio>, sin espacios ni < > adentro.
+const AUTOENLACE = /^<(?:(?:https?|mailto):[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>/i;
 
-const escaparHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const escaparAtributo = (s) => escaparHtml(s).replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escaparAtributo = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Dentro del nombre de una mención, los signos de Markdown van escapados (si no, `@[*x*](1)` sale en cursiva).
 const escaparMarkdown = (s) => s.replace(/[\\`*_[\]~|]/g, '\\$&');
 
@@ -22,33 +27,48 @@ export function textoMenciones(texto) {
   return { texto: plano, ids };
 }
 
-/** Texto común (fuera de código): escapa el HTML y pasa las menciones a <span>. */
-function prepararTexto(texto) {
+/** Escapa `&` y `<` (salvo los autoenlaces). */
+function escaparTexto(s) {
+  let fuera = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '&') fuera += '&amp;';
+    else if (c === '<') {
+      const m = AUTOENLACE.exec(s.slice(i));
+      if (m) { fuera += m[0]; i += m[0].length - 1; } else fuera += '&lt;';
+    } else fuera += c;
+  }
+  return fuera;
+}
+
+/** Texto común: escapa y pasa las menciones a <span> (fuera de código; ver prepararMarkdown). */
+function prepararTexto(texto, conMenciones) {
+  if (!conMenciones) return escaparTexto(texto);
   let fuera = '';
   let desde = 0;
   for (const m of texto.matchAll(MENCION)) {
-    fuera += escaparHtml(texto.slice(desde, m.index));
+    fuera += escaparTexto(texto.slice(desde, m.index));
     fuera += `<span class="mencion" data-user-id="${m[2]}">@${escaparMarkdown(escaparAtributo(m[1]))}</span>`;
     desde = m.index + m[0].length;
   }
-  return fuera + escaparHtml(texto.slice(desde));
+  return fuera + escaparTexto(texto.slice(desde));
 }
 
-/** Una línea fuera de bloques de código: los `código` en línea quedan como están. */
+/** Una línea fuera de bloques ```: las menciones no se convierten dentro de `código` (sólo se escapa). */
 function prepararLinea(linea) {
   let fuera = '';
   let desde = 0;
   for (const m of linea.matchAll(/(`+)[^`]*?(?:`(?!\1)[^`]*?)*\1(?!`)/g)) {
-    fuera += prepararTexto(linea.slice(desde, m.index)) + m[0];
+    fuera += prepararTexto(linea.slice(desde, m.index), true) + prepararTexto(m[0], false);
     desde = m.index + m[0].length;
   }
-  return fuera + prepararTexto(linea.slice(desde));
+  return fuera + prepararTexto(linea.slice(desde), true);
 }
 
 /**
- * El Markdown listo para marked: el HTML del usuario escapado (no se interpreta: `<img …>` se ve como texto) y las
- * menciones como `<span class="mencion" data-user-id="id">@Nombre</span>`. Los bloques ``` / ~~~ y el código en
- * línea no se tocan (marked los escapa). `>` no se escapa: son las citas.
+ * El Markdown listo para marked: `&` y `<` escapados en todo el texto (el HTML del usuario se ve como texto) y las
+ * menciones como `<span class="mencion" data-user-id="id">@Nombre</span>` (no dentro de bloques ``` ni de `código`).
+ * `>` no se escapa: son las citas. Pura.
  */
 export function prepararMarkdown(texto) {
   const lineas = String(texto ?? '').split('\n');
@@ -57,11 +77,11 @@ export function prepararMarkdown(texto) {
     const m = VALLA.exec(linea);
     if (valla) {
       if (m && m[1][0] === valla[0] && m[1].length >= valla.length && !linea.slice(m[0].length).trim()) valla = null;
-      return linea;
+      return escaparTexto(linea);
     }
     if (m) {
       valla = m[1];
-      return linea;
+      return escaparTexto(linea);
     }
     return prepararLinea(linea);
   }).join('\n');
@@ -69,16 +89,31 @@ export function prepararMarkdown(texto) {
 
 /**
  * HTML (todavía sin sanear) de `texto`. `marked` = el export `marked` de vendor/marked. GFM y un salto de línea
- * simple es un <br>. Las casillas de las listas de tareas salen como texto (DOMPurify saca los <input>).
+ * simple es un <br>. Las casillas de las listas de tareas salen como texto (DOMPurify saca los <input>). Pura.
  */
 export function markdownAHtml(texto, marked) {
   const html = marked.parse(prepararMarkdown(texto), { gfm: true, breaks: true, async: false });
-  // Como el HTML del usuario está escapado, todo <input> de la salida es una casilla de marked.
-  return html.replace(/<input (checked="" )?disabled="" type="checkbox">/g,
-    (todo, marcada) => (marcada ? '<span class="md-tarea md-tarea--hecha">☑</span>' : '<span class="md-tarea">☐</span>'));
+  return html
+    // En el código marked escapó otra vez lo que ya venía escapado: se saca ese nivel (&amp;lt; → &lt;, &amp;amp; → &amp;).
+    .replace(/(<code[^>]*>)([\s\S]*?)(<\/code>)/g, (todo, abre, cuerpo, cierra) => abre + cuerpo.replace(/&amp;(lt|amp);/g, '&$1;') + cierra)
+    // Como el HTML del usuario está escapado, todo <input> de la salida es una casilla de marked.
+    .replace(/<input (checked="" )?disabled="" type="checkbox">/g,
+      (todo, marcada) => (marcada ? '<span class="md-tarea md-tarea--hecha">☑</span>' : '<span class="md-tarea">☐</span>'));
 }
 
-const configurados = new WeakSet();
+/**
+ * URLs permitidas en href/src: http(s), mailto, rutas propias (`/…`, no `//` ni `/\`, que son de otro origen) y
+ * anclas. Nunca javascript:, data:, etc.
+ */
+export const URI_PERMITIDA = /^(?:(?:https?|mailto):|\/(?![/\\])|#)/i;
+
+/** Configuración de DOMPurify para el Markdown. */
+export const CONFIG_PURIFY = Object.freeze({
+  ALLOWED_URI_REGEXP: URI_PERMITIDA,
+  FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'textarea', 'select', 'button', 'object', 'embed', 'svg', 'math'],
+  FORBID_ATTR: ['style', 'id', 'name'],
+  RETURN_DOM_FRAGMENT: true,
+});
 
 /** El enlace que abre otra pestaña: todos menos los de la propia app (esos los navega la SPA) y mailto. */
 function ajustarEnlace(a) {
@@ -91,28 +126,24 @@ function ajustarEnlace(a) {
   else a.setAttribute('target', '_blank');
 }
 
-function configurar(DOMPurify) {
-  if (configurados.has(DOMPurify)) return;
-  configurados.add(DOMPurify);
-  DOMPurify.addHook('afterSanitizeAttributes', (nodo) => {
-    if (nodo.tagName === 'A') ajustarEnlace(nodo);
-    if (nodo.tagName === 'IMG') {
-      nodo.setAttribute('loading', 'lazy');
-      nodo.setAttribute('referrerpolicy', 'no-referrer');
-    }
-  });
+function ajustarNodo(nodo) {
+  if (nodo.tagName === 'A') ajustarEnlace(nodo);
+  if (nodo.tagName === 'IMG') {
+    nodo.setAttribute('loading', 'lazy');
+    nodo.setAttribute('referrerpolicy', 'no-referrer');
+  }
 }
 
 /**
  * Markdown → DocumentFragment saneado, para poner con `append` (nunca un string a innerHTML).
- * `DOMPurify` y `marked` son los de vendor/ (se pasan para que este módulo se pueda importar en node).
+ * `DOMPurify` y `marked` son los de vendor/ (se pasan para que este módulo se pueda importar en node). El hook de
+ * enlaces se pone sólo durante esta llamada (otro uso de DOMPurify no lo hereda).
  */
 export function renderizarMarkdown(texto, { DOMPurify, marked }) {
-  configurar(DOMPurify);
-  return DOMPurify.sanitize(markdownAHtml(texto, marked), {
-    ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,
-    FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'textarea', 'select', 'button', 'object', 'embed', 'svg', 'math'],
-    FORBID_ATTR: ['style', 'id', 'name'],
-    RETURN_DOM_FRAGMENT: true,
-  });
+  DOMPurify.addHook('afterSanitizeAttributes', ajustarNodo);
+  try {
+    return DOMPurify.sanitize(markdownAHtml(texto, marked), { ...CONFIG_PURIFY, FORBID_TAGS: [...CONFIG_PURIFY.FORBID_TAGS], FORBID_ATTR: [...CONFIG_PURIFY.FORBID_ATTR] });
+  } finally {
+    DOMPurify.removeHook('afterSanitizeAttributes', ajustarNodo);
+  }
 }

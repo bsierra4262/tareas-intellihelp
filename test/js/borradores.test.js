@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  guardarBorrador, leerBorrador, borrarBorrador, claveBorrador, purgarBorradores,
+  guardarBorrador, leerBorrador, borrarBorrador, claveBorrador, purgarBorradores, borrarBorradoresDe,
 } from '../../app/web/assets/js/nucleo/borradores.js';
 
 /** localStorage falso (mismo contrato que el del navegador). */
@@ -65,6 +65,14 @@ test('purgarBorradores saca los vencidos y deja lo demás', () => {
   assert.deepEqual([...localStorage.datos.keys()].sort(), ['otra.cosa', 'tareas.borrador.1.2.descripcion']);
 });
 
+test('borrarBorradoresDe saca sólo los de ese usuario', () => {
+  guardarBorrador(claveBorrador('1', '5', 'descripcion'), 'a');
+  guardarBorrador(claveBorrador('1', '6', 'comentario'), 'b');
+  guardarBorrador(claveBorrador('12', '5', 'descripcion'), 'c');
+  borrarBorradoresDe('1');
+  assert.deepEqual([...localStorage.datos.keys()], ['tareas.borrador.12.5.descripcion']);
+});
+
 test('valor que no es JSON válido se ignora', () => {
   localStorage.setItem('tareas.borrador.1.9.descripcion', 'no es json');
   assert.equal(leerBorrador('tareas.borrador.1.9.descripcion'), null);
@@ -83,6 +91,7 @@ test('si localStorage tira (o no existe), no rompe', () => {
   assert.equal(leerBorrador(k), null);
   assert.doesNotThrow(() => borrarBorrador(k));
   assert.doesNotThrow(() => purgarBorradores());
+  assert.doesNotThrow(() => borrarBorradoresDe('1'));
   delete globalThis.localStorage;
   assert.doesNotThrow(() => guardarBorrador(k, 'x'));
   assert.equal(leerBorrador(k), null);

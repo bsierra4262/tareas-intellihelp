@@ -43,6 +43,21 @@ export function borrarBorrador(clave) {
   try { almacen()?.removeItem(clave); } catch { /* sin almacenamiento */ }
 }
 
+/** Borra todos los borradores de `userId` (al salir a propósito; no al vencer la sesión: ahí sirven). */
+export function borrarBorradoresDe(userId) {
+  const prefijo = `${PREFIJO}${userId}.`;
+  try {
+    const a = almacen();
+    if (!a) return;
+    const claves = [];
+    for (let i = 0; i < a.length; i++) {
+      const k = a.key(i);
+      if (k?.startsWith(prefijo)) claves.push(k);
+    }
+    for (const k of claves) borrarBorrador(k);
+  } catch { /* sin almacenamiento */ }
+}
+
 /** Saca los borradores vencidos o rotos de todos los usuarios y tarjetas. */
 export function purgarBorradores(ahora = Date.now()) {
   try {

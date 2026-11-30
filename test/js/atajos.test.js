@@ -27,6 +27,17 @@ test('debeIgnorar: campos de texto, contenteditable y modificadores', () => {
   assert.equal(debeIgnorar(tecla('[', { tagName: 'BODY' }, altGr)), false);
 });
 
+test('debeIgnorar: Espacio y Enter sobre un control enfocado son del control', () => {
+  const control = (sel) => ({ tagName: 'BUTTON', closest: (q) => (q.split(',').map((x) => x.trim()).includes(sel) ? {} : null) });
+  assert.equal(debeIgnorar(tecla(' ', control('button'))), true);
+  assert.equal(debeIgnorar(tecla('Enter', control('a'))), true);
+  assert.equal(debeIgnorar(tecla(' ', control('[role=switch]'))), true);
+  assert.equal(debeIgnorar(tecla(' ', control('[role=tab]'))), true);
+  // Otra tecla sobre un botón sí es atajo; Espacio fuera de un control también.
+  assert.equal(debeIgnorar(tecla('m', control('button'))), false);
+  assert.equal(debeIgnorar(tecla(' ', { tagName: 'DIV', closest: () => null })), false);
+});
+
 test('un atajo de escritura no corre si no se puede editar', () => {
   let veces = 0;
   registrarAtajo('e', () => { veces++; }, { ambito: 'global', descripcion: 'Editar', escribe: true });

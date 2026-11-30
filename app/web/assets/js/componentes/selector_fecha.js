@@ -71,8 +71,8 @@ export function abrirSelectorFecha(ancla, { inicio = null, vencimiento = null, h
   const filaHecho = h('label', { class: 'selector__check selector__check--hecho', htmlFor: idHecho }, casillaHecho, t('fechas.hecho'));
   const error = h('p', { class: 'selector__error', role: 'alert', hidden: true });
   const guardar = h('button', { type: 'submit', class: 'boton boton--primario boton--chico' }, t('accion.guardar'));
-  const quitar = (inicio || vencimiento)
-    ? h('button', { type: 'button', class: 'boton boton--chico', onClick: () => enviar({ inicio: null, vencimiento: null, hecho: false }) },
+  const quitar = ((conInicio && inicio) || vencimiento)
+    ? h('button', { type: 'button', class: 'boton boton--chico', onClick: () => enviar({ inicio: conInicio ? null : inicio, vencimiento: null, hecho: false }) },
       t('fechas.quitar'))
     : null;
 

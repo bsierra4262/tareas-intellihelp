@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { marked } from '../../app/web/assets/vendor/marked-15.0.7/marked.esm.js';
-import { textoMenciones, prepararMarkdown, markdownAHtml } from '../../app/web/assets/js/nucleo/markdown.js';
+import { textoMenciones, prepararMarkdown, markdownAHtml, URI_PERMITIDA, CONFIG_PURIFY } from '../../app/web/assets/js/nucleo/markdown.js';
 
 test('textoMenciones: @[Nombre](id) pasa a @Nombre y junta los ids', () => {
   assert.deepEqual(textoMenciones('hola @[Ana Pérez](12) y @[Bo](34)'), { texto: 'hola @Ana Pérez y @Bo', ids: ['12', '34'] });
@@ -31,12 +31,43 @@ test('prepararMarkdown: mención a span con data-user-id y el nombre escapado', 
   assert.ok(!prepararMarkdown('@[a"b](7)').includes('a"b'));
 });
 
-test('prepararMarkdown no toca el código (marked lo escapa solo)', () => {
-  assert.equal(prepararMarkdown('usá `<div>` acá'), 'usá `<div>` acá');
-  const bloque = '```\n<b>&</b> @[A](1)\n```';
-  assert.equal(prepararMarkdown(bloque), bloque);
-  // Citas y listas siguen funcionando (no se escapa >).
+test('prepararMarkdown escapa también dentro del código (no se esquiva con backticks) y deja las citas', () => {
+  assert.ok(!prepararMarkdown('\\`<img src=x onerror=1>`').includes('<img'));
+  assert.ok(!prepararMarkdown('```\n<b>x</b>\n```').includes('<b>'));
+  assert.ok(!prepararMarkdown('    <b>x</b>').includes('<b>'));
+  // Las menciones no se convierten dentro del código.
+  assert.ok(!prepararMarkdown('`@[A](1)`').includes('mencion'));
   assert.equal(prepararMarkdown('> cita'), '> cita');
+  // Los autoenlaces quedan como Markdown.
+  assert.equal(prepararMarkdown('<https://a.com/x?b=1>'), '<https://a.com/x?b=1>');
+  assert.equal(prepararMarkdown('<ana@intellihelp.tech>'), '<ana@intellihelp.tech>');
+});
+
+test('markdownAHtml: ningún truco de código deja pasar HTML y el código se ve tal cual (sin doble escape)', () => {
+  const html = (t) => markdownAHtml(t, marked);
+  for (const malo of ['\\`<img src=x onerror=1>`', '``a`<img src=x onerror=1>`', '`a\n<img src=x onerror=1>`',
+    '    <img src=x onerror=1>', '- item\n\n      <img src=x onerror=1>', '~~~\n<img src=x onerror=1>\n~~~', '<img src=x onerror=1>']) {
+    assert.ok(!html(malo).includes('<img'), `${malo} → ${html(malo)}`);
+  }
+  assert.ok(html('`<b>&amp;</b>`').includes('<code>&lt;b&gt;&amp;amp;&lt;/b&gt;</code>'));
+  assert.ok(html('    <b>&</b>').includes('<pre><code>&lt;b&gt;&amp;&lt;/b&gt;'));
+  assert.ok(html('`a\n<b>`').includes('<code>a &lt;b&gt;</code>'));
+  assert.ok(html('```\nx & <y>\n```').includes('<code>x &amp; &lt;y&gt;'));
+  const auto = html('<https://a.com>');
+  assert.ok(auto.includes('<a href="https://a.com">https://a.com</a>'), auto);
+  assert.ok(!auto.includes('%3E'));
+  assert.ok(html('[x](/boards/1)').includes('<a href="/boards/1">x</a>'));
+  assert.ok(html('[x](http://a.com?b=1&c=2)').includes('href="http://a.com?b=1&amp;c=2"'));
+});
+
+test('URI_PERMITIDA: http(s), mailto, rutas propias y anclas; nada más', () => {
+  for (const ok of ['/boards/1', 'https://a.com', 'http://a.com', 'mailto:a@b.c', '#x', 'HTTPS://A.COM']) assert.ok(URI_PERMITIDA.test(ok), ok);
+  for (const no of ['//evil.com', '/\\evil.com', 'javascript:alert(1)', 'JavaScript:x', 'data:text/html,x', 'vbscript:x', 'boards/1', 'ftp://x']) {
+    assert.ok(!URI_PERMITIDA.test(no), no);
+  }
+  assert.equal(CONFIG_PURIFY.ALLOWED_URI_REGEXP, URI_PERMITIDA);
+  for (const tag of ['style', 'iframe', 'form', 'input']) assert.ok(CONFIG_PURIFY.FORBID_TAGS.includes(tag), tag);
+  assert.ok(CONFIG_PURIFY.FORBID_ATTR.includes('style'));
 });
 
 test('markdownAHtml: Markdown de verdad, sin HTML del usuario y con casillas como texto', () => {

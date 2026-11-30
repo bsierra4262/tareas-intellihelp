@@ -8,9 +8,11 @@ let capacidades = null;
 let enganchado = false;
 
 const CAMPOS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+const CONTROLES = 'button, a, [role=switch], [role=tab], [role=menuitem], [role=option], summary';
 
 /**
- * ¿La tecla es para otra cosa? Foco en un campo o contenteditable, o con Ctrl/Meta/Alt.
+ * ¿La tecla es para otra cosa? Foco en un campo o contenteditable, con Ctrl/Meta/Alt, o Espacio/Enter sobre un
+ * botón, enlace u otro control (lo activan).
  * AltGr no cuenta: en teclados en español `[` sale con AltGr y Windows lo informa como Ctrl+Alt.
  */
 export function debeIgnorar(evento) {
@@ -18,7 +20,9 @@ export function debeIgnorar(evento) {
   if (!altGr && (evento.ctrlKey || evento.metaKey || evento.altKey)) return true;
   const el = evento.target;
   if (!el) return false;
-  return CAMPOS.has(el.tagName) || el.isContentEditable === true;
+  if (CAMPOS.has(el.tagName) || el.isContentEditable === true) return true;
+  // Espacio y Enter sobre un control enfocado son de ese control (activarlo), no un atajo.
+  return (evento.key === ' ' || evento.key === 'Enter') && !!el.closest?.(CONTROLES);
 }
 
 /**
