@@ -1,0 +1,63 @@
+<?php
+declare(strict_types=1);
+
+// ============================================================
+//  Andamiaje mínimo de pruebas: ok(), igual() y test_db().
+//  Lo carga test/run_tests.php; los *_test.php sólo usan estas funciones.
+// ============================================================
+
+// Contadores globales: total, fallidas y nombres de las que fallaron.
+$GLOBALS['T'] = 0;
+$GLOBALS['F'] = 0;
+$GLOBALS['fallos'] = [];
+
+/** Registra una prueba booleana e imprime [OK] o [XX]. */
+function ok(bool $cond, string $nombre): void {
+    $GLOBALS['T']++;
+    if ($cond) { echo "  [OK] $nombre\n"; return; }
+    $GLOBALS['F']++;
+    $GLOBALS['fallos'][] = $nombre;
+    echo "  [XX] $nombre\n";
+}
+
+/** Igualdad estricta (===); si falla, muestra lo esperado y lo obtenido. */
+function igual(mixed $esperado, mixed $real, string $nombre): void {
+    $GLOBALS['T']++;
+    if ($esperado === $real) { echo "  [OK] $nombre\n"; return; }
+    $GLOBALS['F']++;
+    $GLOBALS['fallos'][] = $nombre;
+    echo "  [XX] $nombre\n";
+    echo '       esperado: ' . var_export($esperado, true) . "\n";
+    echo '       obtenido: ' . var_export($real, true) . "\n";
+}
+
+/**
+ * Conexión a la base de pruebas `tareas_test` de la MariaDB local
+ * (127.0.0.1:3307, root sin clave; ver bin/mariadb-dev.ps1).
+ * La recrea vacía en cada llamada y le carga app/db/schema.sql si existe.
+ * Si no hay servidor o falta pdo_mysql NO saltea: tira una excepción clara,
+ * así la falla se ve en la corrida y no pasa por verde sin probar nada.
+ */
+function test_db(): PDO {
+    if (!extension_loaded('pdo_mysql')) {
+        throw new RuntimeException('Falta la extensión pdo_mysql. Corré los tests con bin/test.sh (ver README).');
+    }
+    $host = getenv('TAREAS_TEST_DB_HOST') ?: '127.0.0.1';
+    $port = getenv('TAREAS_TEST_DB_PORT') ?: '3307';
+    try {
+        $pdo = new PDO("mysql:host=$host;port=$port;charset=utf8mb4", 'root', '', [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+    } catch (PDOException $e) {
+        throw new RuntimeException("No hay MariaDB en $host:$port. Levantala con: powershell -File bin/mariadb-dev.ps1 start (" . $e->getMessage() . ')');
+    }
+    $pdo->exec('DROP DATABASE IF EXISTS tareas_test');
+    $pdo->exec('CREATE DATABASE tareas_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    $pdo->exec('USE tareas_test');
+    $schema = __DIR__ . '/../../app/db/schema.sql';
+    if (is_file($schema)) {
+        $pdo->exec((string)file_get_contents($schema));
+    }
+    return $pdo;
+}
