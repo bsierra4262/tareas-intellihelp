@@ -109,6 +109,8 @@ export default {
   pwa: {
     versionNueva: 'Hay una versión nueva.',
     recargar: 'Recargar',
+    sinGuardar: 'Tenés cambios sin guardar. Si recargás ahora, lo que no guardaste queda como borrador en la tarjeta.',
+    recargarIgual: 'Recargar igual',
   },
   confirmar: {
     titulo: '¿Seguro?',

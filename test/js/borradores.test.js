@@ -2,6 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   guardarBorrador, leerBorrador, borrarBorrador, claveBorrador, purgarBorradores, borrarBorradoresDe,
+  registrarEdicion, hayEdicionesSinGuardar,
 } from '../../app/web/assets/js/nucleo/borradores.js';
 
 /** localStorage falso (mismo contrato que el del navegador). */
@@ -95,4 +96,18 @@ test('si localStorage tira (o no existe), no rompe', () => {
   delete globalThis.localStorage;
   assert.doesNotThrow(() => guardarBorrador(k, 'x'));
   assert.equal(leerBorrador(k), null);
+});
+
+test('ediciones abiertas: hayEdicionesSinGuardar mira los editores registrados hasta que se dan de baja', () => {
+  let sucio = false;
+  const baja = registrarEdicion(() => sucio);
+  assert.equal(hayEdicionesSinGuardar(), false);
+  sucio = true;
+  assert.equal(hayEdicionesSinGuardar(), true);
+  baja();
+  assert.equal(hayEdicionesSinGuardar(), false);
+  // Un editor que falla al responder no rompe la pregunta.
+  const baja2 = registrarEdicion(() => { throw new Error('x'); });
+  assert.equal(hayEdicionesSinGuardar(), false);
+  baja2();
 });

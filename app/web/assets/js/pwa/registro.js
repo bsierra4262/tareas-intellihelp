@@ -6,10 +6,26 @@
 // - Si es una página vieja (otra pestaña abierta desde antes del deploy), avisa y recarga cuando la persona quiere.
 import { avisar } from '../nucleo/avisos.js';
 import { t } from '../nucleo/i18n.js';
+import { hayEdicionesSinGuardar } from '../nucleo/borradores.js';
+import { confirmar } from '../componentes/confirmar.js';
 
 /** Versión de un script de SW (`/sw.js?v=…`), o null. */
 export function versionDeSw(scriptURL) {
   try { return new URL(scriptURL, 'https://x.invalid').searchParams.get('v'); } catch { return null; }
+}
+
+/**
+ * "Recargar": si hay un editor con cambios sin guardar, primero pregunta (`preguntar()` resuelve true/false).
+ * Devuelve si recargó.
+ */
+export async function recargarConCuidado({
+  hayCambios = hayEdicionesSinGuardar,
+  preguntar = () => confirmar(t('pwa.sinGuardar'), { peligro: true, aceptar: t('pwa.recargarIgual') }),
+  recargar = () => location.reload(),
+} = {}) {
+  if (hayCambios() && !await preguntar()) return false;
+  recargar();
+  return true;
 }
 
 export function registrarServiceWorker(version) {
@@ -18,10 +34,14 @@ export function registrarServiceWorker(version) {
   let avisado = false;
   let recargando = false;
 
+  // Si la persona dice que no (tiene algo sin guardar), el aviso vuelve a quedar para cuando termine.
   const avisarVersionNueva = (alRecargar) => {
     if (avisado) return;
     avisado = true;
-    avisar(t('pwa.versionNueva'), { ms: 0, accion: { texto: t('pwa.recargar'), alHacer: alRecargar } });
+    const alHacer = () => recargarConCuidado({ recargar: alRecargar }).then((hecho) => {
+      if (!hecho) { avisado = false; avisarVersionNueva(alRecargar); }
+    });
+    avisar(t('pwa.versionNueva'), { ms: 0, accion: { texto: t('pwa.recargar'), alHacer } });
   };
 
   // Un SW nuevo terminó de instalarse y espera.

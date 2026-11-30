@@ -109,6 +109,8 @@ export default {
   pwa: {
     versionNueva: 'A new version is available.',
     recargar: 'Reload',
+    sinGuardar: 'You have unsaved changes. If you reload now, what you didn’t save stays as a draft on the card.',
+    recargarIgual: 'Reload anyway',
   },
   confirmar: {
     titulo: 'Are you sure?',

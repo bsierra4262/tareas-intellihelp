@@ -7,7 +7,7 @@
 import { h, icono } from '../nucleo/dom.js';
 import { t } from '../nucleo/i18n.js';
 import { renderizarMarkdown } from '../nucleo/markdown.js';
-import { guardarBorrador, borrarBorrador } from '../nucleo/borradores.js';
+import { guardarBorrador, borrarBorrador, registrarEdicion } from '../nucleo/borradores.js';
 import { confirmar } from './confirmar.js';
 import { avatar } from './avatar.js';
 import { filtrarUsuarios } from './selector_usuarios.js';
@@ -237,6 +237,8 @@ export function crearEditor({
   }
   const alSalir = () => { if (!destruido) anotarBorrador(); };
   window.addEventListener('pagehide', alSalir);
+  // Para "Recargar" con una versión nueva: sólo cuenta si sigue en pantalla (un editor que se sacó sin destruir no).
+  const darDeBaja = registrarEdicion(() => !destruido && el.isConnected && hayCambios() && area.value.trim() !== '');
 
   async function guardar() {
     if (ocupado || destruido) return;
@@ -339,6 +341,7 @@ export function crearEditor({
       destruido = true;
       clearTimeout(reloj);
       window.removeEventListener('pagehide', alSalir);
+      darDeBaja();
     },
   };
 }

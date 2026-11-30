@@ -71,3 +71,23 @@ export function purgarBorradores(ahora = Date.now()) {
     for (const k of claves) leerBorradorCompleto(k, ahora);
   } catch { /* sin almacenamiento */ }
 }
+
+// ---------- editores abiertos ----------
+// Además del borrador guardado, cada editor abierto se anota acá con una función que dice si tiene cambios sin
+// guardar: así "Recargar" (versión nueva, pwa/registro.js) pregunta antes de tirar lo que se está escribiendo.
+
+const ediciones = new Set();
+
+/** Anota un editor abierto; `hayCambios()` dice si tiene algo sin guardar. Devuelve la función que lo da de baja. */
+export function registrarEdicion(hayCambios) {
+  ediciones.add(hayCambios);
+  return () => { ediciones.delete(hayCambios); };
+}
+
+/** ¿Algún editor abierto tiene cambios sin guardar? */
+export function hayEdicionesSinGuardar() {
+  for (const hayCambios of ediciones) {
+    try { if (hayCambios()) return true; } catch { /* un editor roto no frena la pregunta */ }
+  }
+  return false;
+}
