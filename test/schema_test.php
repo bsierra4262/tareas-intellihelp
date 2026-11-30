@@ -54,3 +54,39 @@ $rechazo = false;
 try { test_db(); } catch (RuntimeException $e) { $rechazo = str_contains($e->getMessage(), 'Me niego'); }
 putenv($nombreAntes === false ? 'TAREAS_TEST_DB_NAME' : "TAREAS_TEST_DB_NAME=$nombreAntes");
 ok($rechazo, 'test_db: se niega a vaciar la base de pruebas migrada');
+
+// test_config_ejemplo_completo: toda clave que el código lee de la config está en config.example.php, y el ejemplo no trae valores.
+$ejemplo = require __DIR__ . '/../app/server-config/config.example.php';
+$claves = [];
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../app/web/app', FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) {
+    if ($f->getExtension() !== 'php') { continue; }
+    $src = (string)file_get_contents($f->getPathname());
+    // `$cfg[...]` solo cuenta si ese archivo hace `$cfg = config_app()` (en otros, $cfg es una sección ya recortada).
+    $patron = str_contains($src, '$cfg = config_app()') ? '/(?:config_app\(\)|\$cfg)((?:\[[\'"]\w+[\'"]\])+)/' : '/config_app\(\)((?:\[[\'"]\w+[\'"]\])+)/';
+    if (preg_match_all($patron, $src, $m)) {
+        foreach ($m[1] as $cadena) {
+            preg_match_all('/[\'"](\w+)[\'"]/', $cadena, $k);
+            $claves[implode('.', $k[1])] = true;
+        }
+    }
+}
+ok(count($claves) >= 10, 'test_config_ejemplo_completo: el regex encontró las claves que lee el código (' . count($claves) . ')');
+foreach (array_keys($claves) as $ruta) {
+    $nodo = $ejemplo;
+    $esta = true;
+    foreach (explode('.', $ruta) as $k) {
+        if (!is_array($nodo) || !array_key_exists($k, $nodo)) { $esta = false; break; }
+        $nodo = $nodo[$k];
+    }
+    ok($esta, "test_config_ejemplo_completo: config.example.php tiene $ruta");
+}
+$llenos = [];
+$recorrer = function (array $a, string $ruta) use (&$recorrer, &$llenos): void {
+    foreach ($a as $k => $v) {
+        if (is_array($v)) { $recorrer($v, "$ruta$k."); continue; }
+        if (!in_array((string)$k, ['port', 'host', 'puerto'], true) && $v !== '' && $v !== null) { $llenos[] = "$ruta$k"; }
+    }
+};
+$recorrer($ejemplo, '');
+igual([], $llenos, 'test_config_ejemplo_completo: el ejemplo no trae valores salvo port, host y puerto');

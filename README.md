@@ -35,3 +35,82 @@ Credenciales SSH en `bin/deploy.local.json` y config en `app/server-config/tarea
 
 La config se busca en `$TAREAS_CONFIG`, luego `app/server-config/config.php` y, en el hosting, `~/tareas_config/<carpeta del sitio>.php` (`ruta_config()` en `app/web/app/db.php`).
 Los tests en el servidor usan `TAREAS_TEST_DB_USER/PASS/NAME`: esa base se vacía en cada corrida, nunca apuntarla a la de pruebas.
+
+## Configuración
+
+`app/server-config/config.example.php` trae todas las claves, vacías y comentadas. Lo que queda vacío usa el valor por defecto
+que dice el comentario. Los valores reales no van en el repo: viven en `~/tareas_config/<carpeta>.php` del servidor.
+
+| Clave | Para qué sirve |
+|---|---|
+| `db`, `base_url`, `secret_key`, `oidc` | Base de datos, dirección pública del sitio, clave de la aplicación y ITHub (OIDC). |
+| `admin_defecto_email` | Email del usuario que entra siempre como administrador. |
+| `idioma_defecto` | Idioma para quien no eligió uno (`es-ES` si está vacío). |
+| `correo.*` | SMTP de Google con clave de aplicación. Sin `clave_app` el correo queda apagado. |
+| `recordatorios.horas_antes` | Cuántas horas antes del vencimiento se avisa (24 por defecto). |
+| `datos_dir` | Carpeta de los archivos subidos, fuera del webroot. |
+| `subidas.max_bytes` | Máximo por archivo subido (25 MB por defecto). |
+| `backup.dir`, `backup.dias` | Dónde se guardan los backups y cuántos días se conservan (14 por defecto). |
+
+## Operación
+
+### Bloqueo por IP
+
+Si una IP acumula 20 intentos fallidos (clave de API o token malo) en 10 minutos, la API le contesta `429` durante 10 minutos,
+aunque después mande una credencial buena. Ojo con las IPs compartidas (una oficina, una VPN): si una persona se equivoca
+muchas veces, deja afuera a todas las que salen por esa misma IP. Se destraba solo al pasar los 10 minutos.
+
+### CDN de Hostinger
+
+Para el sitio, el **CDN de Hostinger tiene que estar apagado**. Si está prendido, `REMOTE_ADDR` es la IP del CDN y no la del
+cliente: el bloqueo por IP pasaría a bloquear a todos juntos.
+
+### Cron
+
+Hostinger (hPanel, Avanzado, Cron jobs), cada minuto:
+
+    * * * * * php ~/tareas_bin/<destino>/cron.php --app ~/domains/<dominio>/public_html/<carpeta>/app
+
+`--app` es la carpeta `app/` del sitio desplegado (de ahí salen el código y la config). Hace el correo, los webhooks, los avisos,
+los recordatorios, las purgas y el backup diario. A mano se puede correr una sola tarea con `--solo`
+(`correo`, `webhooks`, `avisos`, `recordatorios`, `purgas`, `backup`), aunque no le toque:
+
+    php cron.php --app <webroot>/app --solo backup
+
+### Probar el correo
+
+Para ver que el SMTP anda: `php cron.php --app <webroot>/app --probar-correo alguien@intellihelp.tech`
+(contesta "correo apagado" si falta la `clave_app`). Para probar sin molestar a nadie, poné en `correo.solo_a` tu propia
+dirección: **todo** el correo del sistema va a esa dirección, sin importar el destinatario real. Dejalo vacío en producción.
+
+### Backups
+
+Cada día el cron guarda en `backup.dir` (por defecto `~/tareas_backups/<carpeta del sitio>`, fuera del webroot) una carpeta
+`AAAA-MM-DD` con dos archivos: `base.sql.gz` (la base entera) y `archivos.zip` (todo `datos_dir`). Se conservan 14 días
+(`backup.dias`) y los más viejos se borran solos. Hace falta la extensión `zip` de PHP en el hosting.
+
+**Cuota de disco:** son hasta 14 copias de la base más 14 de los archivos subidos. Con muchos adjuntos el espacio crece rápido;
+mirá cuánto ocupa `~/tareas_backups` de vez en cuando y bajá `backup.dias` si el plan se queda corto.
+
+**Restaurar** (con el sitio sin uso, y mejor probarlo antes en el sitio de pruebas):
+
+    gunzip < base.sql.gz | mariadb -h 127.0.0.1 -u <usuario> -p <base>
+    unzip -o archivos.zip -d <datos_dir>
+
+`base.sql.gz` trae `DROP` y `CREATE` de cada tabla, así que pisa lo que haya.
+
+### Cerrar sesión desde ITHub (back-channel logout)
+
+Cuando alguien sale de ITHub, ITHub avisa a este sitio y se cierran todas sus sesiones. Hay que registrarlo una vez en ITHub, en
+el cliente de esta aplicación: **Backchannel logout URI** = `<base_url>/oidc-backchannel-logout`
+(por ejemplo `https://tareas-nuevo.intellihelp.tech/oidc-backchannel-logout`). Sin eso el cierre de sesión en ITHub no
+llega acá y las sesiones siguen abiertas hasta que vencen.
+
+### Correr los tests sin pisar a otro
+
+`bin/test.sh` vacía la base `tareas_test` en cada corrida. Si dos corridas van a la vez (o hay otra persona usando esa base),
+se pisan. Usá otra base con `TAREAS_TEST_DB_NAME`:
+
+    TAREAS_TEST_DB_NAME=tareas_mia_test bash bin/test.sh
+
+El nombre tiene que terminar en `_test` (o ser una base de tests del hosting): la prueba se niega a vaciar cualquier otra.
