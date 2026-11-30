@@ -59,6 +59,9 @@ $r = fx_llamar('GET', '/api/x/boards/100/rules', 3);
 igual([200, ['regla'], [true]], [$r->status, array_column($r->cuerpo['items'] ?? [], 'type'), array_column($r->cuerpo['items'] ?? [], 'isActive')],
     'test_regla_mover_a_hecho: el viewer ve las reglas del tablero');
 igual('2', $r->cuerpo['items'][0]['creatorUserId'] ?? null, 'test_regla_mover_a_hecho: el creador queda anotado');
+igual('Usuario 2', $r->cuerpo['items'][0]['creatorUserName'] ?? null, 'test_regla_mover_a_hecho: con su nombre (la interfaz muestra "corre como")');
+igual('Usuario 2', fx_llamar('PATCH', "/api/x/rules/$idHecho", 2, ['name' => 'Entra en Hecho'])->cuerpo['item']['creatorUserName'] ?? null,
+    'test_regla_mover_a_hecho: el nombre del creador también en {item}');
 $r = fx_llamar('PATCH', '/api/cards/300', 1, ['listId' => '201', 'position' => 65536]);
 igual(200, $r->status, 'test_regla_mover_a_hecho: mover la tarjeta responde 200');
 igual(1, $cuenta('x_evento', "tipo = 'tarjeta_movida' AND procesado_at IS NULL"), 'test_regla_mover_a_hecho: el movimiento dejó un evento pendiente');
@@ -74,7 +77,7 @@ $r = fx_llamar('GET', "/api/x/rules/$idHecho/runs", 3);
 igual([200, 'ok', '300'], [$r->status, $r->cuerpo['items'][0]['status'] ?? null, $r->cuerpo['items'][0]['cardId'] ?? null],
     'test_regla_mover_a_hecho: GET runs muestra la ejecución');
 ok(qv('SELECT ultima_corrida_at FROM x_regla WHERE id = ?', [$idHecho]) !== null, 'test_regla_mover_a_hecho: anota la última corrida');
-igual(1, $cuenta('cambio', "evento = 'xRuleUpdate'"), 'test_regla_mover_a_hecho: crear la regla emite xRuleUpdate (sólo /changes)');
+igual(2, $cuenta('cambio', "evento = 'xRuleUpdate'"), 'test_regla_mover_a_hecho: crear y editar la regla emiten xRuleUpdate (sólo /changes)');
 
 // Sin reglas que escuchen, no se encola nada.
 $desactivar_todo();
@@ -107,6 +110,23 @@ automatizacion_procesar();
 igual('202', (string)qv('SELECT list_id FROM card WHERE id = 301'), 'test_regla_limite_minuto: pasado el límite la regla no actúa');
 igual(1, $cuenta('x_regla_ejecucion', "regla_id = ? AND estado = 'omitida' AND detalle LIKE '%minuto%'", [$a]),
     'test_regla_limite_minuto: queda una ejecución omitida por el límite');
+fx_llamar('PATCH', '/api/cards/301', 1, ['listId' => '200', 'position' => 65536]);
+fx_llamar('PATCH', '/api/cards/301', 1, ['listId' => '202', 'position' => 65536]);
+automatizacion_procesar();
+igual(1, $cuenta('x_regla_ejecucion', "regla_id = ? AND estado = 'omitida' AND detalle LIKE '%minuto%'", [$a]),
+    'test_regla_limite_minuto: otra omisión en el mismo minuto no anota otra fila');
+// Límite del tablero: muchas corridas de otras reglas del mismo tablero también frenan a esta.
+q("DELETE FROM x_regla_ejecucion WHERE regla_id = ?", [$a]);
+for ($i = 0; $i < X_TABLERO_MAX_POR_MINUTO; $i++) {
+    q("INSERT INTO x_regla_ejecucion (regla_id, card_id, estado, detalle, created_at) VALUES (?, NULL, 'ok', '', UTC_TIMESTAMP(3))", [$b]);
+}
+fx_llamar('PATCH', '/api/cards/301', 1, ['listId' => '200', 'position' => 65536]);
+fx_llamar('PATCH', '/api/cards/301', 1, ['listId' => '202', 'position' => 65536]);
+automatizacion_procesar();
+igual(['202', 1], [(string)qv('SELECT list_id FROM card WHERE id = 301'),
+    $cuenta('x_regla_ejecucion', "regla_id = ? AND estado = 'omitida' AND detalle LIKE '%tablero%'", [$a])],
+    'test_regla_limite_tablero: pasado el límite del tablero la regla no actúa y queda una omitida');
+q("DELETE FROM x_regla_ejecucion WHERE regla_id IN (?, ?) AND detalle = ''", [$a, $b]);
 
 // ---- test_regla_creador_sin_permiso ----
 $desactivar_todo();
@@ -242,6 +262,16 @@ $malos = [
     'etiqueta de otro tablero' => ['actions' => [['tipo' => 'agregar_etiqueta', 'labelId' => '490']]],
     'usuario que no es miembro' => ['actions' => [['tipo' => 'agregar_miembro', 'userId' => '4']]],
     'evento desconocido' => ['trigger' => ['evento' => 'tarjeta_borrada']],
+    'evento array' => ['trigger' => ['evento' => []]],
+    'evento número' => ['trigger' => ['evento' => 1.5]],
+    'evento objeto' => ['trigger' => ['evento' => ['a' => 1]]],
+    'contiene array' => ['trigger' => ['evento' => 'comentario', 'contiene' => ['a']]],
+    'listId array' => ['trigger' => ['evento' => 'tarjeta_movida', 'listId' => ['201']]],
+    'frecuencia array' => ['type' => 'programado', 'trigger' => ['frecuencia' => ['diaria'], 'hora' => '09:00'], 'actions' => [['tipo' => 'ordenar_lista', 'listId' => '200', 'fieldName' => 'name']]],
+    'días anidados' => ['type' => 'programado', 'trigger' => ['frecuencia' => 'semanal', 'hora' => '09:00', 'dias' => [[1]]], 'actions' => [['tipo' => 'ordenar_lista', 'listId' => '200', 'fieldName' => 'name']]],
+    'tipo de acción array' => ['actions' => [['tipo' => ['archivar']]]],
+    'items con array' => ['actions' => [['tipo' => 'agregar_checklist', 'nombre' => 'c', 'items' => [['x']]]]],
+    'icono número' => ['type' => 'boton_tarjeta', 'trigger' => ['icono' => 5]],
     'clave de más en el disparador' => ['trigger' => ['evento' => 'tarjeta_movida', 'otra' => 1]],
     'filtro que no va con el evento' => ['trigger' => ['evento' => 'comentario', 'labelId' => '400']],
     'acción desconocida' => ['actions' => [['tipo' => 'borrar_todo']]],
@@ -286,6 +316,64 @@ ok(preg_match('/try\s*\{\s*if \(function_exists\(\'x_procesar_al_terminar\'\)\) 
 $GLOBALS['_x_eventos_request'] = 0;
 x_procesar_al_terminar();   // sin eventos en el request no hace nada (ni corta la salida)
 ok(true, 'test_procesar_al_terminar: sin eventos no hace nada');
+$desactivar_todo();
+q('UPDATE x_regla SET activa = 1 WHERE id = ?', [$c]);   // tarjeta_creada en 200 -> etiqueta
+$r = fx_llamar('POST', '/api/lists/200/cards', 1, ['type' => 'project', 'position' => 65536, 'name' => 'Para el cron']);
+$paraCron = (string)$r->cuerpo['item']['id'];
+x_procesar_al_terminar('');   // el servidor no puede cortar la conexión: no demora la respuesta
+igual([1, 0], [$cuenta('x_evento', 'procesado_at IS NULL'), $cuenta('card_label', 'card_id = ?', [$paraCron])],
+    'test_procesar_al_terminar: sin finish_request deja los eventos para el cron');
+function au_cortar_conexion(): void { $GLOBALS['_au_cortada'] = true; }
+$GLOBALS['_x_eventos_request'] = 1;
+x_procesar_al_terminar('au_cortar_conexion');
+igual([true, 0, 1], [$GLOBALS['_au_cortada'] ?? false, $cuenta('x_evento', 'procesado_at IS NULL'), $cuenta('card_label', 'card_id = ?', [$paraCron])],
+    'test_procesar_al_terminar: con finish_request corta la conexión y procesa');
+
+// ---- revalidación al correr: destinos que dejaron de ser del tablero ----
+$desactivar_todo();
+fx_lista(206, 100, 'active', 327680, 'Se va');
+$bv = $crear(['type' => 'boton_tablero', 'name' => 'Crear', 'trigger' => [],
+    'actions' => [['tipo' => 'crear_tarjeta', 'listId' => '206', 'nombre' => 'INTRUSA']]], 1);
+$bo = $crear(['type' => 'boton_tablero', 'name' => 'Ordenar', 'trigger' => [],
+    'actions' => [['tipo' => 'ordenar_lista', 'listId' => '206', 'fieldName' => 'name']]], 1);
+$bm = $crear(['type' => 'boton_tarjeta', 'name' => 'Mover', 'trigger' => [],
+    'actions' => [['tipo' => 'mover', 'listId' => '206', 'arriba' => true]]], 1);
+fx_insertar('label', ['id' => 401, 'board_id' => 100, 'position' => 131072, 'name' => 'Se va', 'color' => 'berry-red', 'created_at' => $fecha]);
+$be = $crear(['type' => 'boton_tarjeta', 'name' => 'Etiquetar', 'trigger' => [],
+    'actions' => [['tipo' => 'agregar_etiqueta', 'labelId' => '401']]], 1);
+$bu = $crear(['type' => 'boton_tarjeta', 'name' => 'Asignar', 'trigger' => [],
+    'actions' => [['tipo' => 'agregar_miembro', 'userId' => '3']]], 1);
+q('UPDATE list SET board_id = 101 WHERE id = 206');    // la lista pasó a otro tablero (el creador también es editor allá)
+q('UPDATE label SET board_id = 101 WHERE id = 401');
+q('DELETE FROM board_membership WHERE id = 1003');     // el usuario 3 dejó el tablero
+$antes = $cuenta('card', 'board_id = 101');
+$errores = [];
+foreach ([[$bv, null], [$bo, null], [$bm, '303'], [$be, '303'], [$bu, '303']] as [$id, $card]) {
+    $r = fx_llamar('POST', "/api/x/rules/$id/run", 2, $card === null ? null : ['cardId' => $card]);
+    $errores[] = [$r->status, $r->cuerpo['item']['status'] ?? null];
+}
+igual(array_fill(0, 5, [200, 'error']), $errores, 'test_revalida_destinos: cada botón con un destino fuera del tablero corre con error');
+igual([$antes, '200', 0, 0], [$cuenta('card', 'board_id = 101'), (string)qv('SELECT list_id FROM card WHERE id = 303'),
+    $cuenta('card_label', 'card_id = 303 AND label_id = 401'), $cuenta('card_membership', 'card_id = 303 AND user_id = 3')],
+    'test_revalida_destinos: no escribió nada');
+fx_membresia(1003, 100, 10, 3, 'viewer');
+
+// ---- la purga no borra la marca de un vencimiento futuro ----
+$desactivar_todo();
+q('UPDATE x_regla SET activa = 1 WHERE id = ?', [$ve]);
+q('UPDATE card SET due_date = ?, is_due_completed = 0 WHERE id = 304', [$ahora->modify('+20 days')->format('Y-m-d H:i:s.v')]);
+q("UPDATE x_regla SET disparador = ? WHERE id = ?", [json_encode(['cuando' => 'antes', 'cantidad' => 60, 'unidad' => 'dias']), $ve]);
+automatizacion_cron($ahora);
+$avisosAntes = $avisos();
+q('UPDATE x_regla_ejecucion SET created_at = UTC_TIMESTAMP(3) - INTERVAL 40 DAY WHERE regla_id = ?', [$ve]);   // la marca es vieja
+automatizacion_cron($ahora);
+igual([$avisosAntes, 1], [$avisos(), $cuenta('x_regla_ejecucion', 'regla_id = ? AND card_id = 304 AND clave = ?',
+    [$ve, fecha_iso($ahora->modify('+20 days')->format('Y-m-d H:i:s.v'))])],
+    'test_purga_vencimiento: con la fecha todavía por venir la marca queda y no repite');
+q("INSERT INTO x_regla_ejecucion (regla_id, card_id, clave, estado, detalle, created_at)
+   VALUES (?, 304, '2020-01-01T00:00:00.000Z', 'ok', '', UTC_TIMESTAMP(3) - INTERVAL 40 DAY)", [$ve]);
+automatizacion_cron($ahora);
+igual(0, $cuenta('x_regla_ejecucion', "clave = '2020-01-01T00:00:00.000Z'"), 'test_purga_vencimiento: la de una fecha ya pasada se purga');
 
 @array_map('unlink', glob("$DATOS_AU/*") ?: []);
 @rmdir($DATOS_AU);

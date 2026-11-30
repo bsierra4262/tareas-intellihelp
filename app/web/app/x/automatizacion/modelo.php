@@ -76,8 +76,9 @@ function x_regla_validar(string $tipo, mixed $disparador, mixed $acciones, strin
 function x_validar_disparador(string $tipo, mixed $d, string $boardId, array &$p): array {
     if (!is_array($d) || ($d !== [] && array_is_list($d))) { $p[] = 'Invalid "trigger": Value was not an object.'; return []; }
     $out = [];
+    $evento = is_string($d['evento'] ?? null) ? $d['evento'] : '';   // un array o un número no es un evento (400, no 500)
     $permitidas = match ($tipo) {
-        'regla' => array_merge(['evento', 'porMi'], X_EVENTOS[$d['evento'] ?? ''] ?? []),
+        'regla' => array_merge(['evento', 'porMi'], X_EVENTOS[$evento] ?? []),
         'boton_tarjeta', 'boton_tablero' => ['icono'],
         'programado' => ['frecuencia', 'hora', 'dias', 'dia'],
         'vencimiento' => ['cuando', 'cantidad', 'unidad', 'listId'],
@@ -85,7 +86,7 @@ function x_validar_disparador(string $tipo, mixed $d, string $boardId, array &$p
     foreach (array_diff(array_keys($d), $permitidas) as $k) { $p[] = "Invalid \"trigger.$k\": Unknown key for this trigger."; }
 
     if ($tipo === 'regla') {
-        if (!is_string($d['evento'] ?? null) || !isset(X_EVENTOS[$d['evento']])) { $p[] = 'Invalid "trigger.evento": Unknown event.'; return []; }
+        if (!isset(X_EVENTOS[$evento])) { $p[] = 'Invalid "trigger.evento": Unknown event.'; return []; }
         $out['evento'] = $d['evento'];
         if (array_key_exists('porMi', $d)) { $out['porMi'] = x_bool($d['porMi'], 'trigger.porMi', $p); }
         if (array_key_exists('listId', $d)) { $out['listId'] = x_lista_del_tablero($d['listId'], $boardId, 'trigger.listId', $p, false); }
@@ -173,7 +174,10 @@ function x_validar_accion(string $tipo, mixed $a, string $boardId, string $donde
             $out['nombre'] = x_texto($v('nombre'), "$donde.nombre", 128, $p);
             $items = $v('items');
             if (!is_array($items) || !array_is_list($items) || count($items) > 50) { $p[] = "Invalid \"$donde.items\": Value must be a list of at most 50 texts."; }
-            else { $out['items'] = array_map(fn($i, $k) => x_texto($i, "$donde.items[$k]", 1024, $p), $items, array_keys($items)); }
+            else {
+                $out['items'] = [];
+                foreach ($items as $k => $i) { $out['items'][] = x_texto($i, "$donde.items[$k]", 1024, $p); }   // foreach: $p por referencia
+            }
             break;
         case 'crear_tarjeta':
             $out['listId'] = x_lista_del_tablero($v('listId'), $boardId, "$donde.listId", $p, true);
@@ -297,6 +301,9 @@ function x_presentar_regla(array $f): array {
         'actions' => json_decode((string)$f['acciones'], true) ?: [],
         'isActive' => (bool)(int)$f['activa'],
         'creatorUserId' => $f['creador_user_id'] === null ? null : (string)$f['creador_user_id'],
+        // Las acciones corren como el creador: la interfaz muestra "corre como <nombre>".
+        'creatorUserName' => $f['creador_user_id'] === null ? null
+            : (string)(array_key_exists('creador_nombre', $f) ? $f['creador_nombre'] : qv('SELECT name FROM user_account WHERE id = ?', [$f['creador_user_id']])),
         'lastRunAt' => fecha_iso($f['ultima_corrida_at']),
         'createdAt' => fecha_iso($f['created_at']),
         'updatedAt' => fecha_iso($f['updated_at']),

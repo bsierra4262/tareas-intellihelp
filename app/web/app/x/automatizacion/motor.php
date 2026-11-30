@@ -19,6 +19,8 @@ require_once __DIR__ . '/acciones.php';
 const X_PROFUNDIDAD_MAX = 3;
 /** Corridas (ok o error) por regla en el último minuto a partir de las cuales se omite. */
 const X_REGLA_MAX_POR_MINUTO = 30;
+/** Lo mismo sumando todas las reglas del tablero (muchas reglas que se disparan entre sí). */
+const X_TABLERO_MAX_POR_MINUTO = 120;
 const X_DETALLE_SIN_PERMISO = 'El creador de la regla ya no tiene permiso';
 
 /**
@@ -70,17 +72,30 @@ function automatizacion_procesar(int $limite = 50, ?float $hasta = null): int {
 function x_regla_correr(array $regla, ?string $cardId, array $contexto, int $profundidad, ?string $eventoId = null, ?string $clave = null): ?array {
     $reglaId = (string)$regla['id'];
     try {
+        $limite = x_regla_limitada($regla);
+        if ($limite !== null) {
+            // Pasado el límite no se anota una fila por cada omisión: una por regla y minuto alcanza para el historial.
+            // Sin clave: un vencimiento omitido acá se vuelve a intentar en la corrida siguiente.
+            $ya = q1("SELECT * FROM x_regla_ejecucion WHERE regla_id = ? AND estado = 'omitida' AND detalle = ?
+                      AND created_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE ORDER BY id DESC LIMIT 1", [$reglaId, $limite]);
+            if ($ya !== null) { return $ya; }
+            q("INSERT INTO x_regla_ejecucion (regla_id, card_id, evento_id, clave, estado, detalle, created_at)
+               VALUES (?, ?, ?, NULL, 'omitida', ?, UTC_TIMESTAMP(3))", [$reglaId, $cardId, $eventoId, $limite]);
+            return q1('SELECT * FROM x_regla_ejecucion WHERE id = ?', [(string)db()->lastInsertId()]);
+        }
+
         // La fila se anota primero: con clave, el UNIQUE hace de reserva (dos corridas nunca hacen lo mismo dos veces).
-        $ins = q('INSERT IGNORE INTO x_regla_ejecucion (regla_id, card_id, evento_id, clave, estado, detalle, created_at)
-                  VALUES (?, ?, ?, ?, \'omitida\', \'En curso\', UTC_TIMESTAMP(3))', [$reglaId, $cardId, $eventoId, $clave]);
-        if ($ins->rowCount() !== 1) { return null; }
+        try {
+            q("INSERT INTO x_regla_ejecucion (regla_id, card_id, evento_id, clave, estado, detalle, created_at)
+               VALUES (?, ?, ?, ?, 'omitida', 'En curso', UTC_TIMESTAMP(3))", [$reglaId, $cardId, $eventoId, $clave]);
+        } catch (PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) === 1062) { return null; }   // ya corrió para esta tarjeta y clave (UNIQUE)
+            throw $e;
+        }
         $ejId = (string)db()->lastInsertId();
 
         if ($profundidad >= X_PROFUNDIDAD_MAX) {
             $res = ['estado' => 'omitida', 'detalle' => 'Cadena de automatizaciones demasiado larga'];
-        } elseif ((int)qv("SELECT COUNT(*) FROM x_regla_ejecucion WHERE regla_id = ? AND estado <> 'omitida'
-                           AND created_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE", [$reglaId]) >= X_REGLA_MAX_POR_MINUTO) {
-            $res = ['estado' => 'omitida', 'detalle' => 'Límite de ' . X_REGLA_MAX_POR_MINUTO . ' ejecuciones por minuto'];
         } else {
             $previa = $GLOBALS['_profundidad_x'] ?? null;
             $GLOBALS['_profundidad_x'] = $profundidad;
@@ -103,6 +118,20 @@ function x_regla_correr(array $regla, ?string $cardId, array $contexto, int $pro
     }
 }
 
+/** Detalle de la omisión si la regla o su tablero pasaron el límite de corridas del último minuto; null si no. */
+function x_regla_limitada(array $regla): ?string {
+    if ((int)qv("SELECT COUNT(*) FROM x_regla_ejecucion WHERE regla_id = ? AND estado <> 'omitida'
+                 AND created_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE", [$regla['id']]) >= X_REGLA_MAX_POR_MINUTO) {
+        return 'Límite de ' . X_REGLA_MAX_POR_MINUTO . ' ejecuciones por minuto';
+    }
+    if ((int)qv("SELECT COUNT(*) FROM x_regla_ejecucion e JOIN x_regla r ON r.id = e.regla_id
+                 WHERE r.board_id = ? AND e.estado <> 'omitida' AND e.created_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE",
+            [$regla['board_id']]) >= X_TABLERO_MAX_POR_MINUTO) {
+        return 'Límite de ' . X_TABLERO_MAX_POR_MINUTO . ' ejecuciones por minuto en el tablero';
+    }
+    return null;
+}
+
 /** Desactiva la regla (el creador perdió el permiso) y lo avisa por /changes. */
 function x_regla_desactivar(array $regla): void {
     q('UPDATE x_regla SET activa = 0, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [$regla['id']]);
@@ -110,14 +139,21 @@ function x_regla_desactivar(array $regla): void {
     if ($fila !== null) { x_registrar_cambio((string)$fila['board_id'], 'rule', (string)$fila['id'], x_presentar_regla($fila)); }
 }
 
+/** Plazo (segundos) para procesar eventos después de la respuesta. */
+const X_AL_TERMINAR_SEG = 10;
+
 /**
  * Al final de index.php, ya emitida la respuesta: si el request anotó eventos, corta la conexión con el cliente
- * (fastcgi/litespeed) y procesa hasta 20. No imprime nada; index.php lo llama dentro de try/catch.
+ * (fastcgi/litespeed) y procesa hasta 20, con plazo corto. Si el servidor no puede cortar la conexión no procesa
+ * (no demora la respuesta): los eventos quedan para el cron del minuto. No imprime nada; index.php lo llama dentro
+ * de try/catch. $cortar reemplaza la función que corta la conexión (tests); '' = no hay ninguna.
  */
-function x_procesar_al_terminar(): void {
+function x_procesar_al_terminar(?string $cortar = null): void {
     if ((int)($GLOBALS['_x_eventos_request'] ?? 0) === 0) { return; }
     $GLOBALS['_x_eventos_request'] = 0;
-    if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-    elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
-    automatizacion_procesar(20, microtime(true) + 20);
+    $cortar ??= function_exists('fastcgi_finish_request') ? 'fastcgi_finish_request'
+        : (function_exists('litespeed_finish_request') ? 'litespeed_finish_request' : '');
+    if ($cortar === '') { return; }
+    $cortar();
+    automatizacion_procesar(20, microtime(true) + X_AL_TERMINAR_SEG);
 }

@@ -30,7 +30,8 @@ function api_x_reglas_index(array $params): never {
     $u = usuario_api();
     $boardId = x_id($params);
     x_exigir_ver($u, $boardId);
-    $filas = q('SELECT * FROM x_regla WHERE board_id = ? ORDER BY tipo, created_at, id', [$boardId])->fetchAll();
+    $filas = q('SELECT r.*, u.name AS creador_nombre FROM x_regla r LEFT JOIN user_account u ON u.id = r.creador_user_id
+                WHERE r.board_id = ? ORDER BY r.tipo, r.created_at, r.id', [$boardId])->fetchAll();
     json(200, ['items' => array_map('x_presentar_regla', $filas)]);
 }
 

@@ -42,7 +42,10 @@ function automatizacion_cron(DateTimeImmutable $ahoraUtc, ?float $limite = null)
 
     // Limpieza: eventos procesados de más de 7 días y corridas de más de 30.
     q('DELETE FROM x_evento WHERE procesado_at < UTC_TIMESTAMP(3) - INTERVAL 7 DAY LIMIT 1000');
-    q('DELETE FROM x_regla_ejecucion WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL 30 DAY LIMIT 1000');
+    // Las de vencimiento (clave = dueDate) se guardan mientras esa fecha no pasó: son la marca de "ya corrió" de una regla
+    // "antes" con plazo largo (pasada la fecha, ninguna regla vuelve a elegir esa tarjeta con esa fecha).
+    q('DELETE FROM x_regla_ejecucion WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL 30 DAY AND (clave IS NULL OR clave < ?) LIMIT 1000',
+        [fecha_iso($ahoraDb)]);
     return $n;
 }
 

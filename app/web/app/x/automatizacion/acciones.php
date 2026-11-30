@@ -60,6 +60,28 @@ function x_posicion_en_lista(string $listId, bool $arriba, ?string $excepto = nu
     return $arriba ? (float)$f['minimo'] / 2 : (float)$f['maximo'] + 65536;
 }
 
+/**
+ * Lista destino revalidada al correr: tiene que seguir en el tablero de la regla y ser active/closed (una lista se
+ * puede mover a otro tablero después de crear la regla, y el creador podría ser editor también allá).
+ */
+function x_lista_destino(string $listId, string $boardId): void {
+    $l = q1('SELECT board_id, type FROM list WHERE id = ?', [$listId]);
+    if ($l === null || (string)$l['board_id'] !== $boardId) { throw new XAccionFallida('La lista ya no está en el tablero'); }
+    if (!in_array($l['type'], ['active', 'closed'], true)) { throw new XAccionFallida('La lista no acepta tarjetas'); }
+}
+
+/** Etiqueta revalidada al correr: sigue siendo del tablero de la regla. */
+function x_etiqueta_destino(string $labelId, string $boardId): void {
+    if ((string)qv('SELECT board_id FROM label WHERE id = ?', [$labelId]) !== $boardId) { throw new XAccionFallida('La etiqueta ya no está en el tablero'); }
+}
+
+/** Usuario revalidado al correr: sigue siendo miembro del tablero de la regla. */
+function x_miembro_destino(string $userId, string $boardId): void {
+    if (qv('SELECT 1 FROM board_membership WHERE user_id = ? AND board_id = ?', [$userId, $boardId]) === null) {
+        throw new XAccionFallida('El usuario no es miembro del tablero');
+    }
+}
+
 /** Reemplaza {tarjeta}, {actor} y {fecha} (hoy en Buenos Aires, dd/mm/aaaa). */
 function x_plantilla(string $texto, ?string $cardId, string $actorId): string {
     return strtr($texto, [
@@ -76,8 +98,7 @@ function x_accion_ejecutar(array $a, array $creador, string $boardId, ?string $c
     $usuarioDe = fn(string $u) => $u === '@actor' ? $actorId : $u;
     switch ($a['tipo']) {
         case 'mover':
-            $lista = q1('SELECT type FROM list WHERE id = ? AND board_id = ?', [$a['listId'], $boardId]);
-            if ($lista === null) { throw new XAccionFallida('La lista ya no existe'); }
+            x_lista_destino($a['listId'], $boardId);
             x_api('PATCH', "/api/cards/$cardId", ['listId' => $a['listId'], 'position' => x_posicion_en_lista($a['listId'], (bool)$a['arriba'], $cardId)], $creador);
             return;
         case 'archivar':
@@ -98,6 +119,7 @@ function x_accion_ejecutar(array $a, array $creador, string $boardId, ?string $c
             if ($tarjeta['due_date'] !== null) { x_api('PATCH', "/api/cards/$cardId", ['dueDate' => null], $creador); }
             return;
         case 'agregar_etiqueta':
+            x_etiqueta_destino($a['labelId'], $boardId);
             x_api('POST', "/api/cards/$cardId/card-labels", ['labelId' => $a['labelId']], $creador, [409]);
             return;
         case 'quitar_etiqueta':
@@ -106,6 +128,7 @@ function x_accion_ejecutar(array $a, array $creador, string $boardId, ?string $c
             }
             return;
         case 'agregar_miembro':
+            x_miembro_destino($usuarioDe($a['userId']), $boardId);
             x_api('POST', "/api/cards/$cardId/card-memberships", ['userId' => $usuarioDe($a['userId'])], $creador, [409]);
             return;
         case 'quitar_miembro':
@@ -126,11 +149,13 @@ function x_accion_ejecutar(array $a, array $creador, string $boardId, ?string $c
             }
             return;
         case 'crear_tarjeta':
+            x_lista_destino($a['listId'], $boardId);
             $tipo = (string)(qv('SELECT default_card_type FROM board WHERE id = ?', [$boardId]) ?? 'project');
             x_api('POST', "/api/lists/{$a['listId']}/cards", ['type' => $tipo, 'position' => x_posicion_en_lista($a['listId'], false),
                 'name' => x_plantilla($a['nombre'], $cardId, $actorId)], $creador);
             return;
         case 'ordenar_lista':
+            x_lista_destino($a['listId'], $boardId);
             x_api('POST', "/api/lists/{$a['listId']}/sort", array_filter(['fieldName' => $a['fieldName'], 'order' => $a['order'] ?? null]), $creador);
             return;
         case 'seguir':
