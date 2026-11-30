@@ -12,14 +12,50 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const WEB = path.join(RAIZ, 'app/web');
 const ORIGEN = 'https://tareas.test';
 
-function cargarSw(version = 'abc123') {
+/** CacheStorage falso: nombre → Map(url → Response). */
+function cachesFalsos(nombres = []) {
+  const todos = new Map(nombres.map((n) => [n, new Map()]));
+  const abrir = (n) => {
+    if (!todos.has(n)) todos.set(n, new Map());
+    const m = todos.get(n);
+    return {
+      match: async (req) => m.get(new URL(req.url ?? req, ORIGEN).href)?.clone(),
+      put: async (req, res) => { m.set(new URL(req.url ?? req, ORIGEN).href, res); },
+      addAll: async (urls) => { for (const u of urls) m.set(new URL(u, ORIGEN).href, new Response('pre')); },
+    };
+  };
+  return {
+    todos,
+    open: async (n) => abrir(n),
+    keys: async () => [...todos.keys()],
+    delete: async (n) => todos.delete(n),
+  };
+}
+
+/** Evento de fetch falso: anota si el SW respondió y con qué. */
+function eventoFetch(url, init = {}) {
+  const ev = { request: new Request(new URL(url, ORIGEN), init), respuesta: null };
+  ev.respondWith = (p) => { ev.respuesta = Promise.resolve(p); };
+  return ev;
+}
+
+/** Response con `type` a gusto (las de node son siempre 'default'). */
+function respuesta(cuerpo, { status = 200, type = 'basic' } = {}) {
+  const r = new Response(cuerpo, { status });
+  Object.defineProperty(r, 'type', { value: type });
+  return r;
+}
+
+function cargarSw(version = 'abc123', { caches = cachesFalsos(), fetch = async () => new Response('red') } = {}) {
   const oyentes = {};
   const self = {
     location: new URL(`${ORIGEN}/sw.js?v=${version}`),
     navigator: { language: 'es-AR' },
     addEventListener: (tipo, fn) => { oyentes[tipo] = fn; },
+    clients: { claim: async () => {} },
+    skipWaiting: () => {},
   };
-  const ctx = vm.createContext({ self, URL, Request, Response, Headers });
+  const ctx = vm.createContext({ self, URL, Request, Response, Headers, caches, fetch });
   vm.runInContext(fs.readFileSync(path.join(WEB, 'sw.js'), 'utf8'), ctx, { filename: 'sw.js' });
   return { self, oyentes };
 }
@@ -107,4 +143,84 @@ test('página Sin conexión: HTML propio, sin scripts y con CSP', async () => {
 test('se registran install, activate y fetch', () => {
   const { oyentes } = cargarSw();
   for (const tipo of ['install', 'activate', 'fetch', 'message']) assert.equal(typeof oyentes[tipo], 'function', tipo);
+});
+
+// ---------- comportamiento (caches y fetch falsos) ----------
+
+test('activate borra sólo los cachés tareas-* de otra versión', async () => {
+  const caches = cachesFalsos(['tareas-v0', 'tareas-v1', 'otra-app', 'tareas-viejisima']);
+  const { oyentes } = cargarSw('v1', { caches });
+  let espera = null;
+  oyentes.activate({ waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.deepEqual([...caches.todos.keys()].sort(), ['otra-app', 'tareas-v1']);
+});
+
+test('install precachea el shell en el caché de su versión', async () => {
+  const caches = cachesFalsos();
+  const { oyentes, self } = cargarSw('v1', { caches });
+  let espera = null;
+  oyentes.install({ waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.equal(caches.todos.get('tareas-v1').size, self.PRECACHE.length);
+});
+
+test('fetch de un asset: lo guarda sólo si es de esta versión, ok y del propio origen (basic)', async () => {
+  const casos = [
+    ['/assets/v/v1/js/a.js', respuesta('a'), true],
+    ['/assets/v/v1/js/b.js', respuesta('b', { status: 404 }), false],
+    ['/assets/v/v1/js/c.js', respuesta('c', { type: 'opaque' }), false],
+    ['/assets/v/v1/js/d.js', respuesta('d', { type: 'cors' }), false],
+    ['/assets/v/v0/js/e.js', respuesta('e'), false], // una página vieja pidiendo la versión anterior
+  ];
+  for (const [ruta, res, guarda] of casos) {
+    const caches = cachesFalsos();
+    let pedidos = 0;
+    const { oyentes } = cargarSw('v1', { caches, fetch: async () => { pedidos++; return res; } });
+    const ev = eventoFetch(ruta);
+    oyentes.fetch(ev);
+    assert.ok(ev.respuesta, `${ruta}: responde el SW`);
+    assert.equal(await ev.respuesta, res);
+    await new Promise((ok) => setImmediate(ok));
+    assert.equal(caches.todos.get('tareas-v1')?.has(`${ORIGEN}${ruta}`) ?? false, guarda, ruta);
+    assert.equal(pedidos, 1);
+  }
+});
+
+test('fetch de un asset ya guardado sale del caché sin ir a la red', async () => {
+  const caches = cachesFalsos();
+  let pedidos = 0;
+  const { oyentes } = cargarSw('v1', { caches, fetch: async () => { pedidos++; return respuesta('red'); } });
+  (await caches.open('tareas-v1')).put(`${ORIGEN}/assets/v/v1/js/a.js`, new Response('cache'));
+  const ev = eventoFetch('/assets/v/v1/js/a.js');
+  oyentes.fetch(ev);
+  assert.equal(await (await ev.respuesta).text(), 'cache');
+  assert.equal(pedidos, 0);
+});
+
+test('fetch: /api, /attachments, otros orígenes y no-GET siguen de largo (el SW no responde)', () => {
+  const { oyentes } = cargarSw('v1', { fetch: async () => { throw new Error('no debería pedir'); } });
+  for (const [url, init] of [['/api/projects'], ['/api/cards/1', { method: 'PATCH', body: '{}' }], ['/attachments/1/download/a.png'],
+    ['https://otro.test/assets/v/v1/js/a.js'], ['/assets/v/v1/js/a.js', { method: 'POST', body: 'x' }]]) {
+    const ev = eventoFetch(url, init);
+    oyentes.fetch(ev);
+    assert.equal(ev.respuesta, null, url);
+  }
+});
+
+test('fetch de una navegación sin red → página Sin conexión; con red, la de la red (sin cachear)', async () => {
+  const caches = cachesFalsos();
+  const { oyentes } = cargarSw('v1', { caches, fetch: async () => { throw new TypeError('sin red'); } });
+  const ev = eventoFetch('/boards/1');
+  // Request de node no deja crear mode 'navigate': se lo pone a mano.
+  Object.defineProperty(ev.request, 'mode', { value: 'navigate' });
+  oyentes.fetch(ev);
+  assert.equal((await ev.respuesta).status, 503);
+  const red = respuesta('<html>');
+  const { oyentes: o2 } = cargarSw('v1', { caches, fetch: async () => red });
+  const ev2 = eventoFetch('/boards/1');
+  Object.defineProperty(ev2.request, 'mode', { value: 'navigate' });
+  o2.fetch(ev2);
+  assert.equal(await ev2.respuesta, red);
+  assert.equal(caches.todos.size, 0);
 });
