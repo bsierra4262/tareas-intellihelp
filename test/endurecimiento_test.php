@@ -43,10 +43,15 @@ $script = '<?php $_SERVER["REQUEST_METHOD"] = "GET"; $GLOBALS["_config_app"] = [
     . 'try { despachar("GET", "/api/boom"); } catch (RespuestaApi $r) { emitir_respuesta($r); } catch (Throwable $e) { emitir_respuesta(new RespuestaApi(500, ["code" => "E_INTERNAL", "message" => "Internal server error"])); }';
 file_put_contents("$tmp/front.php", $script);
 $cmd = escapeshellarg(PHP_BINARY) . ' ' . implode(' ', array_map('escapeshellarg', $ini)) . ' ' . escapeshellarg("$tmp/front.php") . (PHP_OS_FAMILY === 'Windows' ? ' 2>NUL' : ' 2>/dev/null');
-$salida = (string)shell_exec($cmd);
-$j = json_decode($salida, true);
-igual('E_INTERNAL', $j['code'] ?? null, 'errores: front controller con display_errors=1 emite JSON 500 limpio');
-ok(!str_contains($salida, 'Warning') && !str_contains($salida, $tmp), 'errores: la salida no trae warnings ni rutas del servidor');
+if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string)ini_get('disable_functions'))), true)) {
+    echo "  [SALTEADA] front controller de punta a punta: este PHP tiene shell_exec deshabilitado
+";   // el hosting lo bloquea
+} else {
+    $salida = (string)shell_exec($cmd);
+    $j = json_decode($salida, true);
+    igual('E_INTERNAL', $j['code'] ?? null, 'errores: front controller con display_errors=1 emite JSON 500 limpio');
+    ok(!str_contains($salida, 'Warning') && !str_contains($salida, $tmp), 'errores: la salida no trae warnings ni rutas del servidor');
+}
 @unlink("$tmp/rutas.php"); @unlink("$tmp/front.php"); @rmdir($tmp);
 
 // ---- toda ruta /api/ exige credenciales ----
