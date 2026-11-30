@@ -153,10 +153,10 @@ function docs_respuestas(): array {
 
 /** Patrón de Planka -> path OpenAPI: "userId::userId" pasa a "userId:{userId}", "[:]" a ":" y ":id" a "{id}". */
 function docs_path(string $patron): string {
-    $p = str_replace('[:]', " ", $patron);   // el ':' literal se repone al final, para que no lo tome como parámetro
+    $p = str_replace('[:]', "@@", $patron);   // el ':' literal se repone al final, para que no lo tome como parámetro
     $p = preg_replace('/::([A-Za-z_]\w*)/', ':{$1}', $p);
     $p = preg_replace('/:([A-Za-z_]\w*)/', '{$1}', $p);
-    return str_replace(" ", ':', $p);
+    return str_replace("@@", ':', $p);
 }
 
 /** Nombres de los parámetros de ruta de un patrón de Planka, en orden. */
