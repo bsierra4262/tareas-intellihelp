@@ -23,6 +23,7 @@ require_once __DIR__ . '/api/notificaciones.php';
 require_once __DIR__ . '/api/webhooks.php';
 require_once __DIR__ . '/api/busqueda.php';
 require_once __DIR__ . '/api/sistema.php';
+require_once __DIR__ . '/api/docs.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -166,3 +167,7 @@ ruta('POST', '/api/access-tokens/accept-terms', 'api_token_aceptar_terminos');
 ruta('POST', '/api/access-tokens/revoke-pending-token', 'api_token_revocar_pendiente');
 ruta('DELETE', '/api/access-tokens/me', 'api_token_cerrar');
 ruta('PATCH', '/api/_internal/config', 'api_interno_config');
+
+// Documentación OpenAPI generada desde esta tabla (públicas)
+ruta('GET', '/swagger.json', 'api_docs_ver');
+ruta('GET', '/api/docs', 'api_docs_ver');
