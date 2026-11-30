@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { insigniasTarjeta, indiceTablero, miembrosVisibles } from '../../app/web/assets/js/pantallas/tablero/tarjeta_mini.js';
+import { insigniasTarjeta, indiceTablero, miembrosVisibles, accionDeClic } from '../../app/web/assets/js/pantallas/tablero/tarjeta_mini.js';
 
 // Fixture: la tarjeta 30 tiene una checklist con 1 de 3 tareas hechas y vence el 2/12 a las 02:59 UTC.
 function cargar() {
@@ -68,4 +68,18 @@ test('insigniasTarjeta: la checklist que no se muestra en el frente no cuenta', 
   const s = cargar();
   s.upsert('taskLists', { ...s.estado.taskLists.get('90'), showOnFrontOfCard: false });
   assert.deepEqual(insigniasTarjeta(s.estado, s.estado.cards.get('30'), DESPUES).map((i) => i.tipo), ['vence']);
+});
+
+test('accionDeClic: clic común abre en la SPA; Ctrl/Cmd/Shift o botón del medio, aparte como el enlace', () => {
+  const fuera = { closest: () => null };
+  const sobreBoton = { closest: (sel) => (sel === 'a, button' ? {} : null) };
+  const clic = (extra) => ({ defaultPrevented: false, target: fuera, button: 0, ctrlKey: false, metaKey: false, shiftKey: false, ...extra });
+  assert.equal(accionDeClic(clic()), 'abrir');
+  assert.equal(accionDeClic(clic({ ctrlKey: true })), 'pestana');
+  assert.equal(accionDeClic(clic({ metaKey: true })), 'pestana');
+  assert.equal(accionDeClic(clic({ shiftKey: true })), 'pestana');
+  assert.equal(accionDeClic(clic({ button: 1 })), 'pestana'); // auxclick del medio
+  assert.equal(accionDeClic(clic({ button: 2 })), null); // botón derecho: el menú del navegador
+  assert.equal(accionDeClic(clic({ target: sobreBoton })), null); // el enlace o un botón ya hacen lo suyo
+  assert.equal(accionDeClic(clic({ defaultPrevented: true })), null);
 });

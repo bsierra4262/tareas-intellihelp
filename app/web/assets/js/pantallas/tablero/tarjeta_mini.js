@@ -221,6 +221,17 @@ function etiqueta(l) {
 }
 
 /**
+ * Qué hace un clic en una mini fuera de su enlace y de sus botones: 'abrir' (como el enlace, dentro de la SPA),
+ * 'pestana' (Ctrl/Cmd/Shift o botón del medio: lo que haría el navegador con el enlace) o null (nada).
+ */
+export function accionDeClic(e) {
+  if (e.defaultPrevented || e.target?.closest?.('a, button')) return null;
+  if (e.button === 1) return 'pestana';
+  if (e.button !== 0) return null;
+  return e.ctrlKey || e.metaKey || e.shiftKey ? 'pestana' : 'abrir';
+}
+
+/**
  * Elemento <li> de la mini. `d` = datosTarjeta(...). La tarjeta entera abre el detalle (enlace estirado);
  * las etiquetas son un botón aparte (no se anidan controles en un enlace).
  */
@@ -257,10 +268,21 @@ export function tarjetaMini(d) {
   if (pie.length) cuerpo.append(h('div', { class: 'tarjeta-mini__pie' }, pie));
   hijos.push(cuerpo);
   // Insignias y avatares van por encima del enlace estirado (así se ven sus títulos al apuntar); un clic sobre ellos
-  // abre la tarjeta igual.
+  // abre la tarjeta igual. Con Ctrl/Cmd/Shift o el botón del medio, en otra pestaña o ventana, como el enlace.
+  const reenviar = (e) => {
+    const accion = accionDeClic(e);
+    if (accion === 'abrir') enlace.click();
+    else if (accion === 'pestana') {
+      if (e.button === 1) window.open(enlace.href, '_blank', 'noopener');
+      // El mismo clic, con sus teclas, sobre el enlace: el navegador hace lo de siempre (la SPA no lo intercepta).
+      else enlace.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window,
+        ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey }));
+    }
+  };
   return h('li', {
     class: ['tarjeta-mini', d.edad && `edad-${d.edad}`, d.pendiente && 'tarjeta-mini--pendiente'],
     'data-card-id': d.id, 'aria-busy': d.pendiente ? 'true' : null,
-    onClick: (e) => { if (!e.defaultPrevented && !e.target.closest('a, button')) enlace.click(); },
+    onClick: reenviar,
+    onAuxclick: reenviar,
   }, hijos);
 }
