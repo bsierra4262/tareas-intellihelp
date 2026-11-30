@@ -312,9 +312,7 @@ igual([0, 0], [$cuenta('card_membership', 'card_id = ? AND user_id = 5', [$ca]),
     'mover a otro board: se van la membresía y la suscripción de quien no es miembro del destino');
 $nuevaEtiqueta = q1('SELECT l.* FROM card_label cl JOIN label l ON l.id = cl.label_id WHERE cl.card_id = ?', [$ca]);
 igual(['Urgente', (string)$b9], [$nuevaEtiqueta['name'] ?? null, (string)($nuevaEtiqueta['board_id'] ?? '')], 'mover a otro board: las etiquetas se recrean en el destino');
-$a = q1("SELECT * FROM action WHERE card_id = ? AND type = 'moveCard' ORDER BY id DESC", [$ca]);
-ok($a !== null, 'mover a otro board: hay una action moveCard');
-igual((string)$b9, (string)($a['board_id'] ?? ''), 'mover a otro board: la action cuelga del board nuevo');
+igual(0, $cuenta('action', "card_id = ? AND type = 'moveCard'", [$ca]), 'mover a otro board: NO hay action moveCard (Planka no la registra)');
 $x = fx_llamar('PATCH', "/api/cards/$ca", 1, ['boardId' => $ba, 'listId' => $la, 'position' => 65536]);
 igual(200, $x->status, 'mover a otro board: el editor de ambos boards puede volver');
 
@@ -388,3 +386,26 @@ foreach (['card_membership', 'card_label', 'card_subscription', 'task_list', 'co
 }
 igual(0, $cuenta('task', 'id = 9213'), 'DELETE board: no quedan tasks de sus tarjetas');
 igual(1, $cuenta('board', 'id = ?', [$ba]), 'DELETE board: no toca otros boards');
+
+// === Cierre en cascada sobre tareas vinculadas ===
+$ls = fx_llamar('POST', "/api/boards/$ba/lists", 1, ['type' => 'active', 'name' => 'Casc', 'position' => 5000000])->cuerpo['item']['id'];
+$lcl = fx_llamar('POST', "/api/boards/$ba/lists", 1, ['type' => 'closed', 'name' => 'CascC', 'position' => 6000000])->cuerpo['item']['id'];
+$k1 = fx_llamar('POST', "/api/lists/$ls/cards", 1, ['type' => 'project', 'name' => 'K1', 'position' => 65536])->cuerpo['item']['id'];
+$k2 = fx_llamar('POST', "/api/lists/$ls/cards", 1, ['type' => 'project', 'name' => 'K2', 'position' => 131072])->cuerpo['item']['id'];
+fx_insertar('task_list', ['id' => 9400, 'card_id' => (int)$cn, 'position' => 65536, 'name' => 'TL', 'show_on_front_of_card' => 0, 'hide_completed_tasks' => 0, 'created_at' => $fx_fecha]);
+fx_insertar('task', ['id' => 9401, 'task_list_id' => 9400, 'position' => 65536, 'name' => 'v1', 'is_completed' => 0, 'linked_card_id' => (int)$k1, 'created_at' => $fx_fecha]);
+fx_insertar('task', ['id' => 9402, 'task_list_id' => 9400, 'position' => 131072, 'name' => 'v2', 'is_completed' => 0, 'linked_card_id' => (int)$k2, 'created_at' => $fx_fecha]);
+$comp = fn(int $t) => (int)qv('SELECT is_completed FROM task WHERE id = ?', [$t]);
+$cerr = fn(string $c) => (int)qv('SELECT is_closed FROM card WHERE id = ?', [$c]);
+// Mover una tarjeta a una lista closed completa su tarea vinculada; volver a active la descompleta
+fx_llamar('PATCH', "/api/cards/$k1", 1, ['listId' => $lcl, 'position' => 65536]);
+igual([1, 1, 0], [$cerr($k1), $comp(9401), $comp(9402)], 'cerrar tarjeta por mover a lista closed: completa sólo su tarea vinculada');
+fx_llamar('PATCH', "/api/cards/$k1", 1, ['listId' => $ls, 'position' => 65536]);
+igual([0, 0], [$cerr($k1), $comp(9401)], 'reabrir tarjeta: descompleta su tarea vinculada');
+// Cambiar el tipo de la lista cascada a todas sus tarjetas y tareas
+$x = fx_llamar('PATCH', "/api/lists/$ls", 1, ['type' => 'closed']);
+igual([200, 1, 1, 1, 1], [$x->status, $cerr($k1), $cerr($k2), $comp(9401), $comp(9402)], 'lista active->closed: cierra sus tarjetas y completa las tareas vinculadas');
+fx_llamar('PATCH', "/api/lists/$ls", 1, ['type' => 'active']);
+igual([0, 0, 0, 0], [$cerr($k1), $cerr($k2), $comp(9401), $comp(9402)], 'lista closed->active: reabre sus tarjetas y descompleta las tareas');
+fx_llamar('PATCH', "/api/lists/$ls", 1, ['name' => 'Solo nombre']);
+igual([0, 0], [$cerr($k1), $comp(9401)], 'lista: renombrar no toca tarjetas');

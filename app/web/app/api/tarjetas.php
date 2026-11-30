@@ -180,6 +180,10 @@ function api_tarjeta_actualizar(array $params): never {
         }
         if ($boardNuevo !== null) { mover_datos_a_otro_board($tarjeta, $board, $boardNuevo); }
         $fila = actualizar_fila('card', (string)$tarjeta['id'], $v);
+        // Cerrar/reabrir la tarjeta marca igual a las tareas que la tienen vinculada (qm Card.updateOne de Planka)
+        if (array_key_exists('is_closed', $v)) {
+            q('UPDATE task SET is_completed = ?, updated_at = UTC_TIMESTAMP(3) WHERE linked_card_id = ?', [(int)(bool)$v['is_closed'], $tarjeta['id']]);
+        }
         if ($listaNueva !== null) { q('UPDATE card SET list_changed_at = UTC_TIMESTAMP(3) WHERE id = ?', [$tarjeta['id']]); }
 
         if (isset($in['isSubscribed'])) {
@@ -193,9 +197,9 @@ function api_tarjeta_actualizar(array $params): never {
         return q1('SELECT * FROM card WHERE id = ?', [$tarjeta['id']]);
     });
 
-    // Planka sólo anota moveCard al cambiar de lista dentro del mismo board (al cambiar de board deja un
-    // TODO). Acá se anota en los dos casos: el brief pide el registro y no rompe nada de lo que lee ITHOS.
-    if ($listaNueva !== null) {
+    // Igual que Planka: moveCard sólo al cambiar de lista dentro del mismo board (al cambiar de board
+    // Planka deja un "TODO: add transfer action" y no registra nada).
+    if ($listaNueva !== null && $boardNuevo === null) {
         registrar_accion((string)$fila['id'], (string)$u['id'], 'moveCard', [
             'card' => ['name' => $fila['name']],
             'fromList' => lista_para_accion($lista),

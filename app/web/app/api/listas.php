@@ -72,7 +72,17 @@ function api_lista_actualizar(array $params): never {
             aplicar_reposiciones('list', $lugar['repositions']);
             $valores['position'] = $lugar['position'];
         }
-        return actualizar_fila('list', $in['id'], $valores);
+        $fila = actualizar_fila('list', $in['id'], $valores);
+        // active <-> closed: las tarjetas de la lista se cierran/reabren y sus tareas vinculadas se completan/descompletan
+        if (isset($valores['type']) && $valores['type'] !== $lista['type']) {
+            $cerrada = $valores['type'] === 'closed';
+            q('UPDATE card SET is_closed = ?, updated_at = UTC_TIMESTAMP(3) WHERE list_id = ?', [(int)$cerrada, $lista['id']]);
+            $tarjetas = ids_en('card', 'list_id', [(string)$lista['id']]);
+            if ($tarjetas !== []) {
+                q('UPDATE task SET is_completed = ?, updated_at = UTC_TIMESTAMP(3) WHERE linked_card_id IN (' . marcas(count($tarjetas)) . ')', [(int)$cerrada, ...$tarjetas]);
+            }
+        }
+        return $fila;
     });
     json(200, ['item' => presentar('list', $fila)]);
 }
