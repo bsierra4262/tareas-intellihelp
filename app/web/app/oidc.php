@@ -37,16 +37,18 @@ function oidc_redirect_uri(): string {
 }
 
 /**
- * POST de formulario a ITHub; devuelve el JSON decodificado ([] si no hay conexión
- * o la respuesta no es JSON). Reemplazable con $GLOBALS['_oidc_http'] (callable).
+ * POST de formulario a ITHub (o GET con $get, como el JWKS); devuelve el JSON decodificado ([] si no hay conexión
+ * o la respuesta no es JSON). Reemplazable con $GLOBALS['_oidc_http'] (callable($url, $form, $get)).
  */
-function oidc_http(string $url, array $form): array {
-    if (isset($GLOBALS['_oidc_http'])) { return ($GLOBALS['_oidc_http'])($url, $form); }
+function oidc_http(string $url, array $form, bool $get = false): array {
+    if (isset($GLOBALS['_oidc_http'])) { return ($GLOBALS['_oidc_http'])($url, $form, $get); }
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($form), CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Accept: application/json'],
-    ]);
+    $opciones = [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+    ];
+    if (!$get) { $opciones += [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($form)]; }
+    curl_setopt_array($ch, $opciones);
     $res = curl_exec($ch);
     curl_close($ch);
     return is_string($res) ? (json_decode($res, true) ?: []) : [];
@@ -245,26 +247,41 @@ function web_oidc_callback(array $p = []): void {
 //  Back-channel logout (OpenID Connect Back-Channel Logout 1.0). ITHub lo anuncia en su discovery
 //  (backchannel_logout_supported: true): cuando el usuario sale de ITHub, ITHub hace un POST a
 //  /oidc-backchannel-logout con un logout_token (JWT RS256 firmado con sus claves del JWKS) y acá se
-//  cierran todas las sesiones de ese usuario. El JWKS se pide por oidc_jwks(), reemplazable en tests
-//  con $GLOBALS['_oidc_jwks'].
+//  cierran todas las sesiones de ese usuario. El JWKS se pide por oidc_http (GET) y se guarda
+//  JWKS_CACHE_SEG segundos en datos_dir/cache/jwks.json.
 // ============================================================
 
 const EVENTO_BACKCHANNEL = 'http://schemas.openid.net/event/backchannel-logout';
+const JWKS_CACHE_SEG = 600;          // el JWKS se reusa 10 minutos
+const LOGOUT_IAT_FUTURO_SEG = 300;   // iat hasta 5 min adelantado (relojes)
+const LOGOUT_IAT_VIEJO_SEG = 600;    // iat de hasta 10 min atrás
 
-/** Claves públicas de ITHub ({keys: [...]}); [] si no hay conexión o no es JSON. */
-function oidc_jwks(): array {
-    if (isset($GLOBALS['_oidc_jwks'])) { return ($GLOBALS['_oidc_jwks'])(); }
+/** Archivo del cache del JWKS, o null si no hay datos_dir configurado (entonces no se cachea). */
+function oidc_jwks_cache(): ?string {
+    $d = rtrim((string)(config_app()['datos_dir'] ?? ''), '/\\');
+    return $d === '' ? null : "$d/cache/jwks.json";
+}
+
+/**
+ * Claves públicas de ITHub ({keys: [...]}); [] si no hay conexión o no es JSON. Usa el cache si tiene menos de
+ * JWKS_CACHE_SEG segundos, salvo $refrescar. Un JWKS sin claves no se cachea.
+ */
+function oidc_jwks(bool $refrescar = false): array {
+    $cache = oidc_jwks_cache();
+    if (!$refrescar && $cache !== null && is_file($cache) && time() - (int)filemtime($cache) < JWKS_CACHE_SEG) {
+        $d = json_decode((string)file_get_contents($cache), true);
+        if (is_array($d) && !empty($d['keys'])) { return $d; }
+    }
     $c = oidc_cfg();
-    $url = (string)($c['jwks_uri'] ?? '') ?: $c['issuer'] . '/oauth/jwks';
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_HTTPHEADER => ['Accept: application/json'],
-    ]);
-    $res = curl_exec($ch);
-    curl_close($ch);
-    $d = is_string($res) ? json_decode($res, true) : null;
-    return is_array($d) ? $d : [];
+    $d = oidc_http((string)($c['jwks_uri'] ?? '') ?: $c['issuer'] . '/oauth/jwks', [], true);
+    if (!empty($d['keys']) && is_array($d['keys']) && $cache !== null) {
+        if (is_dir(dirname($cache)) || @mkdir(dirname($cache), 0775, true)) {
+            // Escritura atómica: otro request nunca lee un JSON a medias.
+            $tmp = $cache . '.' . bin2hex(random_bytes(4));
+            if (@file_put_contents($tmp, json_encode($d)) !== false) { @rename($tmp, $cache); } else { @unlink($tmp); }
+        }
+    }
+    return $d;
 }
 
 /** Largo DER (forma corta o larga). */
@@ -295,52 +312,73 @@ function jwk_a_pem(array $jwk): ?string {
     return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
 }
 
+/** Claves del JWKS que pueden firmar un token con ese kid (todas las de firma si no hay kid). */
+function jwks_candidatas(array $jwks, ?string $kid): array {
+    return array_values(array_filter((array)($jwks['keys'] ?? []), fn($k) => is_array($k)
+        && ($kid === null || ($k['kid'] ?? null) === $kid) && (!isset($k['use']) || $k['use'] === 'sig')));
+}
+
 /**
- * Claims de un logout_token válido, o null. Exige: RS256 con una clave del JWKS de ITHub (la del kid, si viene),
- * iss igual al issuer, aud con el client_id, iat, exp no vencido (si viene; 60 s de tolerancia), events con la
- * clave de back-channel logout, sin nonce y con sub (sin sub no hay a quién cerrarle la sesión: no se guarda el sid).
+ * Valida un logout_token. Devuelve ['claims' => ...] o ['error' => 'token'|'jwks'] ('jwks' = no se pudo leer el JWKS
+ * de ITHub: no es culpa del que llama). Exige: RS256 con una clave del JWKS (la del kid, si viene), iss igual al
+ * issuer, aud con el client_id, exp numérico y no vencido (60 s de tolerancia), iat entre 10 min atrás y 5 min
+ * adelante, events con la clave de back-channel logout, sin nonce y con sub (no se guarda el sid).
  */
-function oidc_logout_token_valido(string $jwt): ?array {
+function oidc_validar_logout_token(string $jwt): array {
     $partes = explode('.', $jwt);
-    if (count($partes) !== 3) { return null; }
+    if (count($partes) !== 3) { return ['error' => 'token']; }
     [$h64, $p64, $f64] = $partes;
     $cab = json_decode(b64url_dec($h64), true);
     $claims = json_decode(b64url_dec($p64), true);
     $firma = b64url_dec($f64);
-    if (!is_array($cab) || !is_array($claims) || $firma === '' || ($cab['alg'] ?? '') !== 'RS256') { return null; }
+    if (!is_array($cab) || !is_array($claims) || $firma === '' || ($cab['alg'] ?? '') !== 'RS256') { return ['error' => 'token']; }
 
     $c = oidc_cfg();
-    if (!oidc_id_token_valido($claims, $c['issuer'], (string)($c['client_id'] ?? '')) || (string)($c['client_id'] ?? '') === '') { return null; }
-    if (!is_numeric($claims['iat'] ?? null) || array_key_exists('nonce', $claims)) { return null; }
-    if (!is_array($claims['events'] ?? null) || !array_key_exists(EVENTO_BACKCHANNEL, $claims['events'])) { return null; }
-    if (!is_string($claims['sub'] ?? null) || $claims['sub'] === '') { return null; }
+    $cliente = (string)($c['client_id'] ?? '');
+    $ahora = time();
+    if ($cliente === '' || !is_numeric($claims['exp'] ?? null) || !oidc_id_token_valido($claims, $c['issuer'], $cliente)) { return ['error' => 'token']; }
+    $iat = $claims['iat'] ?? null;
+    if (!is_numeric($iat) || $iat > $ahora + LOGOUT_IAT_FUTURO_SEG || $iat < $ahora - LOGOUT_IAT_VIEJO_SEG) { return ['error' => 'token']; }
+    if (array_key_exists('nonce', $claims)) { return ['error' => 'token']; }
+    if (!is_array($claims['events'] ?? null) || !array_key_exists(EVENTO_BACKCHANNEL, $claims['events'])) { return ['error' => 'token']; }
+    if (!is_string($claims['sub'] ?? null) || $claims['sub'] === '') { return ['error' => 'token']; }
 
-    $kid = $cab['kid'] ?? null;
-    foreach ((array)(oidc_jwks()['keys'] ?? []) as $jwk) {
-        if (!is_array($jwk) || ($kid !== null && ($jwk['kid'] ?? null) !== $kid)) { continue; }
-        if (isset($jwk['use']) && $jwk['use'] !== 'sig') { continue; }
-        $pem = jwk_a_pem($jwk);
-        if ($pem !== null && openssl_verify("$h64.$p64", $firma, $pem, OPENSSL_ALGO_SHA256) === 1) { return $claims; }
+    $kid = isset($cab['kid']) ? (string)$cab['kid'] : null;
+    $jwks = oidc_jwks();
+    $claves = jwks_candidatas($jwks, $kid);
+    if ($claves === []) {
+        // kid desconocido (ITHub rotó sus claves) o cache vacío: se vuelve a pedir una sola vez.
+        $jwks = oidc_jwks(true);
+        $claves = jwks_candidatas($jwks, $kid);
     }
-    return null;
+    if (empty($jwks['keys'])) { return ['error' => 'jwks']; }
+    foreach ($claves as $jwk) {
+        $pem = jwk_a_pem($jwk);
+        if ($pem !== null && openssl_verify("$h64.$p64", $firma, $pem, OPENSSL_ALGO_SHA256) === 1) { return ['claims' => $claims]; }
+    }
+    return ['error' => 'token'];
 }
 
 /**
  * POST /oidc-backchannel-logout {logout_token} (formulario, lo manda ITHub servidor a servidor): cierra todas
  * las sesiones del usuario vinculado al sub. 200 si el token vale (aunque no haya sesiones), 400 si no.
- * Una IP con demasiados tokens malos recibe 429, como el ingreso de la API.
+ * Un token malo cuenta como falla de la IP (429 al pasarse, como el ingreso de la API); si el JWKS de ITHub no
+ * se pudo leer, 503 sin contar falla: ITHub reintenta.
  */
 function web_oidc_backchannel_logout(array $p = []): never {
     $ip = ip_cliente();
     if (bloqueada($ip)) { error_api(429, 'E_TOO_MANY_REQUESTS', 'Too many requests'); }
     $tok = cuerpo_request()['logout_token'] ?? null;
-    $claims = is_string($tok) ? oidc_logout_token_valido($tok) : null;
-    if ($claims === null) {
+    $v = is_string($tok) ? oidc_validar_logout_token($tok) : ['error' => 'token'];
+    if (($v['error'] ?? null) === 'jwks') {
+        json(503, ['error' => 'temporarily_unavailable', 'error_description' => 'Unable to fetch the issuer keys']);
+    }
+    if (isset($v['error'])) {
         registrar_falla($ip);
         json(400, ['error' => 'invalid_request', 'error_description' => 'Invalid logout_token']);
     }
     q('UPDATE session SET deleted_at = UTC_TIMESTAMP(3)
        WHERE deleted_at IS NULL AND user_id IN (SELECT user_id FROM identity_provider_user WHERE issuer = ? AND sub = ?)',
-        [oidc_cfg()['issuer'], $claims['sub']]);
+        [oidc_cfg()['issuer'], $v['claims']['sub']]);
     json(200, []);
 }

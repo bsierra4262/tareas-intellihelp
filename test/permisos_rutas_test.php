@@ -65,7 +65,8 @@ function id_para_ruta(string $patron): array {
                 // Nombres de archivo (descargas): los del mundo.
                 $valor = match ($nombre) {
                     'filename' => 'a.txt', 'archivo' => 'outside-360.png', 'nombre' => str_contains($patron, 'favicons') ? 'mundo.example.png' : 'original.png',
-                    default => '1',
+                    // Una ruta nueva no puede pasar con un id inventado: hay que sumar su recurso al mundo y a IDS_MUNDO.
+                    default => throw new LogicException("id_para_ruta: el parámetro :$nombre de $patron va después de '$antes', que no está en IDS_MUNDO"),
                 };
             }
             $ids[$nombre] = $valor;
@@ -246,6 +247,23 @@ foreach ($lineas as $l) {
 }
 igual([], $faltan, 'test_rutas_planka_completas: toda ruta de Planka (salvo GET /*) está registrada');
 
+// ---- los paths armados son de verdad de su ruta ----
+// Cada path armado con id_para_ruta() lo atiende su propia ruta (la primera que calza, como despachar()), así ningún
+// 403/404 de abajo viene de un path que cae en otra ruta o en ninguna.
+$ajenos = [];
+foreach ($GLOBALS['_rutas'] as [$metodo, , , $patron]) {
+    $path = ruta_con_ids($patron, id_para_ruta($patron));
+    $atiende = null;
+    foreach ($GLOBALS['_rutas'] as [$m2, [$re2], , $p2]) {
+        if ($m2 === $metodo && preg_match($re2, $path)) { $atiende = $p2; break; }
+    }
+    if ($atiende !== $patron) { $ajenos[] = "$metodo $path -> " . ($atiende ?? 'ninguna'); }
+}
+igual([], $ajenos, 'test_no_miembro_nunca_ve: el router resuelve cada path armado a su propio patrón');
+$e = null;
+try { id_para_ruta('/api/recurso-nuevo/:id'); } catch (LogicException $x) { $e = $x; }
+ok($e instanceof LogicException, 'test_no_miembro_nunca_ve: un segmento fuera de IDS_MUNDO hace fallar el test (no se inventa un id)');
+
 // ---- test_no_miembro_nunca_ve ----
 $LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, [
     'GET /api/projects', 'GET /api/notifications', 'POST /api/notifications/read-all', 'GET /api/search', 'GET /api/changes',
@@ -357,8 +375,11 @@ igual($esperadas, $vistasCab,
 ok(!isset($c['Strict-Transport-Security']), 'test_headers_seguridad: sin HTTPS no hay HSTS');
 igual('max-age=31536000', cabeceras_seguridad('api', true)['Strict-Transport-Security'] ?? null, 'test_headers_seguridad: con HTTPS, HSTS de un año');
 $w = cabeceras_seguridad('web', true);
-igual("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-    $w['Content-Security-Policy'] ?? null, 'test_headers_seguridad: web lleva el CSP completo (el <style> de las páginas del servidor se permite)');
+preg_match('#<style>(.*?)</style>#s', pagina_html('x', ''), $mEstilo);
+$hashEstilo = "'sha256-" . base64_encode(hash('sha256', $mEstilo[1] ?? '', true)) . "'";
+igual("default-src 'self'; style-src 'self' $hashEstilo; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    $w['Content-Security-Policy'] ?? null, 'test_headers_seguridad: web lleva el CSP completo, con el hash del <style> que manda pagina_html()');
+ok(!str_contains($w['Content-Security-Policy'] ?? '', 'unsafe-inline'), 'test_headers_seguridad: web sin unsafe-inline');
 ok(!str_contains($w['Content-Security-Policy'] ?? '', 'script-src'), 'test_headers_seguridad: web no habilita scripts (caen en default-src self)');
 igual('DENY', $w['X-Frame-Options'] ?? null, 'test_headers_seguridad: web manda X-Frame-Options DENY');
 $a = cabeceras_seguridad('archivo', false);

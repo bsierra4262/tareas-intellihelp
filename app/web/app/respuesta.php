@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/pages/estilo.php';   // hash del <style> para el CSP web
+
 // ============================================================
 //  Respuestas de la API con la misma forma que Planka.
 //  json() y error_api() NO hacen exit: tiran una RespuestaApi (tipo `never`).
@@ -45,8 +47,9 @@ function request_https(): bool {
  */
 function cabeceras_seguridad(string $tipo, bool $https): array {
     $csp = match ($tipo) {
-        // style-src con 'unsafe-inline': las páginas del servidor (pages/inicio.php) llevan su <style> adentro; scripts, ninguno.
-        'web' => "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        // style-src con el hash del único <style> de las páginas del servidor (pages/estilo.php); scripts, ninguno.
+        'web' => "default-src 'self'; style-src 'self' " . hash_csp_estilo() . "; img-src 'self' data:; object-src 'none'; "
+            . "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
         'archivo' => "sandbox; default-src 'none'; frame-ancestors 'none'",
         default => "frame-ancestors 'none'",
     };

@@ -308,8 +308,19 @@ $bcNueva = fn() => openssl_pkey_new(['private_key_bits' => 2048, 'private_key_ty
 $bcClave = $bcNueva();
 $bcOtra = $bcNueva();
 $bcRsa = openssl_pkey_get_details($bcClave)['rsa'];
-$GLOBALS['_oidc_jwks'] = fn() => ['keys' => [['kty' => 'RSA', 'kid' => 'k1', 'use' => 'sig', 'alg' => 'RS256',
-    'n' => b64url($bcRsa['n']), 'e' => b64url($bcRsa['e'])]]];
+$bcJwk = fn(string $kid, $clave) => ['kty' => 'RSA', 'kid' => $kid, 'use' => 'sig', 'alg' => 'RS256',
+    'n' => b64url(openssl_pkey_get_details($clave)['rsa']['n']), 'e' => b64url(openssl_pkey_get_details($clave)['rsa']['e'])];
+// El JWKS se pide por oidc_http (GET): el falso cuenta los pedidos y devuelve lo que diga $bcJwks.
+$bcJwks = ['keys' => [$bcJwk('k1', $bcClave)]];
+$bcPedidos = 0;
+$GLOBALS['_oidc_http'] = function (string $url, array $form, bool $get = false) use (&$bcJwks, &$bcPedidos): array {
+    if (!str_ends_with($url, '/oauth/jwks') || !$get) { throw new RuntimeException("pedido inesperado a $url"); }
+    $bcPedidos++;
+    return $bcJwks;
+};
+$bcDatos = sys_get_temp_dir() . '/tareas_test_bc_' . getmypid();
+$GLOBALS['_config_app']['datos_dir'] = $bcDatos;
+@unlink($bcDatos . '/cache/jwks.json');
 /** logout_token firmado con $clave; $claims pisa los de un token válido (null borra la clave). */
 $bcToken = function (array $claims = [], $clave = null, array $cab = []) use (&$bcClave): string {
     $base = ['iss' => OIDC_T_ISSUER, 'aud' => 'tareas', 'iat' => time(), 'exp' => time() + 120, 'jti' => bin2hex(random_bytes(8)),
@@ -358,9 +369,46 @@ igual(200, $bcLlamar($bcToken(['sub' => 'sub-que-no-existe']))->status, 'test_ba
 for ($i = 0; $i < AUTH_MAX_FALLAS; $i++) { registrar_falla('6.6.6.6'); }
 igual(429, $bcLlamar($bcToken())->status, 'test_backchannel: IP con demasiadas fallas da 429');
 q('DELETE FROM api_falla');
+
+// exp obligatorio e iat dentro de la ventana
+igual(400, $bcLlamar($bcToken(['exp' => null]))->status, 'test_backchannel_tiempos: sin exp da 400');
+igual(400, $bcLlamar($bcToken(['exp' => 'mañana']))->status, 'test_backchannel_tiempos: exp no numérico da 400');
+igual(400, $bcLlamar($bcToken(['iat' => time() + 400]))->status, 'test_backchannel_tiempos: iat más de 5 min en el futuro da 400');
+igual(200, $bcLlamar($bcToken(['iat' => time() + 200]))->status, 'test_backchannel_tiempos: iat 200 s adelantado (reloj) vale');
+igual(400, $bcLlamar($bcToken(['iat' => time() - 700]))->status, 'test_backchannel_tiempos: iat de hace más de 10 min da 400');
+igual(200, $bcLlamar($bcToken(['iat' => time() - 500]))->status, 'test_backchannel_tiempos: iat de hace 500 s vale');
+q('DELETE FROM api_falla');
+
+// JWKS: cacheado 10 min, se vuelve a pedir una vez ante un kid desconocido, y su caída no cuenta como falla de la IP
+@unlink($bcDatos . '/cache/jwks.json');
+$bcPedidos = 0;
+$bcLlamar($bcToken()); $bcLlamar($bcToken());
+igual(1, $bcPedidos, 'test_backchannel_jwks: dos tokens, un solo pedido del JWKS (cache)');
+ok(is_file($bcDatos . '/cache/jwks.json'), 'test_backchannel_jwks: el cache vive en datos_dir/cache');
+touch($bcDatos . '/cache/jwks.json', time() - 601);
+clearstatcache();
+$bcLlamar($bcToken());
+igual(2, $bcPedidos, 'test_backchannel_jwks: vencidos los 10 min se pide de nuevo');
+$bcNuevaClave = $bcNueva();
+$bcJwks = ['keys' => [$bcJwk('k1', $bcClave), $bcJwk('k2', $bcNuevaClave)]];   // ITHub rotó: agrega k2
+$bcPedidos = 0;
+igual(200, $bcLlamar($bcToken([], $bcNuevaClave, ['kid' => 'k2']))->status, 'test_backchannel_jwks: kid nuevo se acepta tras volver a pedir el JWKS');
+igual(1, $bcPedidos, 'test_backchannel_jwks: kid desconocido en cache -> un solo pedido nuevo');
+$bcPedidos = 0;
+igual(400, $bcLlamar($bcToken([], null, ['kid' => 'k9']))->status, 'test_backchannel_jwks: kid que ITHub no tiene da 400');
+igual(1, $bcPedidos, 'test_backchannel_jwks: y se pidió una sola vez, no en bucle');
+q('DELETE FROM api_falla');
+@unlink($bcDatos . '/cache/jwks.json');
+$bcJwks = [];   // ITHub caído
+$r = $bcLlamar($bcToken());
+igual(503, $r->status, 'test_backchannel_jwks: sin JWKS da 503 (ITHub reintenta)');
+igual(0, (int)qv('SELECT COUNT(*) FROM api_falla'), 'test_backchannel_jwks: un JWKS caído no cuenta como falla de la IP');
+ok(!is_file($bcDatos . '/cache/jwks.json'), 'test_backchannel_jwks: un JWKS vacío no se cachea');
+$bcJwks = ['keys' => [$bcJwk('k1', $bcClave)]];
 $jwk = ['kty' => 'RSA', 'n' => b64url($bcRsa['n']), 'e' => b64url($bcRsa['e'])];
 igual(openssl_pkey_get_details($bcClave)['key'], jwk_a_pem($jwk), 'test_backchannel: jwk_a_pem arma el mismo PEM que OpenSSL');
-unset($GLOBALS['_oidc_jwks']); $GLOBALS['_cuerpo_request'] = null;
+unset($GLOBALS['_oidc_http'], $GLOBALS['_config_app']['datos_dir']); $GLOBALS['_cuerpo_request'] = null;
+@unlink($bcDatos . '/cache/jwks.json'); @rmdir($bcDatos . '/cache'); @rmdir($bcDatos);
 @unlink($cnf);
 
 $_COOKIE = []; $_GET = []; $_POST = []; unset($GLOBALS['_config_app']);

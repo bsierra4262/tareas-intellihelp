@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../respuesta.php';
+require_once __DIR__ . '/estilo.php';
 require_once __DIR__ . '/../sesion.php';
 
 // ============================================================
@@ -14,17 +15,7 @@ require_once __DIR__ . '/../sesion.php';
 function pagina_html(string $titulo, string $cuerpo): string {
     return '<!doctype html><html lang="es"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . h($titulo) . ' · Tareas IntelliHelp</title><style>'
-        . ':root{--violeta:#663399;--lima:#98CC32;--carbon:#2A2A2A;--fondo:#f6f4f9}'
-        . '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--fondo);'
-        . 'color:var(--carbon);font-family:"Source Sans 3","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}'
-        . 'header{background:var(--violeta);color:#fff;padding:1rem 1.25rem;border-bottom:4px solid var(--lima);'
-        . 'font-family:Saira,"Segoe UI",system-ui,sans-serif;font-weight:600;font-size:1.25rem;letter-spacing:.02em}'
-        . 'main{flex:1;width:100%;max-width:40rem;margin:0 auto;padding:2rem 1.25rem}'
-        . 'h1{font-family:Saira,"Segoe UI",system-ui,sans-serif;color:var(--violeta);font-size:1.75rem;margin:0 0 1rem}'
-        . '.boton{display:inline-block;background:var(--violeta);color:#fff;border:0;border-radius:.4rem;padding:.6rem 1.1rem;'
-        . 'font:inherit;font-weight:600;text-decoration:none;cursor:pointer}'
-        . '.boton:hover,.boton:focus-visible{background:#552a82;outline:2px solid var(--lima)}'
+        . '<title>' . h($titulo) . ' · Tareas IntelliHelp</title><style>' . ESTILO_PAGINAS
         . '</style></head><body><header>IntelliHelp · Tareas</header><main>' . $cuerpo . '</main></body></html>';
 }
 
