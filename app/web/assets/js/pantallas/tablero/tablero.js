@@ -1,5 +1,7 @@
 // Pantalla de tablero (/boards/:id): encabezado (nombre editable, estrella, vista, filtros, miembros, menú) y las
-// listas en fila con desplazamiento horizontal. Carga con cargarTablero(): GET /api/boards/:id y /api/x/boards/:id
+// listas en fila con desplazamiento horizontal. Los filtros (Task 15) viven en la URL: las tarjetas que no pasan no
+// se pintan (así el arrastre, que cuenta las del DOM, calcula bien las posiciones) y cambiar el filtro no vuelve a
+// montar la pantalla (main.js la considera la misma). Carga con cargarTablero(): GET /api/boards/:id y /api/x/boards/:id
 // en paralelo. Los permisos (permisos.js) necesitan los projectManagers de GET /api/projects (cargarBase): la
 // primera pintada espera a que esa carga termine, así un manager no ve la pantalla como lector un instante.
 import { h, icono, reconciliar, vaciar } from '../../nucleo/dom.js';
@@ -10,8 +12,10 @@ import { capacidades } from '../../nucleo/permisos.js';
 import { listasVisibles } from '../../nucleo/selectores.js';
 import { POS_GAP } from '../../nucleo/posiciones.js';
 import { anotarReciente } from '../../nucleo/recientes.js';
-import { navegar } from '../../nucleo/rutas.js';
-import { activarAmbito, fijarCapacidades } from '../../nucleo/atajos.js';
+import { navegar, alCambiarRuta } from '../../nucleo/rutas.js';
+import { activarAmbito, fijarCapacidades, registrarAtajo } from '../../nucleo/atajos.js';
+import { filtroDesdeQuery, filtroVacio, hayFiltro, cumpleFiltro, indiceFiltro, conFiltro } from '../../nucleo/filtros.js';
+import { abrirModal } from '../../componentes/modal.js';
 import { abrirMenu } from '../../componentes/menu.js';
 import { avatar } from '../../componentes/avatar.js';
 import { estiloFondo, aplicarFondo, selectorFondo } from './fondos.js';
@@ -22,6 +26,8 @@ import { activarArrastre } from './arrastre.js';
 import { registrarAtajosMini } from '../tarjeta/acciones.js';
 import { abrirArchivo, cerrarArchivo } from './archivo.js';
 import { abrirCompartir } from './miembros.js';
+import { abrirFiltros } from './filtros_ui.js';
+import { abrirMenuTablero, cerrarMenuTablero } from './menu_tablero.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -104,6 +110,9 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   let indice = null;
   let firmaCabecera = '';
   let editandoNombre = false;
+  let filtro = filtroDesdeQuery(ruta.query);
+  let coincidencias = { n: 0, total: 0 };
+  let popFiltros = null;
   const quitar = [];
 
   activarAmbito('tablero');
@@ -119,19 +128,21 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   const botonVista = h('button', { type: 'button', class: 'tablero__boton', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     'aria-label': `${t('tablero.vista')}: ${t(`tablero.vistas.${vista.id}`)}`, onClick: () => menuVistas() }, icono(vista.icono), h('span', { class: 'tablero__boton-texto' }, t(`tablero.vistas.${vista.id}`)),
   icono('chevron-down'));
-  // Los filtros llegan con la Task 15: el botón queda en su lugar, deshabilitado.
-  const botonFiltros = h('button', { type: 'button', class: 'tablero__boton', 'aria-disabled': 'true',
-    'aria-label': `${t('tablero.filtros')} (${t('tablero.pronto')})`, title: t('tablero.pronto') },
-    icono('filter'), h('span', { class: 'tablero__boton-texto' }, t('tablero.filtros')));
+  const cuentaFiltros = h('span', { class: 'tablero__filtros-cuenta', 'aria-hidden': 'true', hidden: true });
+  const botonFiltros = h('button', { type: 'button', class: 'tablero__boton tablero__filtros', 'aria-haspopup': 'dialog',
+    'aria-expanded': 'false', title: `${t('tablero.filtros')} (f)`, onClick: () => verFiltros() },
+  icono('filter'), h('span', { class: 'tablero__boton-texto' }, t('tablero.filtros')), cuentaFiltros);
+  const limpiarFiltros = h('button', { type: 'button', class: 'tablero__boton tablero__boton--icono', hidden: true,
+    'aria-label': t('filtros.limpiar'), title: `${t('filtros.limpiar')} (x)`, onClick: () => cambiarFiltro(filtroVacio()) }, icono('x'));
   const miembros = h('button', { type: 'button', class: 'tablero__miembros', 'aria-haspopup': 'dialog',
     onClick: () => verMiembros() });
   const botonCompartir = h('button', { type: 'button', class: 'tablero__boton', 'aria-haspopup': 'dialog', hidden: true, 'aria-label': t('miembros.compartir'), title: t('miembros.compartir'),
     onClick: () => verMiembros() }, icono('users'), h('span', { class: 'tablero__boton-texto' }, t('miembros.compartir')));
-  const botonMenu = h('button', { type: 'button', class: 'tablero__boton tablero__boton--icono', 'aria-haspopup': 'menu',
+  const botonMenu = h('button', { type: 'button', class: 'tablero__boton tablero__boton--icono',
     'aria-expanded': 'false', 'aria-label': t('tablero.menu'), title: t('tablero.menu'), onClick: () => menuTablero() }, icono('ellipsis'));
   const soloLectura = h('span', { class: 'tablero__lectura', hidden: true }, icono('eye'), t('tablero.soloLectura'));
   const cabecera = h('header', { class: 'tablero__cabecera' },
-    h('div', { class: 'tablero__izquierda' }, titulo, estrella, botonVista, botonFiltros, soloLectura),
+    h('div', { class: 'tablero__izquierda' }, titulo, estrella, botonVista, botonFiltros, limpiarFiltros, soloLectura),
     h('div', { class: 'tablero__derecha' }, miembros, botonCompartir, botonMenu));
 
   // ---------- lienzo: listas + agregar lista ----------
@@ -210,19 +221,53 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   }
 
   function menuTablero() {
-    const estado = store.estado;
-    const board = estado.boards.get(boardId);
-    if (!board) return;
-    const esMiembro = valores(estado, 'boardMemberships').some((m) => m.boardId === boardId && m.userId === usuario.id);
-    abrirMenu(botonMenu, [
-      caps.editar ? { texto: t('tablero.fondo'), icono: 'image', accion: () => elegirFondo() } : null,
-      esMiembro ? {
-        texto: board.isSubscribed ? t('tablero.dejarSeguir') : t('tablero.seguir'), icono: board.isSubscribed ? 'eye-off' : 'eye',
-        accion: () => seguir(!board.isSubscribed),
-      } : null,
-      { texto: t('tablero.archivo'), icono: 'archive', accion: () => abrirArchivo({ store, boardId, caps: () => caps, anfitrion: raiz, disparador: botonMenu }) },
-      { texto: t('tablero.irEspacio'), icono: 'folder', accion: () => navegar(`/projects/${enc(board.projectId)}`) },
-    ], { etiqueta: t('tablero.menu') });
+    if (!store.estado.boards.get(boardId)) return;
+    cerrarArchivo();
+    abrirMenuTablero({
+      store, boardId, usuario, caps: () => caps, anfitrion: raiz, disparador: botonMenu,
+      filtro: () => filtro, cambiarFiltro,
+      abrirArchivo: () => abrirArchivo({ store, boardId, caps: () => caps, anfitrion: raiz, disparador: botonMenu }),
+      elegirFondo: (ancla) => elegirFondo(ancla),
+      seguir: (v) => seguir(v),
+    });
+  }
+
+  // ---------- filtros ----------
+  /** Cambia el filtro: a la URL (reemplazando, sin entrada nueva en el historial) y a la pantalla. */
+  function cambiarFiltro(f) {
+    const actual = `/boards/${enc(boardId)}`;
+    if (location.pathname === actual) {
+      const q = Object.fromEntries(new URLSearchParams(location.search));
+      navegar(conFiltro(actual, q, f), { reemplazar: true });
+    }
+    aplicarFiltro(f);
+  }
+
+  function aplicarFiltro(f) {
+    if (JSON.stringify(f) === JSON.stringify(filtro)) return;
+    filtro = f;
+    pintar();
+    popFiltros?.refrescar();
+  }
+
+  function verFiltros() {
+    if (estadoCarga !== 'listo') return;
+    popFiltros = abrirFiltros(botonFiltros, {
+      store, boardId, yoId: usuario.id, filtro: () => filtro, cambiar: cambiarFiltro, coinciden: () => coincidencias,
+      alCerrar: () => { popFiltros = null; },
+    });
+  }
+
+  function pintarFiltros() {
+    const activo = hayFiltro(filtro);
+    botonFiltros.classList.toggle('tablero__boton--activo', activo);
+    cuentaFiltros.hidden = !activo;
+    cuentaFiltros.textContent = String(coincidencias.n);
+    botonFiltros.setAttribute('aria-label', activo
+      ? `${t('tablero.filtros')}: ${plural('filtros.coinciden', coincidencias.n, { total: coincidencias.total })}`
+      : t('tablero.filtros'));
+    limpiarFiltros.hidden = !activo;
+    lienzo.classList.toggle('tablero__lienzo--filtrado', activo);
   }
 
   async function seguir(isSubscribed) {
@@ -235,12 +280,12 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     }
   }
 
-  async function elegirFondo() {
+  async function elegirFondo(ancla = botonMenu) {
     const estado = store.estado;
     const board = estado.boards.get(boardId);
     const m = await import('../espacio.js');
     const imagenes = valores(estado, 'backgroundImages').filter((i) => i.projectId === board.projectId);
-    selectorFondo(botonMenu, {
+    selectorFondo(ancla, {
       actual: estado.xBoards.get(boardId)?.background ?? null,
       imagenes,
       alElegir: (fondo) => m.cambiarFondoTablero(store, boardId, fondo),
@@ -380,8 +425,21 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     if (enfocarTitulo) { titulo.tabIndex = -1; titulo.focus(); }
 
     indice = indiceTablero(estado);
-    const comun = { indice, ahora: new Date(), caps, edades: !!board.displayCardAges };
+    const ahora = new Date();
     const listas = listasVisibles(estado, boardId);
+    let cumple = null;
+    coincidencias = { n: 0, total: 0 };
+    for (const l of listas) coincidencias.total += indice.tarjetasPorLista.get(l.id)?.length ?? 0;
+    if (hayFiltro(filtro)) {
+      const ixFiltro = indiceFiltro(estado);
+      // Lo que se está creando se ve igual (si no, la tarjeta nueva desaparecería al escribirla).
+      cumple = (card) => esTemporal(card.id) || cumpleFiltro(estado, card, filtro, ahora, usuario.id, ixFiltro);
+      for (const l of listas) for (const c of indice.tarjetasPorLista.get(l.id) ?? []) if (cumple(c)) coincidencias.n++;
+    } else {
+      coincidencias.n = coincidencias.total;
+    }
+    pintarFiltros();
+    const comun = { indice, ahora, caps, edades: !!board.displayCardAges, cumple };
     reconciliar(listasEl, listas, (l) => l.id, (l) => {
       const col = crearColumna(l, ctxLista);
       columnas.set(col.el, col);
@@ -430,6 +488,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     if (control.signal.aborted) return;
     estadoCarga = 'listo';
     pintar();
+    popFiltros?.refrescar();
     if (recargaPendiente) { recargaPendiente = false; recargar(); } // un resync llegó mientras cargaba
     requestAnimationFrame(() => {
       try {
@@ -474,10 +533,142 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     }
   }
   if (alResync) quitar.push(alResync(recargar));
+
+  // La URL cambió sin volver a montar (filtro escrito acá, o atrás/adelante): se lee el filtro de nuevo.
+  quitar.push(alCambiarRuta((r) => {
+    if (r.nombre === 'tablero' && r.params.id === boardId) aplicarFiltro(filtroDesdeQuery(r.query));
+  }));
+
+  // ---------- atajos del tablero ----------
+  /** Con una modal abierta encima (Compartir, Mover…) los atajos del tablero no hacen nada. */
+  const libre = () => estadoCarga === 'listo' && !document.querySelector('dialog[open]');
+  const tarjetasDe = (col) => [...col.querySelectorAll('.lista__tarjetas > .tarjeta-mini[data-card-id]')];
+  const columnasEnOrden = () => [...listasEl.querySelectorAll(':scope > .lista[data-list-id]')];
+  const miniEnfocada = () => {
+    const li = document.activeElement?.closest?.('.tarjeta-mini[data-card-id]');
+    return li && lienzo.contains(li) ? li : null;
+  };
+  function enfocarMini(li) {
+    const enlace = li?.querySelector('.tarjeta-mini__enlace');
+    if (!enlace) return false;
+    enlace.focus();
+    enlace.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return true;
+  }
+
+  /** Recorre tarjetas (`paso` ±1 dentro de la lista) o listas (`lado` ±1, a la tarjeta del mismo lugar). */
+  function recorrer({ paso = 0, lado = 0 }) {
+    const actual = miniEnfocada();
+    const cols = columnasEnOrden();
+    const desde = (actual ?? document.activeElement)?.closest?.('.lista[data-list-id]');
+    const colActual = desde && lienzo.contains(desde) ? desde : null;
+    if (!colActual) {
+      // Nada enfocado en el tablero: la primera tarjeta que se vea.
+      for (const col of cols) if (enfocarMini(tarjetasDe(col)[0])) return;
+      return;
+    }
+    if (paso) {
+      const minis = tarjetasDe(colActual);
+      const i = actual ? minis.indexOf(actual) : -1;
+      enfocarMini(minis[Math.max(0, Math.min(minis.length - 1, i + paso))]);
+      return;
+    }
+    const destino = cols[cols.indexOf(colActual) + lado];
+    if (!destino) return;
+    const i = actual ? tarjetasDe(colActual).indexOf(actual) : 0;
+    const minis = tarjetasDe(destino);
+    if (!enfocarMini(minis[Math.min(i, minis.length - 1)])) {
+      const otro = destino.querySelector('.lista__nombre, .lista__agregar');
+      otro?.focus();
+      otro?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  /** `n`: abre "Agregar tarjeta" en la lista enfocada (o en la primera). */
+  function nuevaTarjeta() {
+    const desde = document.activeElement?.closest?.('.lista[data-list-id]');
+    const col = (desde && lienzo.contains(desde) ? desde : null)
+      ?? columnasEnOrden().find((c) => !c.classList.contains('lista--pendiente'));
+    if (col) columnas.get(col)?.abrirComposer();
+  }
+
+  /** `e`: cambiar el nombre de la tarjeta enfocada (diálogo chico; Enter guarda). */
+  function editarTitulo() {
+    const li = miniEnfocada();
+    const card = li && store.estado.cards.get(li.dataset.cardId);
+    if (!card || esTemporal(card.id)) return;
+    const campo = h('textarea', { id: `renombrar-${card.id}`, value: card.name ?? '', maxLength: 1024, rows: 3, required: true });
+    let modal = null;
+    let guardada = false;
+    const guardar = async () => {
+      const name = campo.value.replace(/\s+/g, ' ').trim();
+      if (!name) { campo.focus(); return; }
+      guardada = true;
+      modal.cerrar();
+      if (name === card.name) return;
+      try {
+        const r = await store.optimista('cards', card.id, { name }, pedir('PATCH', `/api/cards/${enc(card.id)}`, { name }));
+        if (r?.item) store.upsert('cards', { ...store.estado.cards.get(card.id), ...r.item });
+      } catch (e) {
+        console.error(e);
+        avisar(mensajeError(e), { tipo: 'error' });
+      }
+    };
+    campo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); guardar(); } });
+    const form = h('form', { class: 'formulario', onSubmit: (e) => { e.preventDefault(); guardar(); } },
+      h('div', { class: 'campo' }, h('label', { htmlFor: campo.id }, t('filtros.nombreTarjeta')), campo),
+      h('div', { class: 'modal__acciones' },
+        h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+        h('button', { type: 'submit', class: 'boton boton--primario' }, t('accion.guardar'))));
+    modal = abrirModal({
+      titulo: t('filtros.renombrarTarjeta'), contenido: form, enfocar: campo,
+      // La mini se rearma con el nombre nuevo: el foco vuelve a la nueva (la vieja ya no está).
+      alCerrar: () => {
+        if (!guardada) return;
+        requestAnimationFrame(() => {
+          if (!lienzo.contains(document.activeElement)) {
+            lienzo.querySelector(`.tarjeta-mini[data-card-id="${CSS.escape(card.id)}"] .tarjeta-mini__enlace`)?.focus();
+          }
+        });
+      },
+    });
+    campo.select();
+  }
+
+  /** `q`: sólo mis tarjetas (otra vez: lo saca). */
+  function soloMias() {
+    const mias = filtro.miembros.length === 1 && filtro.miembros[0] === 'yo';
+    cambiarFiltro({ ...filtro, miembros: mias ? [] : ['yo'] });
+  }
+
+  // ←/→ entre listas y ↑/↓ entre tarjetas, con el foco en una tarjeta o en una lista (Alt+flecha mueve: arrastre.js).
+  function flechas(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+    const mov = { ArrowDown: { paso: 1 }, ArrowUp: { paso: -1 }, ArrowRight: { lado: 1 }, ArrowLeft: { lado: -1 } }[e.key];
+    if (!mov || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (!e.target.closest?.('.tarjeta-mini, .lista__cabecera, .lista__pie')) return;
+    e.preventDefault();
+    recorrer(mov);
+  }
+  lienzo.addEventListener('keydown', flechas);
+  quitar.push(() => lienzo.removeEventListener('keydown', flechas));
+
+  const atajo = (tecla, accion, clave, escribe = false) => quitar.push(registrarAtajo(tecla, () => { if (libre()) accion(); },
+    { ambito: 'tablero', descripcion: t(clave), escribe }));
+  atajo('f', () => verFiltros(), 'atajos.filtros');
+  atajo('q', () => soloMias(), 'atajos.soloMias');
+  atajo('x', () => { if (hayFiltro(filtro)) cambiarFiltro(filtroVacio()); }, 'atajos.limpiar');
+  atajo('n', () => nuevaTarjeta(), 'atajos.nueva', true);
+  atajo('e', () => editarTitulo(), 'atajos.editarTitulo', true);
+  atajo('j', () => recorrer({ paso: 1 }), 'atajos.siguiente');
+  atajo('k', () => recorrer({ paso: -1 }), 'atajos.anterior');
+
   cargar();
 
   return () => {
     control.abort();
+    popFiltros?.cerrar();
+    cerrarMenuTablero();
     cerrarArchivo();
     arrastre?.destruir();
     for (const fn of quitar) fn();

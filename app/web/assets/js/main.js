@@ -22,6 +22,7 @@ import { montarShell } from './pantallas/shell.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
+import { CLAVES_FILTRO } from './nucleo/filtros.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -196,10 +197,14 @@ function montarProvisoria(contenedor, ruta) {
   return store.suscribir(() => { titulo.textContent = tituloProvisorio(ruta); });
 }
 
-/** Misma pantalla de fondo (mismo nombre, id y query): al abrir o cerrar una tarjeta no se vuelve a montar. */
+/**
+ * Misma pantalla de fondo (mismo nombre, id y query): al abrir o cerrar una tarjeta no se vuelve a montar. En un
+ * tablero los filtros (Task 15) no cuentan: el tablero los lee de la URL sin volver a montarse.
+ */
 function mismaPantalla(a, b) {
+  const sinFiltro = (r) => Object.entries(r.query).filter(([k]) => r.nombre !== 'tablero' || !CLAVES_FILTRO.includes(k));
   return !!a && !!b && a.nombre === b.nombre && a.params.id === b.params.id
-    && new URLSearchParams(a.query).toString() === new URLSearchParams(b.query).toString();
+    && new URLSearchParams(sinFiltro(a)).toString() === new URLSearchParams(sinFiltro(b)).toString();
 }
 
 /**
@@ -234,8 +239,10 @@ async function mostrar(ruta) {
     if (!fondo) return;
   }
   const conTarjeta = ruta.nombre === 'tarjeta' && fondo.nombre === 'tablero';
-  // Abrir o cerrar una tarjeta sobre el mismo tablero no lo vuelve a montar (quedan el scroll y el foco).
-  if ((conTarjeta || anterior?.nombre === 'tarjeta') && mismaPantalla(fondo, rutaMontada)) {
+  // Abrir o cerrar una tarjeta sobre el mismo tablero, o cambiar sus filtros, no lo vuelve a montar (quedan el
+  // scroll y el foco).
+  if ((conTarjeta || anterior?.nombre === 'tarjeta' || ruta.nombre === 'tablero') && mismaPantalla(fondo, rutaMontada)) {
+    if (!conTarjeta) rutaMontada = fondo;
     mostrarDetalle(ruta, fondo, anterior);
     return;
   }
@@ -254,6 +261,7 @@ function mostrarDetalle(ruta, fondo, anterior) {
     // Se llegó desde ese mismo tablero: cerrar = atrás. Si se entró directo, cerrar reemplaza la URL.
     volverAtras: anterior?.nombre === 'tablero' && anterior.params.id === fondo.params.id,
     reemplazar: anterior === null,
+    consulta: new URLSearchParams(fondo.query).toString(), // al cerrar se vuelve al tablero con sus filtros
   });
 }
 

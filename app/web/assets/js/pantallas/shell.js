@@ -10,7 +10,7 @@ import { capacidades } from '../nucleo/permisos.js';
 import { porPosicion } from '../nucleo/selectores.js';
 import { estiloFondo } from './tablero/fondos.js';
 import { registrarAtajo, listaDeAtajos } from '../nucleo/atajos.js';
-import { temaElegido, elegirTema } from '../nucleo/tema.js';
+import { temaElegido, elegirTema, alternarTema } from '../nucleo/tema.js';
 import { avisar } from '../nucleo/avisos.js';
 import { abrirMenu } from '../componentes/menu.js';
 import { abrirModal } from '../componentes/modal.js';
@@ -274,15 +274,25 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     }
   }
 
+  /** Tecla para mostrar: ' ' → "Espacio"; una secuencia ("g i") son dos <kbd> con "y" en el medio. */
+  function teclas(tecla) {
+    if (tecla === ' ') return [h('kbd', {}, t('atajos.espacio'))];
+    const partes = tecla.length > 2 && tecla.includes(' ') ? tecla.split(' ') : [tecla];
+    return partes.flatMap((p, i) => (i ? [` ${t('atajos.luego')} `, h('kbd', {}, p)] : [h('kbd', {}, p)]));
+  }
+
   function mostrarAtajos() {
     const lista = listaDeAtajos();
     abrirModal({
       titulo: t('atajos.titulo'),
       ancho: 'chico',
-      contenido: lista.length
-        ? h('dl', { class: 'atajos' }, lista.map(({ tecla, descripcion }) => h('div', { class: 'atajos__fila' },
-          h('dt', {}, h('kbd', {}, tecla)), h('dd', {}, descripcion))))
-        : h('p', {}, t('atajos.vacio')),
+      contenido: [
+        lista.length
+          ? h('dl', { class: 'atajos' }, lista.map(({ tecla, descripcion }) => h('div', { class: 'atajos__fila' },
+            h('dt', {}, ...teclas(tecla)), h('dd', {}, descripcion))))
+          : h('p', {}, t('atajos.vacio')),
+        h('p', { class: 'atajos__nota' }, t('atajos.nota')),
+      ],
     });
   }
 
@@ -421,6 +431,9 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
   limpiar.push(registrarAtajo('/', () => enfocarBusqueda(), { descripcion: t('atajos.buscar') }));
   limpiar.push(registrarAtajo('[', () => alternarLateral(), { descripcion: t('atajos.plegar') }));
   limpiar.push(registrarAtajo('?', () => mostrarAtajos(), { descripcion: t('atajos.ayuda') }));
+  limpiar.push(registrarAtajo('t', () => alternarTema().catch(() => avisar(t('tema.errorGuardar'), { tipo: 'error' })),
+    { descripcion: t('atajos.tema') }));
+  limpiar.push(registrarAtajo('g i', () => navegar('/'), { descripcion: t('atajos.inicio') }));
 
   return {
     contenido,

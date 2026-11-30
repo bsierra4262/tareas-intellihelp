@@ -6,6 +6,8 @@ const registrados = [];
 let ambitoActivo = 'global';
 let capacidades = null;
 let enganchado = false;
+let prefijo = null; // {tecla, hasta}: primera tecla de una secuencia ("g i") esperando la segunda
+const ESPERA_SECUENCIA = 1500;
 
 const CAMPOS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const CONTROLES = 'button, a, [role=switch], [role=tab], [role=menuitem], [role=option], summary';
@@ -25,8 +27,13 @@ export function debeIgnorar(evento) {
   return (evento.key === ' ' || evento.key === 'Enter') && !!el.closest?.(CONTROLES);
 }
 
+/** Las dos teclas de una secuencia ('g i' → ['g', 'i']), o null si `tecla` es una sola ('n', ' ', 'Escape'). */
+const secuencia = (tecla) => (tecla.length > 2 && / /.test(tecla) ? tecla.split(' ') : null);
+
 /**
- * Registra `accion(evento)` para `tecla` (el `key` del evento: 'n', '/', '?', 'Escape'...).
+ * Registra `accion(evento)` para `tecla` (el `key` del evento: 'n', '/', '?', 'Escape'...). Una secuencia de dos
+ * teclas se escribe separada por un espacio ('g i'): la primera queda esperando la segunda un momento (y no corre
+ * como atajo suelto).
  * Devuelve una función que lo quita (las pantallas la llaman al desmontarse).
  */
 export function registrarAtajo(tecla, accion, { ambito = 'global', descripcion = '', escribe = false } = {}) {
@@ -72,10 +79,28 @@ const vigentes = () => [
 export function manejarTecla(evento) {
   if (evento.defaultPrevented || debeIgnorar(evento)) return false;
   const capa = capaAbierta(evento);
-  if (capa === 'popover') return false;
+  if (capa === 'popover') { prefijo = null; return false; }
+  const posibles = vigentes().filter((a) => (capa === null || a.ambito !== 'global')
+    && (!a.escribe || capacidades?.editar === true));
+  const ahora = Date.now();
+  const antes = prefijo && prefijo.hasta >= ahora ? prefijo.tecla : null;
+  prefijo = null;
+  if (antes !== null) {
+    const seguida = posibles.find((a) => { const s = secuencia(a.tecla); return s && s[0] === antes && s[1] === evento.key; });
+    if (seguida) return correr(seguida, evento);
+  }
+  if (posibles.some((a) => secuencia(a.tecla)?.[0] === evento.key)) {
+    prefijo = { tecla: evento.key, hasta: ahora + ESPERA_SECUENCIA };
+    evento.preventDefault();
+    return true;
+  }
   const atajo = vigentes().find((a) => a.tecla === evento.key && (capa === null || a.ambito !== 'global'));
   if (!atajo) return false;
   if (atajo.escribe && capacidades?.editar !== true) return false;
+  return correr(atajo, evento);
+}
+
+function correr(atajo, evento) {
   evento.preventDefault();
   try { atajo.accion(evento); } catch (e) { console.error(e); }
   return true;
@@ -106,4 +131,5 @@ export function reiniciarAtajos() {
   registrados.length = 0;
   ambitoActivo = 'global';
   capacidades = null;
+  prefijo = null;
 }

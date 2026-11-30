@@ -77,18 +77,18 @@ export async function tableroDeTarjeta(cardId, store) {
  * `volverAtras`: se llegó desde el tablero (history.back lo vuelve a mostrar). `reemplazar`: al cerrar, reemplazar
  * la URL en vez de sumar una entrada (se entró directo a /cards/:id).
  */
-export function mostrarTarjeta(cardId, contexto = null, { volverAtras = false, reemplazar = false } = {}) {
+export function mostrarTarjeta(cardId, contexto = null, { volverAtras = false, reemplazar = false, consulta = '' } = {}) {
   if (cardId == null) {
     abierta?.cerrar({ navegar: false });
     return;
   }
   const id = String(cardId);
   if (abierta?.cardId === id) {
-    abierta.opciones = { volverAtras, reemplazar };
+    abierta.opciones = { volverAtras, reemplazar, consulta };
     return;
   }
   abierta?.cerrar({ navegar: false });
-  abierta = abrir(id, contexto, { volverAtras, reemplazar });
+  abierta = abrir(id, contexto, { volverAtras, reemplazar, consulta });
 }
 
 /** Portada: la miniatura del adjunto elegido o el color de xCard.coverColor; null si no hay. Pura. */
@@ -406,7 +406,11 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     const enLaTarjeta = location.pathname === `/cards/${enc(cardId)}`;
     if (!enLaTarjeta) return;
     if (instancia.opciones.volverAtras && !cerradoPorQuitada) history.back();
-    else if (boardId) navegar(`/boards/${enc(boardId)}`, { reemplazar: instancia.opciones.reemplazar || cerradoPorQuitada });
+    else if (boardId) {
+      // Al mismo tablero de fondo se vuelve con su query (los filtros); a otro (la tarjeta se mudó), sin.
+      const q = boardId === instancia.boardId && instancia.opciones.consulta ? `?${instancia.opciones.consulta}` : '';
+      navegar(`/boards/${enc(boardId)}${q}`, { reemplazar: instancia.opciones.reemplazar || cerradoPorQuitada });
+    }
     else navegar('/', { reemplazar: true });
   }
 

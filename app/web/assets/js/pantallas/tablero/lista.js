@@ -67,6 +67,8 @@ export function crearColumna(listaInicial, ctx) {
   let lista = listaInicial;
   let caps = { editar: false };
   let tarjetas = [];
+  let vistas = 0; // las que pasan el filtro (todas, sin filtro)
+  let filtrando = false;
   let firmaCabecera = '';
   let editandoTitulo = false;
   const id = lista.id;
@@ -417,12 +419,13 @@ export function crearColumna(listaInicial, ctx) {
 
   // ---------- pintar ----------
   function pintarCabecera() {
-    const firma = JSON.stringify([lista.name, lista.color, lista.type, tarjetas.length, caps.editar]);
+    const firma = JSON.stringify([lista.name, lista.color, lista.type, tarjetas.length, vistas, filtrando, caps.editar]);
     if (firma === firmaCabecera) return;
     firmaCabecera = firma;
     pintarTitulo();
-    cuenta.textContent = String(tarjetas.length);
-    cuenta.title = plural('tarjeta.cantidad', tarjetas.length);
+    // Con filtro: "3/8" (las que se ven de las que hay).
+    cuenta.textContent = filtrando ? `${vistas}/${tarjetas.length}` : String(tarjetas.length);
+    cuenta.title = filtrando ? plural('filtros.coinciden', vistas, { total: tarjetas.length }) : plural('tarjeta.cantidad', tarjetas.length);
     cerrada.hidden = lista.type !== 'closed';
     const color = lista.color && Object.hasOwn(COLORES_LISTA, lista.color) ? lista.color : null;
     el.classList.toggle('lista--con-color', !!color);
@@ -443,9 +446,13 @@ export function crearColumna(listaInicial, ctx) {
     lista = listaNueva;
     caps = comun.caps;
     tarjetas = comun.indice.tarjetasPorLista.get(id) ?? [];
+    // Filtro del tablero: las que no pasan no se pintan (el arrastre cuenta posiciones entre las del DOM).
+    filtrando = !!comun.cumple;
+    const aPintar = filtrando ? tarjetas.filter(comun.cumple) : tarjetas;
+    vistas = aPintar.length;
     pintarCabecera();
     // Cada mini se rearma sólo si cambió lo que muestra (la clave incluye la firma).
-    const items = tarjetas.map((card) => {
+    const items = aPintar.map((card) => {
       const d = datosTarjeta(estado, card, { ahora: comun.ahora, indice: comun.indice, edades: comun.edades });
       return { d, clave: `${card.id}\u0000${caps.editar}\u0000${JSON.stringify(d)}` };
     });
