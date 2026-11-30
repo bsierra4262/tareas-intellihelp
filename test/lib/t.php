@@ -63,3 +63,20 @@ function test_db(): PDO {
     }
     return $pdo;
 }
+
+/**
+ * Lee una respuesta grabada del contrato de Planka (test/contrato/grabado/, gitignored).
+ * $paso es el prefijo del archivo ('09', '15a'...). Si la carpeta o el archivo no están
+ * (p. ej. en el servidor) devuelve null y avisa con [SALTEADA]: el llamador debe saltear
+ * esa prueba, no fallarla.
+ */
+function contrato(string $paso): ?array {
+    $dir = __DIR__ . '/../contrato/grabado';
+    $f = is_dir($dir) ? (glob("$dir/$paso-*.json") ?: [null])[0] : null;
+    if ($f === null) {
+        echo "  [SALTEADA] sin contrato grabado ($paso): faltan test/contrato/grabado/ (se graba con bin/grabar_contrato.py)
+";
+        return null;
+    }
+    return json_decode((string)file_get_contents($f), true);
+}

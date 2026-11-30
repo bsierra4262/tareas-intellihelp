@@ -1,0 +1,16 @@
+# Apache / LiteSpeed (Hostinger): front controller + bloqueo de internos.
+Options -Indexes
+RewriteEngine On
+
+# Nada de /app/ (código, config, migraciones) ni de otros .php que no sean index.php.
+RewriteRule ^app(/|$) - [F,L]
+RewriteRule ^(?!index\.php$).+\.php$ - [F,L]
+
+# Todo lo que no sea un archivo existente va al front controller.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L]
+
+# Que el header Authorization (API key) llegue a PHP también en CGI/FastCGI.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
