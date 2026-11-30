@@ -320,7 +320,8 @@ function despegar_campos_personalizados(string $cardId, string $boardViejoId): v
  * Borra tarjetas y todo lo que cuelga de ellas (cards/delete-related de Planka, más lo que en Postgres
  * limpian las claves foráneas): suscripciones, miembros, etiquetas, tareas, adjuntos, campos
  * personalizados, comentarios, acciones y notificaciones. Cada adjunto de archivo suelta su uploaded_file
- * (resta una referencia; sin referencias se borra la fila y la carpeta).
+ * (resta una referencia dentro de la transacción; sin referencias se borra la fila y, tras el commit, la carpeta:
+ * un rollback deja los archivos donde estaban). Llamarla dentro de en_transaccion().
  */
 function borrar_tarjetas(array $cardIds): void {
     if ($cardIds === []) { return; }

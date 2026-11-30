@@ -44,6 +44,7 @@ function exigir_id_o_me(string $nombre, string $valor): string {
 /** Cuerpo JSON del request como array ([] si no hay o no es un objeto). Los tests lo pisan con $GLOBALS['_cuerpo_request']. */
 function cuerpo_request(): array {
     if (is_array($GLOBALS['_cuerpo_request'] ?? null)) { return $GLOBALS['_cuerpo_request']; }
+    if ($_POST !== []) { return $_POST; }   // multipart/form-data y formularios: los campos llegan acá, no en php://input
     $crudo = (string)file_get_contents('php://input');
     $d = $crudo === '' ? null : json_decode($crudo, true);
     return is_array($d) && !array_is_list($d) ? $d : [];

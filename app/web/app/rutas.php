@@ -16,6 +16,7 @@ require_once __DIR__ . '/api/checklists.php';
 require_once __DIR__ . '/api/cambios.php';
 require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/api/fondos.php';
+require_once __DIR__ . '/api/adjuntos.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -74,6 +75,11 @@ ruta('POST', '/api/task-lists/:taskListId/tasks', 'api_tarea_crear');
 ruta('PATCH', '/api/tasks/:id', 'api_tarea_actualizar');
 ruta('DELETE', '/api/tasks/:id', 'api_tarea_borrar');
 
+// Adjuntos
+ruta('POST', '/api/cards/:cardId/attachments', 'api_adjunto_crear');
+ruta('PATCH', '/api/attachments/:id', 'api_adjunto_actualizar');
+ruta('DELETE', '/api/attachments/:id', 'api_adjunto_borrar');
+
 // Usuarios
 ruta('GET', '/api/users', 'api_usuarios_index');
 ruta('POST', '/api/users', 'api_usuario_crear');
@@ -94,3 +100,7 @@ ruta('GET', '/api/changes', 'api_cambios');
 ruta('GET', '/user-avatars/:archivoId/:nombre', 'api_avatar_servir');
 ruta('GET', '/background-images/:archivoId/:nombre', 'api_fondo_servir');
 ruta('GET', '/favicons/:nombre', 'api_favicon_servir');
+
+// Descarga de adjuntos (con sesión, API key o Bearer; verifica el permiso sobre el board)
+ruta('GET', '/attachments/:id/download/:filename', 'api_adjunto_descargar');
+ruta('GET', '/attachments/:id/download/thumbnails/:archivo', 'api_adjunto_miniatura');

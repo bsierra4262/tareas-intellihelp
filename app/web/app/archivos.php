@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/api/escritura.php';
 
 // ============================================================
 //  Archivos subidos: recepción, miniaturas con GD, filas de uploaded_file y
@@ -125,14 +126,15 @@ function crear_uploaded_file(string $tipo, ?string $mime, int $tamano): string {
     return $id;
 }
 
-/** Resta una referencia; al llegar a 0 borra la fila y su carpeta en disco. */
+/** Resta una referencia; al llegar a 0 borra la fila y su carpeta en disco (la carpeta, tras el commit si hay transacción). */
 function soltar_uploaded_file(string $id): void {
     if (!preg_match('/^[0-9a-f-]{36}$/', $id)) { return; }   // nunca se arma una ruta con un id raro
     q('UPDATE uploaded_file SET references_total = references_total - 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [$id]);
     $f = q1('SELECT type, references_total FROM uploaded_file WHERE id = ?', [$id]);
     if ($f === null || (int)$f['references_total'] > 0) { return; }
     q('DELETE FROM uploaded_file WHERE id = ? AND references_total <= 0', [$id]);
-    borrar_directorio(dir_uploaded_file((string)$f['type'], $id));
+    $dir = dir_uploaded_file((string)$f['type'], $id);
+    tras_commit(fn() => borrar_directorio($dir));
 }
 
 /** Borra una carpeta con todo su contenido (no sigue enlaces simbólicos). */
