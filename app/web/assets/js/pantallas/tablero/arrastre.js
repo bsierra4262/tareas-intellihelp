@@ -111,13 +111,13 @@ export function alTerminarArrastre(fn) {
   return () => { alSoltar.delete(fn); };
 }
 
-function empezarArrastre() {
+export function empezarArrastre() {
   enArrastre = true;
   document.documentElement.classList.add('arrastrando');
 }
 
 /** Fuera del onEnd de Sortable (microtarea): el movimiento ya está en el store; avisa a quienes postergaron. */
-function terminarArrastre() {
+export function terminarArrastre() {
   enArrastre = false;
   document.documentElement.classList.remove('arrastrando');
   for (const fn of [...alSoltar]) {
@@ -128,7 +128,7 @@ function terminarArrastre() {
 const sinMovimiento = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 /** Opciones comunes de Sortable (toque largo en táctil, mismo comportamiento con mouse y dedo). */
-function opcionesBase(extra) {
+export function opcionesBase(extra) {
   return {
     animation: sinMovimiento() ? 0 : 150,
     delay: 200,

@@ -1,0 +1,222 @@
+/* Detalle de tarjeta II (Task 10): checklists (pantallas/tarjeta/checklists.js) y campos personalizados
+   (pantallas/tarjeta/campos.js). Usa las secciones, fichas y selectores de tarjeta.css. */
+
+/* ---------- Checklists ---------- */
+.checklists__lista { display: flex; flex-direction: column; gap: 1.25rem; }
+.checklists__lista:empty { display: none; }
+.checklist { gap: .375rem; }
+.checklist__titulo { min-width: 0; }
+.checklist__nombre {
+  display: block;
+  width: 100%;
+  padding: .25rem .375rem;
+  margin-left: -.375rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.checklist__nombre:hover { background: var(--fondo); }
+.checklist__nombre--fijo { cursor: default; }
+.checklist__campo-nombre { margin-left: -.375rem; font-family: var(--fuente-titulos); font-size: var(--fs-base); }
+.checklist__ocultar { flex: none; }
+.checklist__ocultar[aria-pressed=true] { border-color: var(--acento-texto); color: var(--acento-texto); }
+.checklist__menu { flex: none; }
+
+/* Progreso: porcentaje y barra. La barra tiene borde para que se lea sobre cualquier fondo; lima al 100 %. */
+.checklist__progreso { display: flex; align-items: center; gap: .625rem; padding-left: 2px; }
+.checklist__progreso[hidden] { display: none; }
+.checklist__porcentaje { flex: none; min-width: 3ch; color: var(--texto-3); font-size: var(--fs-chico); font-variant-numeric: tabular-nums; text-align: right; }
+.checklist__barra {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-pildora);
+  background: var(--columna);
+}
+.checklist__relleno {
+  width: var(--progreso, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acento);
+  transition: width .2s ease-out, background-color .2s ease-out;
+}
+.checklist__barra--completa .checklist__relleno { background: var(--senal); }
+@media (prefers-reduced-motion: reduce) {
+  .checklist__relleno { transition: none; }
+}
+
+/* Ítems */
+.checklist__tareas { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.tarea {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .25rem;
+  min-height: 36px;
+  padding: 2px 0;
+  border-radius: var(--radio-sm);
+}
+.tarea:hover, .tarea:focus-within { background: var(--fondo); }
+.tarea__asa {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 32px;
+  color: var(--texto-3);
+  cursor: grab;
+  touch-action: none;
+}
+.tarea__asa[hidden] { display: none; }
+.tarea__asa .icono { width: 16px; height: 16px; }
+.tarea__casilla { width: 20px; height: 20px; margin: 6px .25rem 0; accent-color: var(--acento); }
+.tarea__asa { grid-column: 1; }
+.tarea__casilla { grid-column: 2; }
+.tarea__nombre { grid-column: 3; min-width: 0; }
+.tarea__texto {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  width: 100%;
+  min-height: 32px;
+  padding: .25rem .375rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.tarea__texto:hover { background: var(--borde-fuerte); }
+.tarea__texto--fijo { cursor: default; }
+.tarea__texto--vinculada { color: var(--acento-texto); text-decoration: underline; text-underline-offset: 2px; }
+.tarea__texto--vinculada .icono { flex: none; width: 14px; height: 14px; }
+.tarea--hecha .tarea__texto { color: var(--texto-3); text-decoration: line-through; }
+.tarea--hecha .tarea__texto--vinculada { text-decoration: line-through underline; }
+.tarea--pendiente { opacity: .6; }
+.tarea__campo { font-weight: 400; }
+
+.tarea__meta { grid-column: 4; display: flex; align-items: center; gap: .25rem; padding-top: 2px; }
+.tarea__vence, .tarea__responsable, .tarea__menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 .375rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto-3);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tarea__vence[hidden], .tarea__responsable[hidden], .tarea__menu[hidden] { display: none; }
+.tarea__vence .icono, .tarea__responsable > .icono, .tarea__menu .icono { width: 16px; height: 16px; }
+button.tarea__vence:hover, button.tarea__responsable:hover, .tarea__menu:hover { background: var(--borde-fuerte); color: var(--texto); }
+.tarea__responsable { padding: 0 4px; }
+.tarea__vence--fijo, .tarea__responsable--fijo { cursor: default; }
+/* Sin fecha ni responsable, los botones se ven al pasar o al enfocar el ítem (siguen en el orden del Tab). */
+@media (hover: hover) and (min-width: 521px) {
+  .tarea:not(:hover):not(:focus-within) button.tarea__vence:not(.tarea__vence--con),
+  .tarea:not(:hover):not(:focus-within) button.tarea__responsable:not(.tarea__responsable--con),
+  .tarea:not(:hover):not(:focus-within) .tarea__menu { opacity: 0; }
+}
+.tarea__vence--con { background: var(--columna); color: var(--texto); }
+.tarea__vence--hecho { background: var(--senal); color: var(--sobre-senal); }
+.tarea__vence--vencido { background: var(--peligro); color: var(--sobre-peligro); }
+.tarea__vence--pronto { background: var(--aviso); color: var(--fondo); }
+button.tarea__vence--con:hover { filter: brightness(.95); background-color: var(--columna); }
+button.tarea__vence--hecho:hover { background: var(--senal); color: var(--sobre-senal); }
+button.tarea__vence--vencido:hover { background: var(--peligro); color: var(--sobre-peligro); }
+button.tarea__vence--pronto:hover { background: var(--aviso); color: var(--fondo); }
+
+.tarea.arrastre--copia { list-style: none; background: var(--superficie); }
+.checklist__ocultos { margin: 0; padding-left: 2rem; color: var(--texto-3); font-size: var(--fs-chico); }
+.checklist__composer { padding-left: 2rem; }
+.checklist__composer[hidden] { display: none; }
+.checklist__agregar { justify-self: start; }
+.checklist__form { display: flex; flex-direction: column; gap: .5rem; }
+.checklist__campo {
+  width: 100%;
+  min-height: 40px;
+  padding: .5rem .625rem;
+  resize: vertical;
+  font: inherit;
+  field-sizing: content;
+}
+.checklist__form-botones { display: flex; gap: .5rem; }
+
+/* ---------- Campos personalizados ---------- */
+.campos__grupos { display: flex; flex-direction: column; gap: 1rem; }
+.campos__grupo { display: flex; flex-direction: column; gap: .375rem; }
+.campos__grupo-cabecera { display: flex; align-items: center; gap: .375rem; min-height: 36px; }
+.campos__grupo-titulo { flex: 0 1 auto; min-width: 0; font-size: var(--fs-chico); font-weight: 700; color: var(--texto-2); overflow-wrap: anywhere; }
+.campos__alcance {
+  flex: none;
+  padding: .0625rem .375rem;
+  border-radius: var(--radio-pildora);
+  background: var(--columna);
+  color: var(--texto-2);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.campos__alcance[hidden] { display: none; }
+.campos__agregar { margin-left: auto; }
+.campos__agregar[hidden] + .campos__menu { margin-left: auto; }
+.campos__agregar .icono, .campos__menu .icono { width: 16px; height: 16px; }
+.campos__vacio { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); font-style: italic; }
+.campos__filas { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto; gap: .375rem .75rem; align-items: center; }
+.campo { display: contents; }
+.campo__nombre { display: inline-flex; align-items: center; gap: .375rem; min-width: 0; color: var(--texto-2); font-size: var(--fs-chico); font-weight: 600; overflow-wrap: anywhere; }
+.campo__frente { display: inline-grid; color: var(--texto-3); }
+.campo__frente .icono { width: 14px; height: 14px; }
+.campo__editor { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; min-width: 0; }
+.campo__control { width: 100%; min-height: 36px; padding: 0 .625rem; }
+.campo__editor--casilla { min-height: 36px; }
+.campo__casilla { width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
+.campo__viejo { color: var(--texto-3); font-size: var(--fs-chico); overflow-wrap: anywhere; }
+.campo__viejo[hidden] { display: none; }
+.campo__error { color: var(--peligro); font-size: var(--fs-chico); }
+.campo__error[hidden] { display: none; }
+.campo__valor { min-height: 24px; color: var(--texto); overflow-wrap: anywhere; }
+.campo__valor--vacio { color: var(--texto-3); }
+.campo__configurar { width: 32px; height: 32px; }
+.campo__configurar--oculto { visibility: hidden; }
+.campo__configurar .icono { width: 16px; height: 16px; }
+.detalle--lector .campos__filas { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); }
+.detalle--lector .campo__configurar { display: none; }
+
+.campos__fila-form { display: flex; flex-direction: column; gap: .25rem; }
+.campos__fila-form[hidden] { display: none; }
+.campos__opciones { min-height: 5rem; padding: .375rem .625rem; resize: vertical; font: inherit; }
+.campos__donde { display: flex; flex-direction: column; gap: .125rem; }
+.campos__borrar { margin-left: auto; color: var(--peligro); }
+.campos__borrar .icono { width: 16px; height: 16px; }
+
+@media (max-width: 520px) {
+  /* Angosto: fecha, responsable y menú bajan a una segunda línea, debajo del texto. */
+  .tarea__meta { grid-column: 3 / -1; grid-row: 2; padding-top: 0; }
+  .tarea__meta:not(:has(> :not([hidden]))) { display: none; }
+  .campos__filas { grid-template-columns: minmax(0, 1fr) auto; }
+  .campo__nombre { grid-column: 1 / -1; margin-top: .25rem; }
+  .detalle--lector .campos__filas { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- Objetivos táctiles ---------- */
+@media (pointer: coarse), (max-width: 800px) {
+  .tarea { min-height: 44px; }
+  .tarea__asa { width: 32px; height: 40px; }
+  .tarea__casilla { width: 24px; height: 24px; margin-top: 8px; }
+  .tarea__texto, .tarea__vence, .tarea__responsable, .tarea__menu { min-height: 40px; height: auto; min-width: 40px; }
+  .campo__control, .campo__configurar { min-height: 40px; }
+  .campo__configurar { width: 40px; }
+  .campo__casilla { width: 24px; height: 24px; }
+}
