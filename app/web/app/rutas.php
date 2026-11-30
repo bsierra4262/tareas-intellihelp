@@ -18,6 +18,7 @@ require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/api/fondos.php';
 require_once __DIR__ . '/api/adjuntos.php';
 require_once __DIR__ . '/api/comentarios.php';
+require_once __DIR__ . '/api/campos.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -66,6 +67,16 @@ ruta('PATCH', '/api/labels/:id', 'api_etiqueta_actualizar');
 ruta('DELETE', '/api/labels/:id', 'api_etiqueta_borrar');
 ruta('POST', '/api/cards/:cardId/card-labels', 'api_card_label_crear');
 ruta('DELETE', '/api/cards/:cardId/card-labels/labelId::labelId', 'api_card_label_borrar');
+
+// Campos personalizados: grupos
+ruta('POST', '/api/projects/:projectId/base-custom-field-groups', 'api_grupo_base_crear');
+ruta('PATCH', '/api/base-custom-field-groups/:id', 'api_grupo_base_actualizar');
+ruta('DELETE', '/api/base-custom-field-groups/:id', 'api_grupo_base_borrar');
+ruta('POST', '/api/boards/:boardId/custom-field-groups', 'api_grupo_campos_crear_en_board');
+ruta('POST', '/api/cards/:cardId/custom-field-groups', 'api_grupo_campos_crear_en_tarjeta');
+ruta('GET', '/api/custom-field-groups/:id', 'api_grupo_campos_ver');
+ruta('PATCH', '/api/custom-field-groups/:id', 'api_grupo_campos_actualizar');
+ruta('DELETE', '/api/custom-field-groups/:id', 'api_grupo_campos_borrar');
 
 // Checklists
 ruta('POST', '/api/cards/:cardId/task-lists', 'api_lista_tareas_crear');
