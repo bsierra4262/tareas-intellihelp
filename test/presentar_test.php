@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../app/web/app/bootstrap.php';
+require_once __DIR__ . '/../app/web/app/notificaciones.php';
 
 // El meta generado tiene que coincidir con el esquema (si no: php bin/generar_meta_presentar.php)
 igual(presentar_meta_desde_esquema((string)file_get_contents(__DIR__ . '/../app/db/schema.sql')),
