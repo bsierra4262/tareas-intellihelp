@@ -90,16 +90,24 @@
   letter-spacing: .01em;
 }
 
-/* Campana: punto lima con aro del color de la barra. */
+/* Campana: insignia lima con la cantidad de no leídas ("9+" desde 10) y aro del color de la barra. */
 .barra__punto {
   position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  top: 3px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radio-pildora);
   background: var(--c-lima);
   box-shadow: 0 0 0 2px var(--barra);
+  color: var(--sobre-senal);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
 }
 
 /* Buscador */

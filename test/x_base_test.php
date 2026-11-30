@@ -291,5 +291,39 @@ x_extras_registrar('pruebaExtra', fn(string $b, array $u) => [['boardId' => $b, 
 igual([['boardId' => '100', 'userId' => '2']], xb_extras()['pruebaExtra'] ?? null, 'x_extras: GET /api/x/boards/:id suma lo registrado');
 unset($GLOBALS['_x_extras']['pruebaExtra']);
 
+// ---- test_x_pref_correo_nunca: "nunca" apaga el correo de notificaciones y de recordatorios (ruling P6) ----
+$correosA = fn(string $para) => (int)qv('SELECT COUNT(*) FROM correo_cola WHERE para = ?', [$para]);
+$notificarA = function (int $usuario) {
+    crear_notificacion(['userId' => (string)$usuario, 'creatorUser' => q1('SELECT * FROM user_account WHERE id = 1'),
+        'type' => 'addMemberToCard', 'data' => ['user' => ['id' => (string)$usuario, 'name' => "Usuario $usuario"]]],
+        q1('SELECT * FROM card WHERE id = 300'), q1('SELECT * FROM board WHERE id = 100'));
+};
+q('DELETE FROM correo_cola');
+q('DELETE FROM x_preferencia WHERE user_id = 2');   // un test anterior lo dejó en nunca
+$notificarA(2);
+igual(1, $correosA('u2@x.com'), 'test_x_pref_correo_nunca: sin preferencia se encola el correo de la notificación');
+fx_llamar('PATCH', '/api/x/me/preferences', 2, ['emailNotifications' => 'never']);
+$notificarA(2);
+igual(1, $correosA('u2@x.com'), 'test_x_pref_correo_nunca: con "nunca" la notificación no encola correo');
+igual(2, $cuenta('notification', "user_id = 2 AND type = 'addMemberToCard'"), 'test_x_pref_correo_nunca: la notificación en la app sí se crea');
+$notificarA(3);
+igual(1, $correosA('u3@x.com'), 'test_x_pref_correo_nunca: no afecta a otra persona');
+ok(correo_permitido('2') === false && correo_permitido('3') === true && correo_permitido('999') === true,
+    'test_x_pref_correo_nunca: correo_permitido (sin fila: true)');
+fx_llamar('PATCH', '/api/x/me/preferences', 2, ['emailNotifications' => 'instant']);
+$notificarA(2);
+igual(2, $correosA('u2@x.com'), 'test_x_pref_correo_nunca: con "instantaneo" vuelve a encolar');
+// Recordatorio: la tarjeta 300 (miembro: usuario 2) vence en 5 horas.
+$GLOBALS['_config_app']['correo'] = ['clave_app' => 'x', 'usuario' => 'a@x.com'];
+$GLOBALS['_config_app']['recordatorios'] = ['horas_antes' => 24];
+q('UPDATE card SET due_date = ? WHERE id = 300', [gmdate('Y-m-d H:i:s', time() + 5 * 3600) . '.000']);
+q('DELETE FROM correo_cola'); q('DELETE FROM recordatorio_enviado');
+fx_llamar('PATCH', '/api/x/me/preferences', 2, ['emailNotifications' => 'never']);
+igual([0, 0], [encolar_recordatorios(), $correosA('u2@x.com')], 'test_x_pref_correo_nunca: con "nunca" no hay recordatorio');
+fx_llamar('PATCH', '/api/x/me/preferences', 2, ['emailNotifications' => 'instant']);
+igual([1, 1], [encolar_recordatorios(), $correosA('u2@x.com')], 'test_x_pref_correo_nunca: con "instantaneo" sí');
+q('UPDATE card SET due_date = NULL WHERE id = 300');
+unset($GLOBALS['_config_app']['correo'], $GLOBALS['_config_app']['recordatorios']);
+
 $_SERVER = []; $_GET = []; $GLOBALS['_cuerpo_request'] = null;
 unset($GLOBALS['_config_app']);

@@ -31,6 +31,7 @@ function encolar_recordatorios(): int {
             $board = q1('SELECT * FROM board WHERE id = ?', [$card['board_id']]);
             if ($board === null) { continue; }
             foreach (destinatarios_recordatorio((string)$card['id']) as $usuario) {
+                if (!correo_permitido((string)$usuario['id'])) { continue; }   // eligió no recibir correos: ni se anota
                 // Primero se anota y solo si la fila es nueva se encola: prefiere perder un aviso a mandarlo dos veces.
                 $nuevo = q('INSERT IGNORE INTO recordatorio_enviado (card_id, user_id, tipo, due_date, enviado) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))',
                     [$card['id'], $usuario['id'], $tipo, $card['due_date']])->rowCount() === 1;

@@ -39,6 +39,19 @@ function idioma_de(?array $usuario): string {
     return (string)(($usuario['language'] ?? null) ?: ((config_app()['idioma_defecto'] ?? '') ?: 'es-ES'));
 }
 
+/**
+ * ¿Esta persona acepta correos? Su preferencia (x_preferencia.correo) es 'nunca' => false. Sin fila, o si la
+ * consulta falla (tabla ausente), true: ante la duda, el comportamiento de siempre.
+ */
+function correo_permitido(string $userId): bool {
+    try {
+        return qv('SELECT correo FROM x_preferencia WHERE user_id = ?', [$userId]) !== 'nunca';
+    } catch (Throwable $e) {
+        error_log('correo_permitido: ' . $e->getMessage());
+        return true;
+    }
+}
+
 /** Encola un correo. No tira: si falla, error_log. */
 function encolar_correo(string $para, string $asunto, string $html, string $texto): void {
     try {
@@ -126,7 +139,7 @@ function crear_notificacion(array $v, array $card, array $board): array {
                 $aviso = aviso_notificacion($notif, $creador, $card, $board, $idioma);
                 if ($aviso !== null) { encolar_aviso_servicios($servicios, $aviso['titulo'], $aviso['cuerpos']); }
             }
-            if ((string)$destinatario['email'] !== '') {
+            if ((string)$destinatario['email'] !== '' && correo_permitido((string)$destinatario['id'])) {
                 $correo = correo_notificacion($notif, $creador, $card, $board, $idioma);
                 if ($correo['asunto'] !== '') { encolar_correo((string)$destinatario['email'], $correo['asunto'], $correo['html'], $correo['texto']); }
             }

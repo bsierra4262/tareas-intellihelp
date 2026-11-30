@@ -1,9 +1,9 @@
 // Marco de la app: barra superior y panel lateral de espacios. El contenido de cada pantalla va en `contenido`.
-// Barra: plegar panel, marca, Espacios, buscador (`/`, con desplegable: buscar_barra.js), crear (+), campana (Task 17), avatar con su menú.
+// Barra: plegar panel, marca, Espacios, buscador (`/`, con desplegable: buscar_barra.js), crear (+), campana (Task 17: contador y panel, pantallas/notificaciones.js), avatar con su menú.
 // Lateral: Inicio y Mis tarjetas, Favoritos (estrellas) y cada espacio con sus tableros; `[` lo pliega
 // (en pantallas angostas es un cajón que se abre encima). El tablero abierto lleva aria-current="page".
 import { h, icono, vaciar } from '../nucleo/dom.js';
-import { t, idioma, iniciarIdioma } from '../nucleo/i18n.js';
+import { t, plural, idioma, iniciarIdioma } from '../nucleo/i18n.js';
 import { navegar } from '../nucleo/rutas.js';
 import { pedir } from '../nucleo/api.js';
 import { capacidades } from '../nucleo/permisos.js';
@@ -16,6 +16,7 @@ import { abrirMenu } from '../componentes/menu.js';
 import { abrirModal } from '../componentes/modal.js';
 import { avatar } from '../componentes/avatar.js';
 import { montarDesplegable } from './buscar_barra.js';
+import { contadorCampana } from './notificaciones.js';
 
 const ANGOSTO = '(max-width: 800px)';
 const CLAVE_PLEGADO = 'tareas.lateralPlegado';
@@ -58,7 +59,7 @@ export function datosLateral(estado, usuario) {
 
 /**
  * Monta el marco en `raiz`. opciones: {store, usuario, csrf, version, alCambiarIdioma}.
- * Devuelve {contenido, marcarRuta(ruta), fijarCarga(estado, reintentar), fijarNoLeidas(n), alCrear(tipo, fn), destruir()}.
+ * Devuelve {contenido, marcarRuta(ruta), fijarCarga(estado, reintentar), fijarNoLeidas(n), alAbrirCampana(fn), alCrear(tipo, fn), destruir()}.
  */
 export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdioma }) {
   const base = `/assets/v/${encodeURIComponent(version ?? '')}`;
@@ -121,10 +122,13 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     ], { etiqueta: t('shell.crear') }),
   }, icono('plus'));
 
+  // Campana: insignia con la cantidad de no leídas ("9+" desde 10). Sin quien atienda el clic (alAbrirCampana), va a la página.
   const puntoCampana = h('span', { class: 'barra__punto', hidden: true });
+  let alAbrirCampana = null;
   const botonCampana = h('button', {
     type: 'button', class: 'barra__boton barra__campana', 'aria-label': t('shell.notificaciones'),
-    title: t('shell.notificaciones'), onClick: () => navegar('/notificaciones'),
+    title: t('shell.notificaciones'), 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+    onClick: (e) => (alAbrirCampana ? alAbrirCampana(e.currentTarget) : navegar('/notificaciones')),
   }, icono('bell'), puntoCampana);
 
   const botonCuenta = h('button', {
@@ -456,12 +460,18 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
       carga = { estado, reintentar };
       pintarLateral();
     },
-    /** Punto en la campana (lo usa la Task 17). */
+    /** Insignia de la campana con la cantidad de no leídas (nada si es 0). */
     fijarNoLeidas(n) {
       puntoCampana.hidden = !(n > 0);
-      const texto = n > 0 ? t('shell.notificacionesNuevas') : t('shell.notificaciones');
+      puntoCampana.textContent = contadorCampana(n);
+      const texto = n > 0 ? plural('shell.notificacionesSinLeer', n) : t('shell.notificaciones');
       botonCampana.setAttribute('aria-label', texto);
       botonCampana.title = texto;
+    },
+    /** Qué hace el clic en la campana: `fn(botón)` (abre el panel). Devuelve cómo quitarlo. */
+    alAbrirCampana(fn) {
+      alAbrirCampana = fn;
+      return () => { if (alAbrirCampana === fn) alAbrirCampana = null; };
     },
     /** Qué hace cada opción del botón crear (+): 'tablero' | 'espacio'. Devuelve cómo quitarlo. */
     alCrear(tipo, fn) {

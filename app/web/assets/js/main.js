@@ -19,6 +19,7 @@ import { iniciarAtajos, activarAmbito, fijarCapacidades } from './nucleo/atajos.
 import { iniciarRecientes } from './nucleo/recientes.js';
 import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
+import { montarCampana, cargarNotificaciones } from './pantallas/notificaciones.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
@@ -29,6 +30,7 @@ const PANTALLAS = {
   espacio: () => import('./pantallas/espacio.js'),
   misTarjetas: () => import('./pantallas/mis_tarjetas.js'),
   buscar: () => import('./pantallas/buscar.js'),
+  notificaciones: () => import('./pantallas/notificaciones.js'),
   tablero: () => import('./pantallas/tablero/tablero.js'),
 };
 
@@ -55,6 +57,7 @@ export const sesion = {
 };
 
 let shell = null;
+let desmontarCampana = null;
 let desmontarPantalla = null;
 let turno = 0; // descarta pantallas que terminan de cargar después de otra navegación
 let primeraRuta = true;
@@ -95,6 +98,9 @@ function sondearPara(ruta) {
   // Feed general: lo de los proyectos no se sondeó mientras se miraba un tablero (o es el arranque): se recarga
   // después del cursor, así no se pierde nada en el medio.
   if (!clave) sondeo.listo.then(() => cargarBase({ silenciosa: true }));
+  // Las notificaciones llegan por este feed (ruling P4): al tener su cursor se recargan las sin leer, así lo que
+  // pasó entre un feed y el otro no se pierde. Después las mantienen los eventos notification*.
+  sondeo.listo.then(() => cargarNotificaciones(contexto)).catch((e) => console.warn('notificaciones:', e));
 }
 
 function fijarCarga(estado) {
@@ -336,6 +342,8 @@ function montarTodo() {
   });
   shell.fijarCarga(estadoCarga, cargarBase);
   registrarCreadores();
+  try { desmontarCampana?.(); } catch (e) { console.error(e); }
+  desmontarCampana = montarCampana(shell, contexto);
   primeraRuta = true;
   mostrar(rutaActual());
 }

@@ -1,0 +1,102 @@
+/* Notificaciones: panel de la campana, página /notificaciones y ajustes de aviso. */
+
+/* ---------- Panel de la campana ---------- */
+.popover--notif { width: min(380px, calc(100vw - 16px)); max-width: none; padding: 0; }
+.notif-panel__cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .625rem .75rem;
+  border-bottom: 1px solid var(--borde);
+}
+.notif-panel__titulo { margin: 0; font-family: var(--fuente-titulos); font-size: var(--fs-h2); font-weight: 600; }
+.notif-panel__pie { padding: .25rem; border-top: 1px solid var(--borde); }
+.notif__ver-todas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: var(--radio-sm);
+  color: var(--acento-texto);
+  font-weight: 600;
+  text-decoration: none;
+}
+.notif__ver-todas:hover { background: var(--fondo); text-decoration: underline; }
+.notif__aviso { margin: 0; padding: .5rem .75rem; color: var(--texto-3); font-size: var(--fs-chico); }
+
+/* ---------- Lista y cada notificación ---------- */
+.notif__lista { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.notif-panel .notif__lista { max-height: min(60dvh, 26rem); overflow-y: auto; }
+.notif__lista--pagina { gap: .375rem; max-width: 880px; }
+.notif__nada { padding: 1.25rem .75rem; color: var(--texto-2); text-align: center; }
+
+.notif { position: relative; display: flex; align-items: stretch; }
+.notif__lista--pagina .notif {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+.notif__lista--pagina .notif:hover { border-color: var(--borde-control); }
+.notif__enlace {
+  display: flex;
+  align-items: flex-start;
+  flex: 1 1 auto;
+  gap: .625rem;
+  min-width: 0;
+  min-height: 48px;
+  padding: .625rem .75rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.notif__enlace:hover { background: var(--fondo); }
+.notif__cuerpo { display: flex; flex-direction: column; flex: 1 1 auto; gap: .125rem; min-width: 0; }
+.notif__texto { overflow-wrap: anywhere; line-height: 1.35; }
+.notif__cuando { color: var(--texto-3); font-size: var(--fs-chico); }
+.notif--nueva .notif__texto { font-weight: 600; }
+.notif--leida .notif__enlace { color: var(--texto-2); }
+.notif--leida .avatar { opacity: .7; }
+.notif__punto { flex: none; align-self: center; width: 10px; height: 10px; border-radius: 50%; background: var(--senal); box-shadow: 0 0 0 1px var(--borde-control); }
+.notif__marcar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  width: 40px;
+  height: 40px;
+  margin-right: .25rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: none;
+  color: var(--texto-2);
+  cursor: pointer;
+}
+.notif__marcar:hover { background: var(--fondo); color: var(--acento-texto); }
+.notif__marcar .icono { width: 18px; height: 18px; }
+.notif__enlace:focus-visible, .notif__marcar:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: -2px; }
+
+/* ---------- Página ---------- */
+.notif-pagina__cabecera { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.notif-pagina__cuerpo { margin-bottom: 2.5rem; }
+.notif-pagina__cabecera .boton { gap: .375rem; }
+.notif__vacio { max-width: 880px; }
+
+/* ---------- Ajustes ---------- */
+.ajustes { max-width: 880px; padding-top: 1.5rem; border-top: 1px solid var(--borde-fuerte); }
+.ajustes__titulo { margin: 0 0 1rem; font-family: var(--fuente-titulos); font-size: var(--fs-h2); font-weight: 600; }
+.ajustes__grupo { display: grid; gap: .25rem; min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0; }
+.ajustes__leyenda { padding: 0; margin-bottom: .25rem; font-weight: 700; }
+.ajuste { display: flex; align-items: flex-start; gap: .625rem; min-height: 40px; padding: .375rem 0; }
+.ajuste .campo__casilla { margin-top: 2px; }
+.ajuste__radio { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--acento); cursor: pointer; }
+.ajuste__texto { display: flex; flex-direction: column; gap: .125rem; cursor: pointer; }
+.ajuste__nombre { font-weight: 600; }
+.ajuste__ayuda { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); }
+.ajustes__grupo > .ajuste__ayuda { margin-bottom: .25rem; }
+.ajuste input:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; }
