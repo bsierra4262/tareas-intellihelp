@@ -31,6 +31,11 @@ function exigir_id(string $nombre, string $valor): string {
     return $valor;
 }
 
+/** Como exigir_id, pero también acepta 'me' (el usuario que llama), igual que GET /api/users/:id. */
+function exigir_id_o_me(string $nombre, string $valor): string {
+    return $valor === 'me' ? $valor : exigir_id($nombre, $valor);
+}
+
 // ============================================================
 //  Entrada de las rutas de escritura: cuerpo JSON + parámetros de ruta, validados como los
 //  `inputs` de Sails. Cualquier problema corta con el 400 E_MISSING_OR_INVALID_PARAMS de Sails.

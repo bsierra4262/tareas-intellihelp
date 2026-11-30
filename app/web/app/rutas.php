@@ -12,6 +12,7 @@ require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
 require_once __DIR__ . '/api/cambios.php';
+require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -36,6 +37,18 @@ ruta('POST', '/api/boards/:boardId/board-memberships', 'api_board_membership_cre
 ruta('POST', '/api/lists/:listId/cards', 'api_tarjeta_crear');
 ruta('PATCH', '/api/cards/:id', 'api_tarjeta_actualizar');
 ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear');
+
+// Usuarios
+ruta('GET', '/api/users', 'api_usuarios_index');
+ruta('POST', '/api/users', 'api_usuario_crear');
+ruta('GET', '/api/users/:id', 'api_usuario_ver');
+ruta('PATCH', '/api/users/:id', 'api_usuario_actualizar');
+ruta('PATCH', '/api/users/:id/email', 'api_usuario_email');
+ruta('PATCH', '/api/users/:id/password', 'api_usuario_password');
+ruta('PATCH', '/api/users/:id/username', 'api_usuario_username');
+ruta('POST', '/api/users/:id/avatar', 'api_usuario_avatar');
+ruta('POST', '/api/users/:id/api-key', 'api_usuario_api_key');
+ruta('DELETE', '/api/users/:id', 'api_usuario_borrar');
 
 // Refresco cada 4 s (propias: reemplazan el socket de Planka)
 ruta('GET', '/api/boards/:id/changes', 'api_cambios_board');
