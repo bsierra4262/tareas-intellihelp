@@ -27,6 +27,8 @@ import { crearFechas, abrirFechas } from './fechas.js';
 import { crearDescripcion } from './descripcion.js';
 import { crearChecklists, abrirNuevaChecklist } from './checklists.js';
 import { crearCampos, abrirNuevoGrupo } from './campos.js';
+import { crearAdjuntos } from './adjuntos.js';
+import { crearComentarios } from './comentarios.js';
 import { urlSegura } from '../../nucleo/dom.js';
 
 const enc = encodeURIComponent;
@@ -168,7 +170,9 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const secciones = h('div', { class: 'detalle__secciones' });
   const campos = crearCampos(ctx);
   const checklists = crearChecklists(ctx);
-  secciones.append(campos.el, checklists.el);
+  const adjuntos = crearAdjuntos(ctx);
+  const comentarios = crearComentarios(ctx);
+  secciones.append(campos.el, checklists.el, adjuntos.el, comentarios.el);
 
   // ---------- columna de acciones ----------
   const boton = (texto, ic, accion, extra = {}) => h('button', { type: 'button', class: 'detalle__accion', onClick: accion, ...extra },
@@ -179,10 +183,11 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const accPortada = boton(t('detalle.portada'), 'palette', () => elegirPortada(), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   const accChecklist = boton(t('checklist.boton'), 'list-checks', () => abrirNuevaChecklist(accChecklist, ctx, (id) => checklists.agregarItem(id)), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   const accCampos = boton(t('campos.boton'), 'sliders-horizontal', () => abrirNuevoGrupo(accCampos, ctx), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+  const accAdjunto = boton(t('adjuntos.boton'), 'paperclip', () => adjuntos.agregar(accAdjunto), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   const accUnirme = boton(t('detalle.unirme'), 'user', () => unirme());
   const accEnlace = boton(t('detalle.copiarEnlace'), 'link', () => copiarEnlace());
   const grupoAgregar = h('div', { class: 'detalle__grupo' },
-    h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accPortada);
+    h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accAdjunto, accPortada);
   const lateral = h('aside', { class: 'detalle__lateral', 'aria-label': t('detalle.acciones') },
     grupoAgregar,
     h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accEnlace));
@@ -202,6 +207,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   modal.dialogo.prepend(portada);
   modal.dialogo.classList.add('modal--tarjeta');
   activarAmbito('tarjeta');
+  quitar.push(adjuntos.escuchar(modal.dialogo));
 
   // ---------- título ----------
   function pintarTitulo(card) {
@@ -331,6 +337,8 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     descripcion.pintar();
     campos.pintar(estado, card, caps);
     checklists.pintar(estado, card, caps);
+    adjuntos.pintar(estado, card, caps);
+    comentarios.pintar(estado, card, caps);
     grupoAgregar.hidden = !caps.editar;
     accUnirme.hidden = !caps.editar;
     const soy = esMiembro(estado, cardId, usuario.id);
@@ -371,6 +379,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     cerrando = true;
     descripcion.destruir();
     checklists.destruir();
+    comentarios.destruir();
     for (const fn of quitar) fn();
     if (ambitoActual() === 'tarjeta') activarAmbito(ambitoAnterior === 'tarjeta' ? 'tablero' : ambitoAnterior);
     document.title = tituloAnterior;
