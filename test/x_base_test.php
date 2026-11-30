@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/web/app/bootstrap.php';
 require_once __DIR__ . '/lib/fixtures.php';
+require_once __DIR__ . '/../app/web/app/recordatorios.php';   // encolar_recordatorios() (así corre sola)
 
 db_usar(test_db());
 
@@ -114,6 +115,11 @@ igual([200, ['300', '302']], [$r->status, array_column($r->cuerpo['items'] ?? []
 igual([['100'], ['10'], ['300']], [array_column($r->cuerpo['included']['boards'] ?? [], 'id'), array_column($r->cuerpo['included']['projects'] ?? [], 'id'),
     array_column($r->cuerpo['included']['xCards'] ?? [], 'cardId')], 'test_x_mis_tarjetas: included con boards, projects y xCards');
 igual([], fx_llamar('GET', '/api/x/me/cards', 4)->cuerpo['items'] ?? null, 'test_x_mis_tarjetas: sin tarjetas, vacío');
+// Una lista archivada por la interfaz (x_lista) no se ve en el tablero: sus tarjetas tampoco salen en Mis tarjetas.
+fx_llamar('POST', '/api/x/lists/210/archive', 2);
+igual(['300'], array_column(fx_llamar('GET', '/api/x/me/cards', 2)->cuerpo['items'] ?? [], 'id'), 'test_x_mis_tarjetas: sin las de una lista archivada (x_lista)');
+fx_llamar('POST', '/api/x/lists/210/restore', 2);
+igual(['300', '302'], array_column(fx_llamar('GET', '/api/x/me/cards', 2)->cuerpo['items'] ?? [], 'id'), 'test_x_mis_tarjetas: restaurada, vuelven');
 
 // ---- test_x_cascada ----
 fx_llamar('PATCH', '/api/x/cards/302', 2, ['startDate' => '2026-12-02T00:00:00.000Z']);
