@@ -21,6 +21,7 @@ const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
   espacio: () => import('./pantallas/espacio.js'),
   misTarjetas: () => import('./pantallas/mis_tarjetas.js'),
+  tablero: () => import('./pantallas/tablero/tablero.js'),
 };
 
 function leerArranque() {
