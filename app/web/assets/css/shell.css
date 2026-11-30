@@ -1,0 +1,314 @@
+/* Marco de la app: barra superior (carbón), panel lateral de espacios y área de contenido.
+   En pantallas angostas (<= 800 px) el lateral es un cajón que se abre encima y el buscador se despliega en la barra. */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--ancho-lateral) minmax(0, 1fr);
+  grid-template-rows: var(--alto-barra) minmax(0, 1fr);
+  grid-template-areas: "barra barra" "lateral contenido";
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.shell--plegado { grid-template-columns: 0 minmax(0, 1fr); }
+.shell--plegado .lateral { display: none; }
+
+/* Saltar al contenido: aparece sólo con foco de teclado. */
+.saltar {
+  position: fixed;
+  z-index: 70;
+  top: .5rem;
+  left: .5rem;
+  padding: .5rem .875rem;
+  border-radius: var(--radio-sm);
+  background: var(--c-lima);
+  color: var(--c-carbon);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.saltar:focus { transform: none; }
+
+/* ---------- Barra ---------- */
+.barra {
+  grid-area: barra;
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  height: var(--alto-barra);
+  padding: 0 .5rem;
+  border-bottom: 1px solid var(--barra-borde);
+  background: var(--barra);
+  color: var(--sobre-barra);
+}
+.barra :focus-visible { outline-color: var(--c-lima); box-shadow: none; }
+
+.barra__inicio, .barra__fin { display: flex; align-items: center; gap: .125rem; flex: none; }
+.barra__fin { margin-left: auto; }
+
+.barra__boton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--sobre-barra);
+  font-weight: 600;
+}
+.barra__boton:hover, .barra__boton[aria-haspopup][aria-expanded=true] { background: rgb(255 255 255 / .1); }
+.barra__boton .icono { width: 20px; height: 20px; }
+.barra__espacios { padding: 0 .625rem; }
+.barra__espacios .icono { width: 16px; height: 16px; opacity: .8; }
+.barra__cuenta { padding: 0 4px; }
+.barra__cuenta .avatar { box-shadow: 0 0 0 2px var(--barra), 0 0 0 3px rgb(255 255 255 / .25); }
+
+.barra__marca {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  height: 40px;
+  padding: 0 .625rem 0 .375rem;
+  margin-right: .25rem;
+  border-radius: var(--radio-sm);
+  color: var(--sobre-barra);
+  text-decoration: none;
+}
+.barra__marca:hover { background: rgb(255 255 255 / .06); }
+.barra__logo { width: 28px; height: 28px; border-radius: 6px; }
+.barra__nombre {
+  font-family: var(--fuente-titulos);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+
+/* Campana: punto lima con aro del color de la barra. */
+.barra__punto {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-lima);
+  box-shadow: 0 0 0 2px var(--barra);
+}
+
+/* Buscador */
+.barra__buscar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.barra__lupa {
+  position: absolute;
+  left: .625rem;
+  display: inline-grid;
+  color: var(--c-gris);
+  pointer-events: none;
+}
+.barra__lupa .icono { width: 16px; height: 16px; }
+.barra .barra__campo {
+  width: 100%;
+  height: 34px;
+  padding: 0 2.25rem 0 2.125rem;
+  border: 1px solid #8A8A8A; /* >= 3:1 sobre la barra en los dos temas */
+  border-radius: var(--radio);
+  background: rgb(255 255 255 / .07);
+  color: var(--sobre-barra);
+  transition: background-color var(--dur) var(--curva);
+}
+.barra .barra__campo::placeholder { color: #C9C2D3; opacity: 1; }
+.barra .barra__campo::-webkit-search-cancel-button { display: none; }
+.barra .barra__campo:hover { background: rgb(255 255 255 / .11); }
+.barra .barra__campo:focus {
+  border-color: var(--c-lima);
+  background: var(--superficie);
+  color: var(--texto);
+}
+.barra .barra__campo:focus::placeholder { color: var(--texto-3); }
+.barra .barra__campo:focus-visible { outline: 0; box-shadow: 0 0 0 2px rgb(152 204 50 / .5); }
+.barra__buscar:focus-within .barra__lupa { color: var(--texto-3); }
+.barra__tecla {
+  position: absolute;
+  right: .5rem;
+  border-color: #8A8A8A;
+  background: transparent;
+  color: var(--c-gris);
+  pointer-events: none;
+}
+.barra__buscar:focus-within .barra__tecla { display: none; }
+.barra__abrir-busqueda, .barra__cerrar-busqueda { display: none; }
+
+/* ---------- Lateral ---------- */
+.lateral {
+  grid-area: lateral;
+  position: sticky;
+  top: var(--alto-barra);
+  height: calc(100dvh - var(--alto-barra));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--borde);
+  background: var(--superficie);
+}
+.lateral__cuerpo { padding: .75rem .5rem 2rem; }
+
+.lateral__lista { display: flex; flex-direction: column; gap: 1px; margin: 0; }
+.lateral__seccion { margin-top: 1.25rem; }
+
+.lateral__titulo {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  padding: 0 .75rem .375rem;
+  color: var(--texto-3);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+}
+.lateral__titulo .icono { width: 14px; height: 14px; }
+
+.lateral__espacio {
+  display: block;
+  overflow: hidden;
+  color: var(--texto);
+  font-size: var(--fs-base);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lateral__espacio:hover { color: var(--acento-texto); }
+.lateral__espacio[aria-current=page] { color: var(--acento-texto); }
+
+.lateral__enlace {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 34px;
+  padding: .25rem .75rem;
+  border-radius: var(--radio-sm);
+  color: var(--texto-2);
+  text-decoration: none;
+}
+.lateral__enlace:hover { background: var(--fondo); color: var(--texto); }
+.lateral__enlace:focus-visible { outline-offset: -2px; box-shadow: none; }
+.lateral__enlace[aria-current=page] {
+  background: color-mix(in srgb, var(--acento) 11%, transparent);
+  color: var(--texto);
+  font-weight: 600;
+}
+/* El activo: barra lima de 3 px pegada al borde del panel. */
+.lateral__enlace[aria-current=page]::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: -.5rem;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--senal);
+}
+.lateral__icono { display: inline-grid; place-items: center; width: 20px; color: var(--texto-3); }
+.lateral__enlace[aria-current=page] .lateral__icono { color: var(--acento-texto); }
+.lateral__muestra {
+  flex: none;
+  width: 20px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--muestra, color-mix(in srgb, var(--acento) 55%, var(--superficie)));
+  box-shadow: inset 0 0 0 1px rgb(42 42 42 / .12);
+}
+.lateral__texto { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lateral__nota { padding: .5rem .75rem; color: var(--texto-3); font-size: var(--fs-chico); }
+.lateral__nota--error { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; color: var(--peligro); }
+
+.velo {
+  position: fixed;
+  z-index: 35;
+  inset: var(--alto-barra) 0 0 0;
+  background: rgb(42 42 42 / .5);
+  animation: velo-entra var(--dur) var(--curva);
+}
+@keyframes velo-entra { from { opacity: 0; } }
+
+/* ---------- Contenido ---------- */
+.contenido {
+  grid-area: contenido;
+  min-width: 0;
+  outline: 0;
+}
+.pagina { padding: 2rem 2.5rem; max-width: 1200px; }
+.pagina__titulo {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -.005em;
+}
+.pagina__titulo:focus { outline: 0; }
+.pagina__texto { max-width: 60ch; margin-top: .5rem; color: var(--texto-2); }
+
+/* ---------- Angosto: cajón y buscador desplegable ---------- */
+@media (max-width: 800px) {
+  .shell, .shell--plegado {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "barra" "contenido";
+  }
+  .barra { gap: .25rem; padding: 0 .25rem; }
+  .barra__espacios { display: none; }
+  .barra__marca { padding: 0 .375rem; margin-right: 0; }
+  .barra__abrir-busqueda { display: inline-flex; }
+  .barra__buscar { display: none; }
+
+  .barra--buscando .barra__buscar {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    gap: .25rem;
+    max-width: none;
+    padding: 0 .25rem 0 .5rem;
+    background: var(--barra);
+  }
+  .barra--buscando .barra__lupa { left: 1.125rem; }
+  .barra--buscando .barra__cerrar-busqueda { display: inline-flex; flex: none; }
+  .barra .barra__campo { font-size: 1rem; } /* 16 px: iOS no hace zoom al enfocar */
+  .barra__tecla { display: none; }
+
+  .lateral, .shell--plegado .lateral {
+    position: fixed;
+    z-index: 40;
+    top: var(--alto-barra);
+    bottom: 0;
+    left: 0;
+    display: block;
+    width: min(320px, 86vw);
+    height: auto;
+    box-shadow: var(--sombra);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform calc(var(--dur) * 1.6) var(--curva), visibility 0s linear calc(var(--dur) * 1.6);
+  }
+  .shell--cajon .lateral {
+    transform: none;
+    visibility: visible;
+    transition: transform calc(var(--dur) * 1.6) var(--curva);
+  }
+  .lateral__enlace { min-height: 40px; }
+  .pagina { padding: 1.25rem 1rem; }
+  .pagina__titulo { font-size: 1.5rem; }
+}
+
+@media (max-width: 360px) {
+  .barra__nombre { display: none; }
+}

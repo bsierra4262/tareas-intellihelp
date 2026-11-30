@@ -1,0 +1,187 @@
+// Arranque de la SPA: lee el JSON de #arranque, configura API, idioma, tema y atajos, monta el marco y enruta.
+//
+// Pantallas: PANTALLAS[nombre de ruta] = () => import('./pantallas/<archivo>.js'). El módulo exporta
+// `montar(contenedor, ruta)` y puede devolver una función para desmontarse (quitar suscripciones y atajos).
+// Las que todavía no existen muestran una pantalla provisoria con el título.
+import { configurarApi, pedir } from './nucleo/api.js';
+import { configurarDom, h, vaciar } from './nucleo/dom.js';
+import { iniciarIdioma, t } from './nucleo/i18n.js';
+import { aplicarTema } from './nucleo/tema.js';
+import { crearStore } from './nucleo/store.js';
+import { alCambiarRuta, navegar, resolverRuta } from './nucleo/rutas.js';
+import { iniciarAtajos, activarAmbito, fijarCapacidades } from './nucleo/atajos.js';
+import { iniciarRecientes } from './nucleo/recientes.js';
+import { avisar } from './nucleo/avisos.js';
+import { montarShell } from './pantallas/shell.js';
+
+const PANTALLAS = {
+  // inicio: () => import('./pantallas/inicio.js'),   (Task 5 en adelante)
+};
+
+function leerArranque() {
+  try {
+    return JSON.parse(document.getElementById('arranque')?.textContent ?? '');
+  } catch {
+    return null;
+  }
+}
+
+const arranque = leerArranque();
+
+/** El store global (Maps por tipo, como el `included` de Planka). */
+export const store = crearStore();
+
+/** Datos de la sesión: el usuario (se actualiza en el lugar), el token CSRF y la versión de los assets. */
+export const sesion = {
+  usuario: arranque?.usuario ?? null,
+  csrf: arranque?.csrf ?? '',
+  version: arranque?.version ?? null,
+  vapidPublica: arranque?.vapidPublica ?? null,
+};
+
+let shell = null;
+let desmontarPantalla = null;
+let turno = 0; // descarta pantallas que terminan de cargar después de otra navegación
+let primeraRuta = true;
+let estadoCarga = 'cargando';
+
+function fijarCarga(estado) {
+  estadoCarga = estado;
+  shell?.fijarCarga(estado, cargarBase);
+}
+
+/** Proyectos, tableros y estrellas para el lateral (y para que permisos.js conozca a los managers). */
+export async function cargarBase() {
+  fijarCarga('cargando');
+  try {
+    const [proyectos, estrellas] = await Promise.all([
+      pedir('GET', '/api/projects'),
+      // Las estrellas son un extra: si fallan, el lateral se muestra igual sin favoritos.
+      pedir('GET', '/api/x/stars').catch((e) => { console.warn('estrellas:', e); return null; }),
+    ]);
+    store.lote(() => {
+      store.aplicar(proyectos, 'projects');
+      // Una estrella no tiene id propio: se indexa por el del tablero.
+      for (const s of estrellas?.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
+    });
+    fijarCarga('listo');
+  } catch (e) {
+    console.error(e);
+    fijarCarga('error');
+  }
+}
+
+function tituloProvisorio(ruta) {
+  const e = store.estado;
+  switch (ruta.nombre) {
+    case 'inicio': return t('shell.saludo', { nombre: (sesion.usuario.name ?? '').split(' ')[0] || sesion.usuario.username || '' });
+    case 'espacio': return e.projects.get(ruta.params.id)?.name ?? t('pantalla.espacio');
+    case 'tablero': return e.boards.get(ruta.params.id)?.name ?? t('pantalla.tablero');
+    case 'noEncontrada': return t('pantalla.noEncontrada');
+    default: return t(`pantalla.${ruta.nombre}`);
+  }
+}
+
+/** Pantalla provisoria: título (se actualiza cuando llegan los datos) y una línea de texto. */
+function montarProvisoria(contenedor, ruta) {
+  const titulo = h('h1', { class: 'pagina__titulo' }, tituloProvisorio(ruta));
+  const texto = ruta.nombre === 'inicio' ? t('shell.inicioTexto') : ruta.nombre === 'noEncontrada' ? '' : t('shell.enCamino');
+  contenedor.append(h('div', { class: 'pagina' }, titulo, texto ? h('p', { class: 'pagina__texto' }, texto) : null));
+  return store.suscribir(() => { titulo.textContent = tituloProvisorio(ruta); });
+}
+
+async function mostrar(ruta) {
+  const mio = ++turno;
+  try { desmontarPantalla?.(); } catch (e) { console.error(e); }
+  desmontarPantalla = null;
+  activarAmbito('global');
+  fijarCapacidades(null);
+  shell.marcarRuta(ruta);
+  const contenedor = vaciar(shell.contenido);
+  contenedor.dataset.pantalla = ruta.nombre;
+  let montar = montarProvisoria;
+  const cargador = PANTALLAS[ruta.nombre];
+  if (cargador) {
+    try {
+      montar = (await cargador()).montar;
+    } catch (e) {
+      console.error(e);
+      avisar(t('error.generico'), { tipo: 'error' });
+    }
+    if (mio !== turno) return;
+  }
+  try {
+    desmontarPantalla = montar(contenedor, ruta) ?? null;
+  } catch (e) {
+    console.error(e);
+    avisar(t('error.generico'), { tipo: 'error' });
+  }
+  const titulo = contenedor.querySelector('h1');
+  document.title = titulo ? `${titulo.textContent} · ${t('app.nombre')}` : t('app.nombre');
+  // Al navegar (no al cargar) el foco va al contenido nuevo, para teclado y lectores de pantalla.
+  if (titulo && !titulo.hasAttribute('tabindex')) titulo.tabIndex = -1;
+  if (!primeraRuta) (titulo ?? contenedor).focus();
+  primeraRuta = false;
+}
+
+/** Enlaces internos (<a href="/...">) sin recargar la página. */
+function interceptarEnlaces(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href]');
+  if (!a || a.target || a.hasAttribute('download')) return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin) return;
+  if (url.pathname === location.pathname && url.hash) return; // anclas dentro de la página
+  if (resolverRuta(url.pathname).nombre === 'noEncontrada') return;
+  e.preventDefault();
+  navegar(url.pathname + url.search);
+}
+
+function rutaActual() {
+  return resolverRuta(location.pathname + location.search);
+}
+
+/** Arma (o rearma, al cambiar el idioma) el marco y la pantalla actual. */
+function montarTodo() {
+  shell?.destruir();
+  turno++;
+  try { desmontarPantalla?.(); } catch (e) { console.error(e); }
+  desmontarPantalla = null;
+  shell = montarShell(document.getElementById('app'), {
+    store,
+    usuario: sesion.usuario,
+    csrf: sesion.csrf,
+    version: sesion.version,
+    alCambiarIdioma: montarTodo,
+  });
+  shell.fijarCarga(estadoCarga, cargarBase);
+  primeraRuta = true;
+  mostrar(rutaActual());
+}
+
+function iniciar() {
+  const raiz = document.getElementById('app');
+  if (!arranque?.usuario || !raiz) {
+    raiz?.append(h('p', { class: 'pagina' }, 'Tareas IntelliHelp: no se pudo arrancar la aplicación. Recargá la página.'));
+    return;
+  }
+  configurarApi({
+    csrf: sesion.csrf,
+    alNoAutorizado: () => {
+      avisar(t('error.sesionVencida'), { tipo: 'error', ms: 0 });
+      setTimeout(() => location.reload(), 1500);
+    },
+  });
+  configurarDom({ version: sesion.version });
+  iniciarIdioma(arranque.idioma);
+  aplicarTema(arranque.tema);
+  iniciarRecientes(sesion.usuario.id);
+  iniciarAtajos();
+  store.upsert('users', sesion.usuario);
+  document.addEventListener('click', interceptarEnlaces);
+  montarTodo();
+  alCambiarRuta(mostrar);
+  cargarBase();
+}
+
+iniciar();

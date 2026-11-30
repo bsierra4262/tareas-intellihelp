@@ -27,7 +27,7 @@ function variables(texto) {
 
 const claro = variables(bloque(tokens, ':root, [data-tema=claro]'));
 const oscuro = variables(bloque(tokens, '[data-tema=oscuro]'));
-const oscuroAuto = variables(bloque(tokens, ':root:not([data-tema])'));
+const oscuroAuto = variables(bloque(tokens, ':root:not([data-tema=claro], [data-tema=oscuro])'));
 const fijas = variables(bloque(tokens, ':root'));
 
 test('tokens claro y oscuro definen lo mismo', () => {

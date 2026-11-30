@@ -1,0 +1,91 @@
+// Atajos de teclado. Hay un ámbito activo ('global', 'tablero' o 'tarjeta'): corren sus atajos y los globales
+// (los del ámbito activo primero). Los de escritura (`escribe: true`) sólo corren si las capacidades del tablero
+// abierto dicen `editar`. No toca `document` al importarse (se prueba en node); iniciarAtajos() engancha el teclado.
+
+const registrados = [];
+let ambitoActivo = 'global';
+let capacidades = null;
+let enganchado = false;
+
+const CAMPOS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+
+/**
+ * ¿La tecla es para otra cosa? Foco en un campo o contenteditable, o con Ctrl/Meta/Alt.
+ * AltGr no cuenta: en teclados en español `[` sale con AltGr y Windows lo informa como Ctrl+Alt.
+ */
+export function debeIgnorar(evento) {
+  const altGr = evento.getModifierState?.('AltGraph') === true;
+  if (!altGr && (evento.ctrlKey || evento.metaKey || evento.altKey)) return true;
+  const el = evento.target;
+  if (!el) return false;
+  return CAMPOS.has(el.tagName) || el.isContentEditable === true;
+}
+
+/**
+ * Registra `accion(evento)` para `tecla` (el `key` del evento: 'n', '/', '?', 'Escape'...).
+ * Devuelve una función que lo quita (las pantallas la llaman al desmontarse).
+ */
+export function registrarAtajo(tecla, accion, { ambito = 'global', descripcion = '', escribe = false } = {}) {
+  const atajo = { tecla, accion, ambito, descripcion, escribe };
+  registrados.push(atajo);
+  return () => {
+    const i = registrados.indexOf(atajo);
+    if (i >= 0) registrados.splice(i, 1);
+  };
+}
+
+export function activarAmbito(ambito) {
+  ambitoActivo = ambito;
+}
+
+export function ambitoActual() {
+  return ambitoActivo;
+}
+
+/** Capacidades del tablero abierto (permisos.js → capacidades()); null fuera de un tablero = no se escribe. */
+export function fijarCapacidades(caps) {
+  capacidades = caps ?? null;
+}
+
+const vigentes = () => [
+  ...registrados.filter((a) => a.ambito === ambitoActivo && ambitoActivo !== 'global'),
+  ...registrados.filter((a) => a.ambito === 'global'),
+];
+
+/** Corre el atajo que corresponda. Devuelve true si corrió uno (y le hizo preventDefault al evento). */
+export function manejarTecla(evento) {
+  if (evento.defaultPrevented || debeIgnorar(evento)) return false;
+  const atajo = vigentes().find((a) => a.tecla === evento.key);
+  if (!atajo) return false;
+  if (atajo.escribe && capacidades?.editar !== true) return false;
+  evento.preventDefault();
+  try { atajo.accion(evento); } catch (e) { console.error(e); }
+  return true;
+}
+
+/** Atajos que valen ahora (globales y del ámbito activo), sin repetir tecla, para la ayuda (`?`). */
+export function listaDeAtajos() {
+  const vistas = new Set();
+  const lista = [];
+  for (const a of vigentes()) {
+    if (vistas.has(a.tecla) || !a.descripcion) continue;
+    if (a.escribe && capacidades?.editar !== true) continue;
+    vistas.add(a.tecla);
+    lista.push({ tecla: a.tecla, descripcion: a.descripcion });
+  }
+  return lista.sort((x, y) => (x.tecla < y.tecla ? -1 : x.tecla > y.tecla ? 1 : 0));
+}
+
+/** Escucha el teclado del documento (una vez). */
+export function iniciarAtajos() {
+  if (enganchado) return;
+  enganchado = true;
+  document.addEventListener('keydown', manejarTecla);
+}
+
+/** Para los tests: borra todo lo registrado y vuelve al estado inicial. */
+export function reiniciarAtajos() {
+  registrados.length = 0;
+  ambitoActivo = 'global';
+  capacidades = null;
+}

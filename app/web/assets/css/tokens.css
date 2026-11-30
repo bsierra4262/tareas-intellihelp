@@ -1,5 +1,5 @@
 /* Tokens visuales IntelliHelp. Paleta y medidas fijas en :root; los colores semánticos cambian con el tema.
-   Tema: [data-tema=claro|oscuro] en <html>; sin atributo, sigue prefers-color-scheme. El lima nunca va como texto sobre fondo claro.
+   Tema: [data-tema=claro|oscuro] en <html>; sin atributo (o con "sistema"), sigue prefers-color-scheme. El lima nunca va como texto sobre fondo claro.
    --borde-control: borde de inputs y botones con borde (>= 3:1 sobre fondo, superficie y columna). */
 :root {
   --c-violeta: #663399;
@@ -89,7 +89,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-tema]) {
+  :root:not([data-tema=claro], [data-tema=oscuro]) {
     color-scheme: dark;
     --fondo: #2A2A2A;
     --superficie: #333333;

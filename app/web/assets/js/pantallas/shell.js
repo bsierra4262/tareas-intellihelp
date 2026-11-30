@@ -1,0 +1,413 @@
+// Marco de la app: barra superior y panel lateral de espacios. El contenido de cada pantalla va en `contenido`.
+// Barra: plegar panel, marca, Espacios, buscador (`/`), crear (+), campana (Task 17), avatar con su menú.
+// Lateral: Inicio y Mis tarjetas, Favoritos (estrellas) y cada espacio con sus tableros; `[` lo pliega
+// (en pantallas angostas es un cajón que se abre encima). El tablero abierto lleva aria-current="page".
+import { h, icono, vaciar } from '../nucleo/dom.js';
+import { t, idioma, iniciarIdioma } from '../nucleo/i18n.js';
+import { navegar } from '../nucleo/rutas.js';
+import { pedir } from '../nucleo/api.js';
+import { capacidades } from '../nucleo/permisos.js';
+import { porPosicion } from '../nucleo/selectores.js';
+import { DEGRADADOS, FONDOS_COLOR } from '../nucleo/colores.js';
+import { registrarAtajo, listaDeAtajos } from '../nucleo/atajos.js';
+import { temaElegido, elegirTema } from '../nucleo/tema.js';
+import { avisar } from '../nucleo/avisos.js';
+import { abrirMenu } from '../componentes/menu.js';
+import { abrirModal } from '../componentes/modal.js';
+import { avatar } from '../componentes/avatar.js';
+
+const ANGOSTO = '(max-width: 800px)';
+const CLAVE_PLEGADO = 'tareas.lateralPlegado';
+const IDIOMAS_API = { es: 'es-ES', en: 'en-US' };
+
+function leerPlegado() {
+  try { return localStorage.getItem(CLAVE_PLEGADO) === '1'; } catch { return false; }
+}
+function guardarPlegado(v) {
+  try { localStorage.setItem(CLAVE_PLEGADO, v ? '1' : '0'); } catch { /* sin almacenamiento */ }
+}
+
+const nombreSeguro = (v) => typeof v === 'string' && /^[a-z0-9-]+$/.test(v);
+
+/** Muestra de color del tablero en el lateral: fondo propio (xBoards) → degradado del espacio → neutro. */
+function muestraDe(estado, board) {
+  const fondo = estado.xBoards?.get(board.id)?.background;
+  if (fondo?.type === 'color' && nombreSeguro(fondo.value) && fondo.value in FONDOS_COLOR) return `var(--fondo-${fondo.value})`;
+  if (fondo?.type === 'gradient' && nombreSeguro(fondo.value) && DEGRADADOS.includes(fondo.value)) return `var(--degradado-${fondo.value})`;
+  const p = estado.projects?.get(board.projectId);
+  if (p?.backgroundType === 'gradient' && nombreSeguro(p.backgroundGradient) && DEGRADADOS.includes(p.backgroundGradient)) {
+    return `var(--degradado-${p.backgroundGradient})`;
+  }
+  return null;
+}
+
+/** Datos del lateral (puro sobre el estado): favoritos y espacios con los tableros que el usuario ve. */
+export function datosLateral(estado, usuario) {
+  const visibles = [...(estado.boards?.values() ?? [])].filter((b) => capacidades(estado, b.id, usuario).ver);
+  const porId = new Map(visibles.map((b) => [b.id, b]));
+  const favoritos = [...(estado.stars?.values() ?? [])]
+    .sort(porPosicion)
+    .map((s) => porId.get(String(s.boardId)))
+    .filter(Boolean);
+  const managers = [...(estado.projectManagers?.values() ?? [])];
+  const espacios = [...(estado.projects?.values() ?? [])]
+    .map((proyecto) => ({
+      proyecto,
+      tableros: visibles.filter((b) => b.projectId === proyecto.id).sort(porPosicion),
+      esManager: managers.some((pm) => pm.projectId === proyecto.id && pm.userId === usuario.id),
+    }))
+    .filter((e) => e.tableros.length > 0 || e.esManager)
+    .sort((a, b) => (b.proyecto.isFavorite === true) - (a.proyecto.isFavorite === true)
+      || String(a.proyecto.name).localeCompare(String(b.proyecto.name), undefined, { sensitivity: 'base' }));
+  return { favoritos, espacios };
+}
+
+/**
+ * Monta el marco en `raiz`. opciones: {store, usuario, csrf, version, alCambiarIdioma}.
+ * Devuelve {contenido, marcarRuta(ruta), fijarCarga(estado, reintentar), fijarNoLeidas(n), alCrear(tipo, fn), destruir()}.
+ */
+export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdioma }) {
+  const base = `/assets/v/${encodeURIComponent(version ?? '')}`;
+  const angosto = globalThis.matchMedia?.(ANGOSTO);
+  const creadores = new Map();
+  const limpiar = [];
+  let rutaActual = null;
+  let carga = { estado: 'cargando', reintentar: null };
+  let firma = '';
+
+  // ---------- barra ----------
+  const botonLateral = h('button', {
+    type: 'button', class: 'barra__boton barra__plegar', 'aria-controls': 'lateral',
+    onClick: () => alternarLateral(),
+  }, icono('panel-left'));
+
+  const marca = h('a', { class: 'barra__marca', href: '/', 'aria-label': t('shell.irInicio') },
+    h('img', { class: 'barra__logo', src: `${base}/img/logo-192.png`, alt: '', width: 28, height: 28 }),
+    h('span', { class: 'barra__nombre', 'aria-hidden': 'true' }, t('shell.marca')));
+
+  const botonEspacios = h('button', {
+    type: 'button', class: 'barra__boton barra__espacios', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onClick: (e) => menuEspacios(e.currentTarget),
+  }, h('span', {}, t('shell.espacios')), icono('chevron-down'));
+
+  const campoBuscar = h('input', {
+    type: 'search', name: 'q', class: 'barra__campo', placeholder: t('shell.buscarTexto'),
+    autocomplete: 'off', enterKeyHint: 'search', 'aria-label': t('shell.buscarTexto'),
+  });
+  const formBuscar = h('form', {
+    class: 'barra__buscar', role: 'search',
+    onSubmit: (e) => {
+      e.preventDefault();
+      const q = campoBuscar.value.trim();
+      if (q.length < 2) return;
+      cerrarBusquedaAngosta();
+      navegar(`/buscar?q=${encodeURIComponent(q)}`);
+    },
+  },
+  h('span', { class: 'barra__lupa' }, icono('search')),
+  campoBuscar,
+  h('kbd', { class: 'barra__tecla', 'aria-hidden': 'true' }, '/'),
+  h('button', {
+    type: 'button', class: 'barra__boton barra__cerrar-busqueda', 'aria-label': t('shell.cerrarBusqueda'),
+    onClick: () => cerrarBusquedaAngosta(),
+  }, icono('x')));
+
+  const botonBuscarAngosto = h('button', {
+    type: 'button', class: 'barra__boton barra__abrir-busqueda', 'aria-label': t('shell.buscar'),
+    onClick: () => enfocarBusqueda(),
+  }, icono('search'));
+
+  const botonCrear = h('button', {
+    type: 'button', class: 'barra__boton barra__crear', 'aria-label': t('shell.crear'), title: t('shell.crear'),
+    'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onClick: (e) => abrirMenu(e.currentTarget, [
+      { texto: t('shell.crearTablero'), icono: 'kanban', accion: () => creadores.get('tablero')?.(), deshabilitado: !creadores.has('tablero') },
+      { texto: t('shell.crearEspacio'), icono: 'folder', accion: () => creadores.get('espacio')?.(), deshabilitado: !creadores.has('espacio') },
+    ], { etiqueta: t('shell.crear') }),
+  }, icono('plus'));
+
+  const puntoCampana = h('span', { class: 'barra__punto', hidden: true });
+  const botonCampana = h('button', {
+    type: 'button', class: 'barra__boton barra__campana', 'aria-label': t('shell.notificaciones'),
+    title: t('shell.notificaciones'), onClick: () => navegar('/notificaciones'),
+  }, icono('bell'), puntoCampana);
+
+  const botonCuenta = h('button', {
+    type: 'button', class: 'barra__boton barra__cuenta', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    'aria-label': t('shell.cuenta', { nombre: usuario.name ?? usuario.username ?? '' }),
+    onClick: (e) => menuCuenta(e.currentTarget),
+  }, avatar(usuario, { tamano: 'mediano' }));
+
+  const barra = h('header', { class: 'barra' },
+    h('div', { class: 'barra__inicio' }, botonLateral, marca, botonEspacios),
+    formBuscar,
+    h('div', { class: 'barra__fin' }, botonBuscarAngosto, botonCrear, botonCampana, botonCuenta));
+
+  // ---------- lateral ----------
+  const cuerpoLateral = h('div', { class: 'lateral__cuerpo' });
+  const lateral = h('nav', { id: 'lateral', class: 'lateral', 'aria-label': t('shell.lateral') }, cuerpoLateral);
+  const velo = h('div', { class: 'velo', hidden: true, onClick: () => cerrarCajon() });
+
+  const contenido = h('main', { id: 'contenido', class: 'contenido', tabIndex: -1 });
+  const saltar = h('a', { class: 'saltar', href: '#contenido', onClick: (e) => { e.preventDefault(); contenido.focus(); } },
+    t('shell.saltar'));
+
+  const marco = h('div', { class: 'shell' }, saltar, barra, lateral, velo, contenido);
+  vaciar(raiz).append(marco);
+
+  // ---------- plegar / cajón ----------
+  let plegado = leerPlegado();
+  let cajonAbierto = false;
+  const esAngosto = () => !!angosto?.matches;
+
+  function pintarEstadoLateral() {
+    const angostoAhora = esAngosto();
+    marco.classList.toggle('shell--plegado', !angostoAhora && plegado);
+    marco.classList.toggle('shell--cajon', angostoAhora && cajonAbierto);
+    velo.hidden = !(angostoAhora && cajonAbierto);
+    const visible = angostoAhora ? cajonAbierto : !plegado;
+    botonLateral.setAttribute('aria-expanded', String(visible));
+    const texto = visible ? t('shell.ocultarLateral') : t('shell.mostrarLateral');
+    botonLateral.setAttribute('aria-label', texto);
+    botonLateral.title = `${texto} ([)`;
+    // Cerrado como cajón, el panel no debe recibir foco ni leerse.
+    lateral.inert = angostoAhora && !cajonAbierto;
+  }
+
+  function alternarLateral() {
+    if (esAngosto()) {
+      if (cajonAbierto) cerrarCajon(); else abrirCajon();
+      return;
+    }
+    plegado = !plegado;
+    guardarPlegado(plegado);
+    pintarEstadoLateral();
+  }
+
+  function alTeclaCajon(e) {
+    if (e.key === 'Escape') { e.preventDefault(); cerrarCajon(); }
+  }
+
+  function abrirCajon() {
+    cajonAbierto = true;
+    pintarEstadoLateral();
+    lateral.addEventListener('keydown', alTeclaCajon);
+    (lateral.querySelector('[aria-current=page]') ?? lateral.querySelector('a, button'))?.focus();
+  }
+
+  function cerrarCajon({ devolverFoco = true } = {}) {
+    if (!cajonAbierto) return;
+    cajonAbierto = false;
+    lateral.removeEventListener('keydown', alTeclaCajon);
+    pintarEstadoLateral();
+    if (devolverFoco) botonLateral.focus();
+  }
+
+  const alCambiarAncho = () => { cajonAbierto = false; pintarEstadoLateral(); };
+  angosto?.addEventListener('change', alCambiarAncho);
+  limpiar.push(() => angosto?.removeEventListener('change', alCambiarAncho));
+  pintarEstadoLateral();
+
+  // ---------- búsqueda ----------
+  function enfocarBusqueda() {
+    if (esAngosto()) barra.classList.add('barra--buscando');
+    campoBuscar.focus();
+    campoBuscar.select();
+  }
+  function cerrarBusquedaAngosta() {
+    if (!barra.classList.contains('barra--buscando')) return;
+    barra.classList.remove('barra--buscando');
+    botonBuscarAngosto.focus();
+  }
+  campoBuscar.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (campoBuscar.value) campoBuscar.value = '';
+      else if (barra.classList.contains('barra--buscando')) cerrarBusquedaAngosta();
+      else campoBuscar.blur();
+    }
+  });
+
+  // ---------- menús ----------
+  function menuEspacios(ancla) {
+    const { espacios } = datosLateral(store.estado, usuario);
+    abrirMenu(ancla, espacios.length
+      ? espacios.map(({ proyecto }) => ({ texto: proyecto.name, icono: 'folder', accion: () => navegar(`/projects/${encodeURIComponent(proyecto.id)}`) }))
+      : [{ texto: t('shell.sinEspacios'), deshabilitado: true }],
+    { etiqueta: t('shell.espacios') });
+  }
+
+  function menuCuenta(ancla) {
+    const tema = temaElegido();
+    const elegir = (v) => elegirTema(v).catch(() => avisar(t('tema.errorGuardar'), { tipo: 'error' }));
+    // Quién está conectado, arriba del menú (texto, no ítem).
+    const persona = h('div', { class: 'menu__persona' },
+      avatar(usuario, { tamano: 'mediano' }),
+      h('div', { class: 'menu__persona-datos' },
+        h('strong', {}, usuario.name ?? usuario.username ?? ''),
+        usuario.email ? h('span', {}, usuario.email) : null));
+    abrirMenu(ancla, [
+      { tipo: 'nodo', elemento: persona },
+      { texto: t('menu.perfil'), icono: 'user', accion: () => navegar('/perfil') },
+      usuario.role === 'admin' ? { texto: t('menu.admin'), icono: 'shield', accion: () => navegar('/admin') } : null,
+      { tipo: 'separador' },
+      { tipo: 'grupo', texto: t('menu.tema'), items: ['claro', 'oscuro', 'sistema'].map((v) => ({
+        tipo: 'radio', texto: t(`tema.${v}`), marcado: tema === v, accion: () => elegir(v),
+      })) },
+      { tipo: 'grupo', texto: t('menu.idioma'), items: ['es', 'en'].map((v) => ({
+        tipo: 'radio', texto: t(`idioma.${v}`), marcado: idioma() === v, accion: () => cambiarIdioma(v),
+      })) },
+      { tipo: 'separador' },
+      { texto: t('menu.atajos'), icono: 'hash', atajo: '?', accion: () => mostrarAtajos() },
+      { tipo: 'separador' },
+      { tipo: 'formulario', texto: t('menu.salir'), icono: 'log-out', action: '/logout', campos: { csrf } },
+    ], { etiqueta: t('shell.cuenta', { nombre: usuario.name ?? '' }) });
+  }
+
+  async function cambiarIdioma(nuevo) {
+    if (nuevo === idioma()) return;
+    try {
+      const r = await pedir('PATCH', `/api/users/${encodeURIComponent(usuario.id)}`, { language: IDIOMAS_API[nuevo] });
+      if (r?.item) store.upsert('users', r.item);
+      usuario.language = IDIOMAS_API[nuevo];
+      iniciarIdioma(nuevo);
+      document.documentElement.lang = nuevo;
+      alCambiarIdioma?.();
+    } catch {
+      avisar(t('idioma.errorGuardar'), { tipo: 'error' });
+    }
+  }
+
+  function mostrarAtajos() {
+    const lista = listaDeAtajos();
+    abrirModal({
+      titulo: t('atajos.titulo'),
+      ancho: 'chico',
+      contenido: lista.length
+        ? h('dl', { class: 'atajos' }, lista.map(({ tecla, descripcion }) => h('div', { class: 'atajos__fila' },
+          h('dt', {}, h('kbd', {}, tecla)), h('dd', {}, descripcion))))
+        : h('p', {}, t('atajos.vacio')),
+    });
+  }
+
+  // ---------- pintar el lateral ----------
+  /** Fila del lateral: con `icono` (atajos fijos) o con la muestra de color del tablero. */
+  function enlace({ href, texto, icono: ic = null, muestra = null, activo = false }) {
+    let marcaFila;
+    if (ic) {
+      marcaFila = h('span', { class: 'lateral__icono' }, icono(ic));
+    } else {
+      marcaFila = h('span', { class: 'lateral__muestra', 'aria-hidden': 'true' });
+      if (muestra) marcaFila.style.setProperty('--muestra', muestra);
+    }
+    return h('li', {}, h('a', { class: 'lateral__enlace', href, 'aria-current': activo ? 'page' : null },
+      marcaFila, h('span', { class: 'lateral__texto' }, texto)));
+  }
+
+  function esActivo(nombre, id = null) {
+    if (!rutaActual || rutaActual.nombre !== nombre) return false;
+    return id === null || rutaActual.params.id === id;
+  }
+
+  /** Id del tablero de la tarjeta abierta (para marcarlo en el lateral). */
+  function tableroAbierto(estado) {
+    if (rutaActual?.nombre === 'tablero') return rutaActual.params.id;
+    if (rutaActual?.nombre === 'tarjeta') return estado.cards?.get(rutaActual.params.id)?.boardId ?? null;
+    return null;
+  }
+
+  function pintarLateral(forzar = false) {
+    const estado = store.estado;
+    const { favoritos, espacios } = datosLateral(estado, usuario);
+    const abierto = tableroAbierto(estado);
+    const nueva = JSON.stringify([carga.estado, rutaActual?.nombre, rutaActual?.params, abierto,
+      favoritos.map((b) => [b.id, b.name, muestraDe(estado, b)]),
+      espacios.map((e) => [e.proyecto.id, e.proyecto.name, e.tableros.map((b) => [b.id, b.name, muestraDe(estado, b)])]),
+      idioma()]);
+    if (!forzar && nueva === firma) return;
+    firma = nueva;
+
+    // Conservar el foco por href al rearmar.
+    const enfocado = lateral.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+
+    const filaTablero = (b) => enlace({
+      href: `/boards/${encodeURIComponent(b.id)}`, texto: b.name, muestra: muestraDe(estado, b), activo: abierto === b.id,
+    });
+
+    const secciones = [
+      h('ul', { class: 'lateral__lista', role: 'list' },
+        enlace({ href: '/', texto: t('pantalla.inicio'), icono: 'house', activo: esActivo('inicio') }),
+        enlace({ href: '/mis-tarjetas', texto: t('pantalla.misTarjetas'), icono: 'list-checks', activo: esActivo('misTarjetas') })),
+    ];
+
+    if (carga.estado === 'cargando') {
+      secciones.push(h('p', { class: 'lateral__nota' }, t('app.cargando')));
+    } else if (carga.estado === 'error') {
+      secciones.push(h('div', { class: 'lateral__nota lateral__nota--error', role: 'alert' },
+        h('p', {}, t('shell.errorCarga')),
+        h('button', { type: 'button', class: 'boton boton--chico', onClick: () => carga.reintentar?.() }, t('accion.reintentar'))));
+    } else {
+      if (favoritos.length) {
+        secciones.push(h('section', { class: 'lateral__seccion', 'aria-labelledby': 'lateral-favoritos' },
+          h('h2', { class: 'lateral__titulo', id: 'lateral-favoritos' }, icono('star'), t('shell.favoritos')),
+          h('ul', { class: 'lateral__lista', role: 'list' }, favoritos.map(filaTablero))));
+      }
+      if (!espacios.length) secciones.push(h('p', { class: 'lateral__nota' }, t('shell.sinEspacios')));
+      espacios.forEach(({ proyecto, tableros }, i) => {
+        const idTitulo = `lateral-espacio-${i}`;
+        secciones.push(h('section', { class: 'lateral__seccion', 'aria-labelledby': idTitulo },
+          h('h2', { class: 'lateral__titulo', id: idTitulo },
+            h('a', {
+              class: 'lateral__espacio', href: `/projects/${encodeURIComponent(proyecto.id)}`,
+              'aria-current': esActivo('espacio', proyecto.id) ? 'page' : null,
+            }, proyecto.name)),
+          tableros.length
+            ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map(filaTablero))
+            : h('p', { class: 'lateral__nota' }, t('shell.sinTableros'))));
+      });
+    }
+    vaciar(cuerpoLateral).append(...secciones);
+    if (enfocado) cuerpoLateral.querySelector(`[href="${CSS.escape(enfocado)}"]`)?.focus();
+  }
+
+  limpiar.push(store.suscribir(() => pintarLateral()));
+  pintarLateral(true);
+
+  // ---------- atajos ----------
+  limpiar.push(registrarAtajo('/', () => enfocarBusqueda(), { descripcion: t('atajos.buscar') }));
+  limpiar.push(registrarAtajo('[', () => alternarLateral(), { descripcion: t('atajos.plegar') }));
+  limpiar.push(registrarAtajo('?', () => mostrarAtajos(), { descripcion: t('atajos.ayuda') }));
+
+  return {
+    contenido,
+    /** La ruta cambió: marca el activo y cierra el cajón. */
+    marcarRuta(ruta) {
+      rutaActual = ruta;
+      cerrarCajon({ devolverFoco: false });
+      if (ruta.nombre !== 'buscar') campoBuscar.value = '';
+      else campoBuscar.value = ruta.query.q ?? '';
+      pintarLateral();
+    },
+    /** 'cargando' | 'listo' | 'error' de la carga de espacios; `reintentar` para el botón del error. */
+    fijarCarga(estado, reintentar = null) {
+      carga = { estado, reintentar };
+      pintarLateral();
+    },
+    /** Punto en la campana (lo usa la Task 17). */
+    fijarNoLeidas(n) {
+      puntoCampana.hidden = !(n > 0);
+      const texto = n > 0 ? t('shell.notificacionesNuevas') : t('shell.notificaciones');
+      botonCampana.setAttribute('aria-label', texto);
+      botonCampana.title = texto;
+    },
+    /** Qué hace cada opción del botón crear (+): 'tablero' | 'espacio'. Devuelve cómo quitarlo. */
+    alCrear(tipo, fn) {
+      creadores.set(tipo, fn);
+      return () => { if (creadores.get(tipo) === fn) creadores.delete(tipo); };
+    },
+    destruir() {
+      for (const fn of limpiar.splice(0)) fn();
+      marco.remove();
+    },
+  };
+}
