@@ -12,6 +12,7 @@ require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
 require_once __DIR__ . '/api/cambios.php';
+require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 
@@ -39,3 +40,8 @@ ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear')
 // Refresco cada 4 s (propias: reemplazan el socket de Planka)
 ruta('GET', '/api/boards/:id/changes', 'api_cambios_board');
 ruta('GET', '/api/changes', 'api_cambios');
+
+// Archivos públicos (con sesión, API key o Bearer; la carpeta está fuera del webroot)
+ruta('GET', '/user-avatars/:archivoId/:nombre', 'api_avatar_servir');
+ruta('GET', '/background-images/:archivoId/:nombre', 'api_fondo_servir');
+ruta('GET', '/favicons/:nombre', 'api_favicon_servir');

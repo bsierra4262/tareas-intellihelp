@@ -24,6 +24,8 @@ try {
     emitir_respuesta($r);
 } catch (RespuestaWeb $r) {
     emitir_web($r);
+} catch (RespuestaArchivo $r) {
+    emitir_archivo($r);
 } catch (Throwable $e) {
     error_log((string)$e);   // el detalle va al log, nunca al cliente
     if (class_exists('RespuestaApi', false)) {

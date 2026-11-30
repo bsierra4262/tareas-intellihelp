@@ -11,4 +11,5 @@ return [
     ],
     'correo' => ['remitente' => '', 'clave_app' => '', 'solo_a' => ''],
     'datos_dir' => '',
+    'subidas' => ['max_bytes' => 26214400],   // 25 MB por archivo
 ];
