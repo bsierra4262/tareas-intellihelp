@@ -92,7 +92,7 @@ export async function cargarTablero(boardId, store, { senal } = {}) {
   anotarReciente(id);
 }
 
-export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga }) {
+export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga, cursorListo, alResync }) {
   const boardId = String(ruta.params.id);
   const usuario = sesion.usuario;
   const vista = VISTAS.find((v) => v.id === ruta.query.vista && v.lista) ?? VISTAS[0];
@@ -420,7 +420,9 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
     pintarEstado();
     performance.mark(`tablero:cargar:${boardId}`);
     try {
-      await Promise.all([cargarTablero(boardId, store, { senal: control.signal }), esperarBase()]);
+      // El cursor de /changes se pide antes del GET completo (refresco en vivo): así no se pierde nada en el medio.
+      const tablero = (cursorListo?.() ?? Promise.resolve()).then(() => cargarTablero(boardId, store, { senal: control.signal }));
+      await Promise.all([tablero, esperarBase()]);
     } catch (e) {
       if (e?.name === 'AbortError' || control.signal.aborted) return;
       console.error(e);
@@ -450,6 +452,21 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
   quitar.push(alCambiarEtiquetas(marcarEtiquetas));
   // Si la base falló, reintentar desde el marco también vuelve a calcular permisos.
   quitar.push(alCambiarCarga(() => { if (estadoCarga === 'listo') pintar(); }));
+
+  /** Resync de /changes (se perdieron cambios): recarga sin esqueleto, así quedan el scroll y lo abierto. */
+  async function recargar() {
+    if (estadoCarga === 'error') { cargar(); return; }
+    if (estadoCarga !== 'listo') return;
+    try {
+      await cargarTablero(boardId, store, { senal: control.signal });
+    } catch (e) {
+      if (e?.name === 'AbortError' || control.signal.aborted) return;
+      if (e?.status !== 404 && e?.status !== 403) { console.error(e); return; }
+      estadoCarga = 'noEncontrado';
+      pintarEstado();
+    }
+  }
+  if (alResync) quitar.push(alResync(recargar));
   cargar();
 
   return () => {

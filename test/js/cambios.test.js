@@ -1,0 +1,361 @@
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
+import { normalizarCambios, aplicarCambios, iniciarSondeo, tipoDeEvento } from '../../app/web/assets/js/nucleo/cambios.js';
+
+const leer = (n) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8'));
+const conTablero = () => {
+  const s = crearStore();
+  s.aplicar(leer('tablero'), 'boards');
+  return s;
+};
+
+test('tipoDeEvento: evento de /changes → clave del store', () => {
+  assert.deepEqual(tipoDeEvento('cardCreate'), { tipo: 'cards', accion: 'crear' });
+  assert.deepEqual(tipoDeEvento('customFieldValueUpdate'), { tipo: 'customFieldValues', accion: 'actualizar' });
+  assert.deepEqual(tipoDeEvento('listClear'), { tipo: 'lists', accion: 'vaciar' });
+  assert.deepEqual(tipoDeEvento('taskListDelete'), { tipo: 'taskLists', accion: 'borrar' });
+  assert.deepEqual(tipoDeEvento('xCardUpdate'), { tipo: 'xCards', accion: 'reemplazar' });
+  assert.deepEqual(tipoDeEvento('xMirrorDelete'), { tipo: 'mirrors', accion: 'borrar' });
+  assert.deepEqual(tipoDeEvento('xVoteUpdate'), { tipo: 'votes', accion: 'reemplazar' });
+  assert.equal(tipoDeEvento('webhookUpdate'), null);
+  assert.equal(tipoDeEvento('configUpdate'), null);
+  assert.equal(tipoDeEvento('algoRaro'), null);
+});
+
+test('normalizarCambios da el cursor y los cambios (sin los que la interfaz ignora)', () => {
+  const r = normalizarCambios(leer('cambios'));
+  assert.equal(r.cursor, '1208');
+  assert.equal(r.reset, false);
+  assert.equal(r.cambios.length, 7, 'webhookUpdate no cuenta');
+  assert.deepEqual(r.cambios.map((c) => [c.tipo, c.id, c.borrado]), [
+    ['cards', '36', false], ['cards', '31', false], ['cards', '32', true], ['cards', '33', false],
+    ['labels', '40', false], ['xCards', '30', false], ['notifications', '500', false],
+  ]);
+  assert.equal(r.cambios[0].included.lists[0].id, '20');
+});
+
+test('normalizarCambios: resync y respuestas raras', () => {
+  assert.deepEqual(normalizarCambios({ items: [], cursor: '99', resync: true }), { cursor: '99', cambios: [], reset: true });
+  assert.deepEqual(normalizarCambios(null), { cursor: null, cambios: [], reset: false });
+  const r = normalizarCambios({ items: [{ id: '1', event: 'cardUpdate', data: {} }, { id: '2', event: 'cardUpdate' }], cursor: 7 });
+  assert.equal(r.cursor, '7');
+  assert.equal(r.cambios.length, 0, 'sin item con id no hay cambio');
+});
+
+test('aplicarCambios agrega la tarjeta creada por otro, borra la borrada y saca la que se fue a otro tablero', () => {
+  const s = conTablero();
+  const antesLista = s.estado.lists.get('20');
+  const r = aplicarCambios(s, normalizarCambios(leer('cambios')).cambios, { boardId: '10' });
+  const e = s.estado;
+  assert.equal(e.cards.get('36')?.name, 'Llamar al proveedor');
+  assert.equal(e.cards.has('32'), false);
+  assert.equal(e.cards.has('33'), false, 'boardId null = se fue');
+  assert.equal(e.cards.get('31').name, 'Pedir tres cotizaciones');
+  assert.equal(e.labels.get('40').position, 300000, 'parcial: merge');
+  assert.equal(e.labels.get('40').name, leer('tablero').included.labels[0].name, 'el merge conserva lo demás');
+  assert.equal(e.xCards.get('30').coverColor, 'berry-red');
+  assert.equal(e.notifications.get('500').type, 'addMemberToCard');
+  assert.equal(e.users.get('2').name, 'Ana Pérez');
+  assert.equal(e.lists.get('20').name, antesLista.name);
+  assert.equal(r.aplicados, 7);
+  assert.equal(r.omitidos, 0);
+  assert.deepEqual(r.quitadas.cards.sort(), ['32', '33']);
+});
+
+test('aplicarCambios es idempotente (la misma fila por el board y por el usuario)', () => {
+  const s = conTablero();
+  const cambios = normalizarCambios(leer('cambios')).cambios;
+  aplicarCambios(s, cambios, { boardId: '10' });
+  const foto = JSON.stringify(Object.fromEntries(Object.entries(s.estado).map(([k, m]) => [k, [...m.entries()]])));
+  aplicarCambios(s, cambios, { boardId: '10' });
+  const otra = JSON.stringify(Object.fromEntries(Object.entries(s.estado).map(([k, m]) => [k, [...m.entries()]])));
+  assert.equal(otra, foto);
+});
+
+test('Update de algo que no está se ignora; Update completo de una tarjeta que llega de otro tablero la agrega', () => {
+  const s = conTablero();
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { id: '777', isSubscribed: true } } },
+    { id: '2', event: 'cardUpdate', data: { item: { id: '778', boardId: '10', listId: '20', name: 'Vino de otro', position: 5 } } },
+    { id: '3', event: 'cardUpdate', data: { item: { id: '779', boardId: '11', listId: '500', name: 'De otro tablero' } } },
+  ], cursor: '3' }).cambios, { boardId: '10' });
+  assert.equal(s.estado.cards.has('777'), false);
+  assert.equal(s.estado.cards.get('778')?.name, 'Vino de otro');
+  assert.equal(s.estado.cards.has('779'), false);
+  assert.equal(r.aplicados, 1);
+});
+
+test('renumeración: cardUpdate/listUpdate parciales {id, position} se mezclan sobre lo cargado', () => {
+  const s = conTablero();
+  const antes = s.estado.cards.get('31');
+  const listaAntes = s.estado.lists.get('21');
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { id: '31', position: 16384 } } },
+    { id: '2', event: 'listUpdate', data: { item: { id: '21', position: 32768 } } },
+    { id: '3', event: 'cardUpdate', data: { item: { id: '888', position: 1 } } },
+  ], cursor: '3' }).cambios, { boardId: '10' });
+  assert.deepEqual(s.estado.cards.get('31'), { ...antes, position: 16384 });
+  assert.deepEqual(s.estado.lists.get('21'), { ...listaAntes, position: 32768 });
+  assert.equal(s.estado.cards.has('888'), false, 'parcial de algo que no está: nada');
+  assert.equal(r.aplicados, 2);
+});
+
+test('listUpdate con boardId null saca la lista y sus tarjetas; listClear vacía la papelera; listDelete también', () => {
+  const s = conTablero();
+  s.upsert('lists', { id: '29', boardId: '10', type: 'trash', position: null });
+  s.upsert('cards', { id: '290', boardId: '10', listId: '29', name: 'En la papelera' });
+  aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'listUpdate', data: { item: { id: '21', boardId: null } } },
+    { id: '2', event: 'listClear', data: { item: { id: '29', boardId: '10', type: 'trash' } } },
+  ], cursor: '2' }).cambios, { boardId: '10' });
+  const e = s.estado;
+  assert.equal(e.lists.has('21'), false);
+  assert.equal([...e.cards.values()].some((c) => c.listId === '21'), false);
+  assert.equal(e.lists.has('29'), true, 'la papelera queda');
+  assert.equal(e.cards.has('290'), false);
+  aplicarCambios(s, normalizarCambios({ items: [{ id: '3', event: 'listDelete', data: { item: { id: '20' } } }], cursor: '3' }).cambios);
+  assert.equal(e.lists.has('20'), false);
+  assert.equal([...e.cards.values()].some((c) => c.listId === '20'), false);
+});
+
+test('cambio no pisa una entidad pendiente', () => {
+  const s = conTablero();
+  s.upsert('cards', { ...s.estado.cards.get('30'), position: 999 });
+  s.marcarPendiente('cards', '30');
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { ...s.estado.cards.get('30'), position: 65536 } } },
+  ], cursor: '1' }).cambios, { boardId: '10' });
+  assert.equal(r.omitidos, 1);
+  assert.equal(r.aplicados, 0);
+  assert.equal(r.diferidos.length, 1, 'se devuelve para reintentar');
+  assert.equal(s.estado.cards.get('30').position, 999, 'la posición local queda');
+});
+
+test('un borrado remoto gana aunque haya una escritura pendiente', () => {
+  const s = conTablero();
+  s.marcarPendiente('cards', '30');
+  aplicarCambios(s, normalizarCambios({ items: [{ id: '1', event: 'cardDelete', data: { item: { id: '30' } } }], cursor: '1' }).cambios);
+  assert.equal(s.estado.cards.has('30'), false);
+  assert.equal(s.esPendiente('cards', '30'), false);
+});
+
+test('una versión más vieja que la del store no la pisa (eco atrasado)', () => {
+  const s = conTablero();
+  s.upsert('cards', { ...s.estado.cards.get('31'), name: 'Nuevo', updatedAt: '2026-11-30T15:00:10.000Z' });
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { ...s.estado.cards.get('31'), name: 'Viejo', updatedAt: '2026-11-30T15:00:05.000Z' } } },
+  ], cursor: '1' }).cambios);
+  assert.equal(s.estado.cards.get('31').name, 'Nuevo');
+  assert.equal(r.omitidos, 1);
+  assert.equal(r.diferidos.length, 0);
+});
+
+// ---------- sondeo ----------
+
+function documentoFalso(estado = 'visible') {
+  const d = new EventTarget();
+  d.visibilityState = estado;
+  d.cambiar = (v) => { d.visibilityState = v; d.dispatchEvent(new Event('visibilitychange')); };
+  return d;
+}
+
+/** pedir falso: anota las rutas; `fallar` = cantidad de consultas siguientes que fallan. */
+function pedirFalso() {
+  const f = async (metodo, ruta) => {
+    f.rutas.push(ruta);
+    if (ruta.includes('/changes') && ruta.includes('since=') && f.fallar > 0) {
+      f.fallar--;
+      const e = new Error('red');
+      e.status = 0;
+      throw e;
+    }
+    if (ruta.includes('/changes')) return f.respuesta ?? { items: [], cursor: '50', resync: false };
+    return { item: {}, included: {} };
+  };
+  f.rutas = [];
+  f.fallar = 0;
+  f.consultas = () => f.rutas.filter((r) => r.includes('since=')).length;
+  return f;
+}
+
+const vaciar = () => new Promise((ok) => setImmediate(ok));
+
+async function avanzar(ms) {
+  mock.timers.tick(ms);
+  await vaciar();
+  await vaciar();
+}
+
+test('sondeo: pide el cursor ya, consulta a los 4000 ms visible y a los 30000 oculto', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedir = pedirFalso();
+  const documento = documentoFalso();
+  const detener = iniciarSondeo({ boardId: '10', store: crearStore(), pedir, documento, espejos: 0 });
+  await detener.listo;
+  await vaciar();
+  assert.deepEqual(pedir.rutas, ['/api/boards/10/changes']);
+  await avanzar(3999);
+  assert.equal(pedir.consultas(), 0);
+  await avanzar(1);
+  assert.equal(pedir.consultas(), 1);
+  assert.equal(pedir.rutas.at(-1), '/api/boards/10/changes?since=50');
+  documento.cambiar('hidden');
+  await avanzar(29999);
+  assert.equal(pedir.consultas(), 1);
+  await avanzar(1);
+  assert.equal(pedir.consultas(), 2);
+  documento.cambiar('visible'); // al volver: consulta ya
+  await vaciar();
+  assert.equal(pedir.consultas(), 3);
+  await avanzar(4000);
+  assert.equal(pedir.consultas(), 4);
+  detener();
+  await avanzar(60000);
+  assert.equal(pedir.consultas(), 4, 'detenido no consulta más');
+});
+
+test('sondeo: dos errores seguidos llevan la espera a 16000 y un éxito la vuelve a 4000', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedir = pedirFalso();
+  const detener = iniciarSondeo({ store: crearStore(), pedir, documento: documentoFalso() });
+  await detener.listo;
+  assert.equal(pedir.rutas[0], '/api/changes', 'fuera de un tablero: el feed general');
+  pedir.fallar = 2;
+  await avanzar(4000); // error 1 → 8000
+  assert.equal(pedir.consultas(), 1);
+  await avanzar(7999);
+  assert.equal(pedir.consultas(), 1);
+  await avanzar(1); // error 2 → 16000
+  assert.equal(pedir.consultas(), 2);
+  await avanzar(15999);
+  assert.equal(pedir.consultas(), 2);
+  await avanzar(1); // éxito → 4000
+  assert.equal(pedir.consultas(), 3);
+  await avanzar(4000);
+  assert.equal(pedir.consultas(), 4);
+  detener();
+});
+
+test('sondeo: la espera con errores no pasa de 60000', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedir = pedirFalso();
+  const detener = iniciarSondeo({ store: crearStore(), pedir, documento: documentoFalso() });
+  await detener.listo;
+  pedir.fallar = 100;
+  await avanzar(4000);
+  for (const espera of [8000, 16000, 32000, 60000, 60000]) {
+    await avanzar(espera);
+  }
+  assert.equal(pedir.consultas(), 6);
+  detener();
+});
+
+test('sondeo: un solo pedido en vuelo', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  let soltar;
+  let consultas = 0;
+  const pedir = async (m, ruta) => {
+    if (!ruta.includes('since=')) return { items: [], cursor: '1', resync: false };
+    consultas++;
+    await new Promise((ok) => { soltar = ok; });
+    return { items: [], cursor: '1', resync: false };
+  };
+  const documento = documentoFalso();
+  const detener = iniciarSondeo({ store: crearStore(), pedir, documento });
+  await detener.listo;
+  await avanzar(4000);
+  assert.equal(consultas, 1);
+  documento.cambiar('hidden');
+  documento.cambiar('visible'); // quiere consultar ya, pero hay una en vuelo
+  await avanzar(60000);
+  assert.equal(consultas, 1);
+  soltar();
+  await vaciar();
+  await avanzar(4000);
+  assert.equal(consultas, 2);
+  detener();
+});
+
+test('sondeo: aplica los cambios, sigue desde el cursor y con resync llama a alReset', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const s = conTablero();
+  const pedir = pedirFalso();
+  let resets = 0;
+  const aplicados = [];
+  const detener = iniciarSondeo({ boardId: '10', store: s, pedir, documento: documentoFalso(), espejos: 0,
+    alReset: () => { resets++; }, alAplicar: (r) => aplicados.push(r) });
+  await detener.listo;
+  pedir.respuesta = leer('cambios');
+  await avanzar(4000);
+  assert.equal(s.estado.cards.get('36')?.name, 'Llamar al proveedor');
+  assert.deepEqual(aplicados[0].quitadas.cards.sort(), ['32', '33']);
+  pedir.respuesta = { items: [], cursor: '2000', resync: true };
+  await avanzar(4000);
+  assert.equal(pedir.rutas.at(-1), '/api/boards/10/changes?since=1208');
+  assert.equal(resets, 1);
+  pedir.respuesta = { items: [], cursor: '2000', resync: false };
+  await avanzar(4000);
+  assert.equal(pedir.rutas.at(-1), '/api/boards/10/changes?since=2000');
+  assert.equal(resets, 1);
+  detener();
+});
+
+test('sondeo: lo diferido por pendiente se aplica cuando la escritura termina', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const s = conTablero();
+  const pedir = pedirFalso();
+  const detener = iniciarSondeo({ boardId: '10', store: s, pedir, documento: documentoFalso(), espejos: 0 });
+  await detener.listo;
+  s.marcarPendiente('cards', '31');
+  pedir.respuesta = { items: [{ id: '60', event: 'cardUpdate', data: { item: { ...s.estado.cards.get('31'), name: 'Remoto' } } }], cursor: '60', resync: false };
+  await avanzar(4000);
+  assert.notEqual(s.estado.cards.get('31').name, 'Remoto');
+  s.liberarPendiente('cards', '31');
+  pedir.respuesta = { items: [], cursor: '60', resync: false };
+  await avanzar(4000);
+  assert.equal(s.estado.cards.get('31').name, 'Remoto');
+  detener();
+});
+
+test('sondeo: si el primer cursor falla, al conseguirlo pide recargar (los datos pueden ser de antes)', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  let fallas = 1;
+  let resets = 0;
+  const pedir = async () => {
+    if (fallas-- > 0) throw Object.assign(new Error('red'), { status: 0 });
+    return { items: [], cursor: '5', resync: false };
+  };
+  const detener = iniciarSondeo({ store: crearStore(), pedir, documento: documentoFalso(), alReset: () => { resets++; } });
+  await detener.listo; // no se queda colgado aunque falle
+  assert.equal(resets, 0);
+  await avanzar(8000);
+  assert.equal(resets, 1);
+  detener();
+});
+
+test('sondeo del tablero: espejos y extras cada 60 s, sólo visible', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedir = pedirFalso();
+  const documento = documentoFalso();
+  const detener = iniciarSondeo({ boardId: '10', store: crearStore(), pedir, documento });
+  await detener.listo;
+  const extras = () => pedir.rutas.filter((r) => r === '/api/x/boards/10').length;
+  await avanzar(59999);
+  assert.equal(extras(), 0);
+  await avanzar(1);
+  assert.equal(extras(), 1);
+  documento.cambiar('hidden');
+  await avanzar(120000);
+  assert.equal(extras(), 1);
+  detener();
+});

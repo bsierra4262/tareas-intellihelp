@@ -1,0 +1,70 @@
+{
+  "items": [
+    {
+      "id": "1201",
+      "event": "cardCreate",
+      "data": {
+        "item": {"id": "36", "createdAt": "2026-11-30T15:00:00.000Z", "updatedAt": null, "type": "project", "position": 196608, "name": "Llamar al proveedor", "description": null, "dueDate": null, "isDueCompleted": null, "stopwatch": null, "commentsTotal": 0, "isClosed": false, "listChangedAt": "2026-11-30T15:00:00.000Z", "boardId": "10", "listId": "20", "creatorUserId": "2", "prevListId": null, "coverAttachmentId": null},
+        "included": {
+          "projects": [{"id": "5", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "ownerProjectManagerId": null, "backgroundImageId": null, "name": "Oficina", "description": null, "backgroundType": null, "backgroundGradient": null, "isHidden": false}],
+          "boards": [{"id": "10", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Compras", "defaultView": "kanban", "defaultCardType": "project", "limitCardTypesToDefaultOne": false, "alwaysDisplayCardCreator": false, "expandTaskListsByDefault": false, "projectId": "5"}],
+          "lists": [{"id": "20", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": null, "type": "active", "position": 131072, "name": "Por hacer", "color": null, "boardId": "10"}]
+        }
+      }
+    },
+    {
+      "id": "1202",
+      "event": "cardUpdate",
+      "data": {
+        "item": {"id": "31", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": "2026-11-30T15:00:01.000Z", "type": "project", "position": 131072, "name": "Pedir tres cotizaciones", "description": null, "dueDate": null, "isDueCompleted": null, "stopwatch": null, "commentsTotal": 0, "isClosed": false, "listChangedAt": "2026-11-20T12:00:00.000Z", "boardId": "10", "listId": "20", "creatorUserId": "1", "prevListId": null, "coverAttachmentId": null},
+        "included": {
+          "projects": [{"id": "5", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "ownerProjectManagerId": null, "backgroundImageId": null, "name": "Oficina", "description": null, "backgroundType": null, "backgroundGradient": null, "isHidden": false}],
+          "boards": [{"id": "10", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Compras", "defaultView": "kanban", "defaultCardType": "project", "limitCardTypesToDefaultOne": false, "alwaysDisplayCardCreator": false, "expandTaskListsByDefault": false, "projectId": "5"}],
+          "lists": [{"id": "20", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": null, "type": "active", "position": 131072, "name": "Por hacer", "color": null, "boardId": "10"}]
+        }
+      }
+    },
+    {
+      "id": "1203",
+      "event": "cardDelete",
+      "data": {
+        "item": {"id": "32", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": null, "type": "project", "position": 65536, "name": "Revisar facturas", "description": null, "dueDate": null, "isDueCompleted": null, "stopwatch": null, "commentsTotal": 0, "isClosed": false, "listChangedAt": "2026-11-20T12:00:00.000Z", "boardId": "10", "listId": "21", "creatorUserId": "1", "prevListId": null, "coverAttachmentId": null},
+        "included": {
+          "projects": [{"id": "5", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "ownerProjectManagerId": null, "backgroundImageId": null, "name": "Oficina", "description": null, "backgroundType": null, "backgroundGradient": null, "isHidden": false}],
+          "boards": [{"id": "10", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Compras", "defaultView": "kanban", "defaultCardType": "project", "limitCardTypesToDefaultOne": false, "alwaysDisplayCardCreator": false, "expandTaskListsByDefault": false, "projectId": "5"}],
+          "lists": [{"id": "21", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": null, "type": "active", "position": 196608, "name": "En curso", "color": null, "boardId": "10"}]
+        }
+      }
+    },
+    {
+      "id": "1204",
+      "event": "cardUpdate",
+      "data": {"item": {"id": "33", "boardId": null}}
+    },
+    {
+      "id": "1205",
+      "event": "labelUpdate",
+      "data": {"item": {"id": "40", "position": 300000}}
+    },
+    {
+      "id": "1206",
+      "event": "xCardUpdate",
+      "data": {"item": {"id": "30", "cardId": "30", "startDate": "2026-12-01T12:00:00.000Z", "coverColor": "berry-red", "isTemplate": false}}
+    },
+    {
+      "id": "1207",
+      "event": "notificationCreate",
+      "data": {
+        "item": {"id": "500", "userId": "1", "creatorUserId": "2", "boardId": "10", "cardId": "36", "commentId": null, "actionId": "800", "type": "addMemberToCard", "data": {"card": {"name": "Llamar al proveedor"}}, "isRead": false, "createdAt": "2026-11-30T15:00:02.000Z", "updatedAt": null},
+        "included": {"users": [{"id": "2", "name": "Ana Pérez", "username": "ana", "avatar": null}]}
+      }
+    },
+    {
+      "id": "1208",
+      "event": "webhookUpdate",
+      "data": {"item": {"id": "3", "name": "ITHOS"}}
+    }
+  ],
+  "cursor": "1208",
+  "resync": false
+}

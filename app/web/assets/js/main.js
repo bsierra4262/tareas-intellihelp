@@ -2,7 +2,9 @@
 //
 // Pantallas: PANTALLAS[nombre de ruta] = () => import('./pantallas/<archivo>.js'). El módulo exporta
 // `montar(contenedor, ruta, contexto)` y puede devolver una función para desmontarse (quitar suscripciones y atajos).
-// contexto = {store, sesion, cargarBase, carga(): 'cargando'|'listo'|'error', alCambiarCarga(fn) → quitar}
+// contexto = {store, sesion, cargarBase, carga(): 'cargando'|'listo'|'error', alCambiarCarga(fn) → quitar,
+//   cursorListo(): Promise (el cursor de /changes ya está: recién ahí el GET completo), alResync(fn) → quitar
+//   (se perdieron cambios: recargar), alCambios(fn) → quitar (cada lote aplicado, con lo quitado)}
 // (la pantalla no importa main.js: así sus funciones puras se prueban en node).
 // Las que todavía no existen muestran una pantalla provisoria con el título.
 import { configurarApi, pedir } from './nucleo/api.js';
@@ -16,6 +18,7 @@ import { iniciarRecientes } from './nucleo/recientes.js';
 import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
+import { iniciarSondeo } from './nucleo/cambios.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -51,6 +54,39 @@ let turno = 0; // descarta pantallas que terminan de cargar después de otra nav
 let primeraRuta = true;
 let estadoCarga = 'cargando';
 const oyentesCarga = new Set();
+// Refresco en vivo (ruling P4): un solo sondeo; el del tablero abierto o el general. `claveSondeo` = su board o ''.
+let sondeo = null;
+let claveSondeo = null;
+const oyentesResync = new Set();
+const oyentesCambios = new Set();
+
+function avisarA(oyentes, ...args) {
+  for (const fn of [...oyentes]) {
+    try { fn(...args); } catch (e) { console.error(e); }
+  }
+}
+
+/** Arranca el sondeo que corresponde a la ruta (si ya corre el mismo feed, lo deja). */
+function sondearPara(ruta) {
+  const clave = ruta.nombre === 'tablero' ? String(ruta.params.id) : '';
+  if (sondeo && clave === claveSondeo) return;
+  sondeo?.();
+  claveSondeo = clave;
+  sondeo = iniciarSondeo({
+    boardId: clave || null,
+    store,
+    pedir,
+    alReset: () => {
+      // Fuera de un tablero lo que se ve sale de cargarBase; el tablero (y lo que se sume) se recarga solo.
+      if (!clave) cargarBase({ silenciosa: true });
+      avisarA(oyentesResync);
+    },
+    alAplicar: (res) => avisarA(oyentesCambios, res),
+  });
+  // Feed general: lo de los proyectos no se sondeó mientras se miraba un tablero (o es el arranque): se recarga
+  // después del cursor, así no se pierde nada en el medio.
+  if (!clave) sondeo.listo.then(() => cargarBase({ silenciosa: true }));
+}
 
 function fijarCarga(estado) {
   estadoCarga = estado;
@@ -69,6 +105,15 @@ const contexto = {
   alCambiarCarga(fn) {
     oyentesCarga.add(fn);
     return () => { oyentesCarga.delete(fn); };
+  },
+  cursorListo: () => sondeo?.listo ?? Promise.resolve(),
+  alResync(fn) {
+    oyentesResync.add(fn);
+    return () => { oyentesResync.delete(fn); };
+  },
+  alCambios(fn) {
+    oyentesCambios.add(fn);
+    return () => { oyentesCambios.delete(fn); };
   },
 };
 
@@ -89,9 +134,20 @@ function registrarCreadores() {
   }
 }
 
-/** Proyectos, tableros y estrellas para el lateral (y para que permisos.js conozca a los managers). */
-export async function cargarBase() {
-  fijarCarga('cargando');
+let basePedida = null; // la carga en curso: dos pedidos juntos (arranque + cursor) comparten la misma
+
+/**
+ * Proyectos, tableros y estrellas para el lateral (y para que permisos.js conozca a los managers).
+ * `silenciosa`: si ya estaba cargada, no vuelve a mostrar "cargando" (recarga por /changes).
+ */
+export function cargarBase({ silenciosa = false } = {}) {
+  if (basePedida) return basePedida;
+  basePedida = traerBase(silenciosa).finally(() => { basePedida = null; });
+  return basePedida;
+}
+
+async function traerBase(silenciosa) {
+  if (!silenciosa || estadoCarga !== 'listo') fijarCarga('cargando');
   try {
     const [proyectos, fondos, estrellas] = await Promise.all([
       pedir('GET', '/api/projects'),
@@ -109,7 +165,8 @@ export async function cargarBase() {
     fijarCarga('listo');
   } catch (e) {
     console.error(e);
-    fijarCarga('error');
+    // Una recarga silenciosa que falla deja lo que ya se veía.
+    if (!silenciosa || estadoCarga !== 'listo') fijarCarga('error');
   }
 }
 
@@ -138,6 +195,7 @@ async function mostrar(ruta) {
   desmontarPantalla = null;
   activarAmbito('global');
   fijarCapacidades(null);
+  sondearPara(ruta);
   shell.marcarRuta(ruta);
   const contenedor = vaciar(shell.contenido);
   contenedor.dataset.pantalla = ruta.nombre;
@@ -224,7 +282,8 @@ function iniciar() {
   document.addEventListener('click', interceptarEnlaces);
   montarTodo();
   alCambiarRuta(mostrar);
-  cargarBase();
+  // Fuera de un tablero la base se carga al tener el cursor de /changes (sondearPara); en un tablero, ya.
+  if (claveSondeo) cargarBase();
 }
 
 iniciar();
