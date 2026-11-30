@@ -17,6 +17,7 @@ require_once __DIR__ . '/api/cambios.php';
 require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/api/fondos.php';
 require_once __DIR__ . '/api/adjuntos.php';
+require_once __DIR__ . '/api/comentarios.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -79,6 +80,12 @@ ruta('DELETE', '/api/tasks/:id', 'api_tarea_borrar');
 ruta('POST', '/api/cards/:cardId/attachments', 'api_adjunto_crear');
 ruta('PATCH', '/api/attachments/:id', 'api_adjunto_actualizar');
 ruta('DELETE', '/api/attachments/:id', 'api_adjunto_borrar');
+ruta('GET', '/api/cards/:cardId/comments', 'api_comentarios_listar');
+ruta('POST', '/api/cards/:cardId/comments', 'api_comentario_crear');
+ruta('PATCH', '/api/comments/:id', 'api_comentario_actualizar');
+ruta('DELETE', '/api/comments/:id', 'api_comentario_borrar');
+ruta('GET', '/api/boards/:boardId/actions', 'api_acciones_board');
+ruta('GET', '/api/cards/:cardId/actions', 'api_acciones_tarjeta');
 
 // Usuarios
 ruta('GET', '/api/users', 'api_usuarios_index');
