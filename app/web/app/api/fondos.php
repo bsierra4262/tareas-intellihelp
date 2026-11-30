@@ -9,9 +9,12 @@ require_once __DIR__ . '/../archivos.php';
 //  Archivos: protected/background-images/<uuid>/original.<ext> y outside-360.<ext>.
 // ============================================================
 
-/** POST /api/projects/:projectId/background-images (multipart `file`; sólo un manager) */
-function api_fondo_crear(array $params): never {
-    $u = usuario_api();
+/**
+ * Guarda la imagen subida (multipart `file`) como background_image del proyecto `projectId` (sólo un manager; si no,
+ * 404) y emite backgroundImageCreate. No toca el fondo del proyecto. Devuelve [fila de background_image, item, proyecto].
+ * La usan POST /api/projects/:projectId/background-images (Planka) y POST /api/x/projects/:projectId/background-images.
+ */
+function guardar_imagen_fondo(array $u, array $params): array {
     $in = leer_entrada($params, ['projectId' => ['tipo' => 'id', 'requerido' => true], 'requestId' => ['max' => 128, 'noVacio' => true]]);
     $proyecto = q1('SELECT * FROM project WHERE id = ?', [$in['projectId']]);
     if ($proyecto === null || !es_manager((string)$u['id'], $in['projectId'])) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
@@ -32,6 +35,13 @@ function api_fondo_crear(array $params): never {
     $item = presentar_background_image($fila);
     $alcance = ['boards' => [], 'project' => $in['projectId'], 'users' => []];
     emitir_evento('backgroundImageCreate', ['item' => $item, 'included' => ['projects' => [presentar('project', $proyecto)]]], null, $u, $alcance);
+    return [$fila, $item, $proyecto];
+}
+
+/** POST /api/projects/:projectId/background-images (multipart `file`; sólo un manager) */
+function api_fondo_crear(array $params): never {
+    $u = usuario_api();
+    [$fila, $item, $proyecto] = guardar_imagen_fondo($u, $params);
     // La imagen nueva pasa a ser el fondo del proyecto.
     actualizar_proyecto($proyecto, ['background_image' => $fila, 'background_type' => 'image'], $u);
     json(200, ['item' => $item]);

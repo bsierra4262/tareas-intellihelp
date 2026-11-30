@@ -226,6 +226,28 @@ ok(!is_dir($dir), 'test_borrar_fondo_en_uso: borra la carpeta');
 $evs = q('SELECT evento FROM cambio WHERE project_id = 10 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 ok(in_array('backgroundImageDelete', $evs, true), 'test_fondo_eventos: backgroundImageDelete');
 
+// POST /api/x/projects/:projectId/background-images (Plan 3): guarda igual, pero no cambia el fondo del proyecto.
+q("UPDATE project SET background_type = 'gradient', background_gradient = 'ocean-dive' WHERE id = 10");
+$desde = (int)qv('SELECT COALESCE(MAX(id), 0) FROM cambio');
+$r = fx_llamar('POST', '/api/x/projects/10/background-images', 4, null, pr_subida("$IMG/chico.png", 'f.png'));
+igual(404, $r->status, 'test_x_fondo_no_manager_404');
+$r = fx_llamar('POST', '/api/x/projects/10/background-images', 2, null, pr_subida("$IMG/falso.png", 'falso.png'));
+igual(422, $r->status, 'test_x_fondo_no_imagen_422');
+$r = fx_llamar('POST', '/api/x/projects/10/background-images', 2, null, pr_subida("$IMG/chico.png", 'f.png'));
+igual(200, $r->status, 'test_x_fondo_subida: 200');
+$xf = $r->cuerpo['item'] ?? [];
+ok(str_ends_with($xf['url'] ?? '', '/original.png') && isset($xf['thumbnailUrls']['outside360']), 'test_x_fondo_subida: misma forma que la de Planka');
+$xfila = q1('SELECT * FROM background_image WHERE id = ?', [$xf['id'] ?? 0]);
+ok($xfila !== null && is_file(dir_uploaded_file('backgroundImage', $xfila['uploaded_file_id']) . '/outside-360.png'), 'test_x_fondo_subida: guarda la imagen y la miniatura');
+$p = q1('SELECT * FROM project WHERE id = 10');
+igual(['gradient', 'ocean-dive', null], [$p['background_type'], $p['background_gradient'], $p['background_image_id']],
+    'test_x_fondo_subida: el fondo del proyecto no cambia');
+$evs = q('SELECT evento FROM cambio WHERE id > ? ORDER BY id', [$desde])->fetchAll(PDO::FETCH_COLUMN);
+ok(in_array('backgroundImageCreate', $evs, true), 'test_x_fondo_eventos: backgroundImageCreate');
+ok(!in_array('projectUpdate', $evs, true), 'test_x_fondo_eventos: sin projectUpdate');
+fx_llamar('DELETE', '/api/background-images/' . $xf['id'], 2);
+q('UPDATE project SET background_type = NULL, background_gradient = NULL WHERE id = 10');
+
 // Un fondo que no está en uso no toca el del proyecto; borrar el proyecto suelta sus fondos.
 $r = fx_llamar('POST', '/api/projects/11/background-images', 2, null, pr_subida("$IMG/foto.jpg", 'a.jpg'));
 igual('/original.jpg', substr($r->cuerpo['item']['url'] ?? '', -13), 'test_fondo_jpg: original.jpg');

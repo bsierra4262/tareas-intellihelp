@@ -15,6 +15,7 @@ import { iniciarAtajos, activarAmbito, fijarCapacidades } from './nucleo/atajos.
 import { iniciarRecientes } from './nucleo/recientes.js';
 import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
+import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -91,8 +92,10 @@ function registrarCreadores() {
 export async function cargarBase() {
   fijarCarga('cargando');
   try {
-    const [proyectos, estrellas] = await Promise.all([
+    const [proyectos, fondos, estrellas] = await Promise.all([
       pedir('GET', '/api/projects'),
+      // Fondo propio de cada tablero (muestras del lateral y mosaicos); si falla, se ven los del espacio.
+      pedir('GET', '/api/x/boards').catch((e) => { console.warn('fondos:', e); return null; }),
       // Las estrellas son un extra: si fallan, el lateral se muestra igual sin favoritos.
       pedir('GET', '/api/x/stars').catch((e) => { console.warn('estrellas:', e); return null; }),
     ]);
@@ -100,12 +103,9 @@ export async function cargarBase() {
       store.aplicar(proyectos, 'projects');
       // Una estrella no tiene id propio: se indexa por el del tablero.
       for (const s of estrellas?.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
+      aplicarFondosTableros(store, fondos);
     });
     fijarCarga('listo');
-    // Fondos propios de los tableros (xBoards) para las muestras del lateral y los mosaicos; en segundo plano.
-    import('./pantallas/tablero/fondos.js')
-      .then((m) => m.cargarFondosTableros(store, (proyectos.included?.boards ?? []).map((b) => b.id)))
-      .catch((e) => console.warn('fondos:', e));
   } catch (e) {
     console.error(e);
     fijarCarga('error');

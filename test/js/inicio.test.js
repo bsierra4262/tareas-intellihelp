@@ -132,3 +132,14 @@ test('agruparMisTarjetas: por tablero, vencimiento primero y sin fecha al final'
   assert.deepEqual(g[1].tarjetas.map((x) => x.card.id), ['c', 'b', 'a']);
   assert.equal(g[1].tarjetas[0].lista.name, 'L1');
 });
+
+test('aplicarFondosTableros: guarda el fondo y no pisa el resto del xBoard', async () => {
+  const { aplicarFondosTableros } = await import('../../app/web/assets/js/pantallas/tablero/fondos.js');
+  const s = crearStore();
+  s.upsert('xBoards', { id: '101', boardId: '101', background: null, voting: 'members', isTemplate: false });
+  aplicarFondosTableros(s, { items: [{ id: '101', background: { type: 'color', value: 'lima' } }, { id: 102, background: null }] });
+  assert.deepEqual(s.estado.xBoards.get('101'), { id: '101', boardId: '101', background: { type: 'color', value: 'lima' }, voting: 'members', isTemplate: false });
+  assert.deepEqual(s.estado.xBoards.get('102'), { id: '102', boardId: '102', background: null });
+  aplicarFondosTableros(s, null); // falló el pedido: no hace nada
+  assert.equal(s.estado.xBoards.size, 2);
+});

@@ -13,7 +13,7 @@ import { abrirMenu } from '../componentes/menu.js';
 import { avatar } from '../componentes/avatar.js';
 import { datosLateral } from './shell.js';
 import { mosaicoTablero, mosaicoCrear, mosaicosCargando, firmaMosaico, pintarConFoco } from './inicio.js';
-import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, cargarFondosTableros, fondoDeProyecto } from './tablero/fondos.js';
+import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, fondoDeProyecto } from './tablero/fondos.js';
 
 const valores = (estado, tipo) => [...(estado[tipo]?.values() ?? [])];
 
@@ -34,30 +34,19 @@ function mensajeError(e) {
 }
 
 /**
- * Sube una imagen de fondo al espacio. El servidor (como Planka) la pone además como fondo del espacio: si
- * `conservarFondoEspacio`, se vuelve a dejar el que tenía (se subió para un tablero, no para el espacio).
+ * Sube una imagen de fondo al espacio (sólo managers). `paraTablero`: usa POST /api/x/projects/:id/background-images,
+ * que guarda la imagen sin tocar el fondo del espacio. Si no, la ruta de Planka, que además la pone de fondo del espacio.
  */
-export async function subirImagenFondo(store, proyectoId, archivo, alProgreso, { conservarFondoEspacio = false } = {}) {
-  const anterior = store.estado.projects.get(proyectoId);
+export async function subirImagenFondo(store, proyectoId, archivo, alProgreso, { paraTablero = false } = {}) {
   const datos = new FormData();
   datos.append('file', archivo);
-  const r = await subir(`/api/projects/${encodeURIComponent(proyectoId)}/background-images`, datos, alProgreso);
+  const base = paraTablero ? '/api/x/projects' : '/api/projects';
+  const r = await subir(`${base}/${encodeURIComponent(proyectoId)}/background-images`, datos, alProgreso);
   const img = r?.item;
   if (!img) return null;
   store.upsert('backgroundImages', img);
-  if (conservarFondoEspacio && anterior) {
-    try {
-      const v = await pedir('PATCH', `/api/projects/${encodeURIComponent(proyectoId)}`, {
-        backgroundType: anterior.backgroundType ?? null,
-        backgroundGradient: anterior.backgroundGradient ?? null,
-        backgroundImageId: anterior.backgroundImageId ?? null,
-      });
-      if (v?.item) store.upsert('projects', { ...store.estado.projects.get(proyectoId), ...v.item });
-    } catch (e) { console.warn('no se pudo restaurar el fondo del espacio', e); }
-  } else {
-    const p = store.estado.projects.get(proyectoId);
-    if (p) store.upsert('projects', { ...p, backgroundType: 'image', backgroundImageId: String(img.id) });
-  }
+  const p = store.estado.projects.get(proyectoId);
+  if (!paraTablero && p) store.upsert('projects', { ...p, backgroundType: 'image', backgroundImageId: String(img.id) });
   return img;
 }
 
@@ -112,7 +101,7 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
     actual: null,
     imagenes: imagenesDe(estado, proyecto.id),
     alElegir: (f) => { fondo = f; pintarVista(); },
-    subir: (archivo, alProgreso) => subirImagenFondo(store, proyecto.id, archivo, alProgreso, { conservarFondoEspacio: true }),
+    subir: (archivo, alProgreso) => subirImagenFondo(store, proyecto.id, archivo, alProgreso, { paraTablero: true }),
   });
 
   nombre.addEventListener('input', () => { error.hidden = true; pintarVista(); });
@@ -345,7 +334,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
       imagenes: imagenesDe(estado, id),
       alElegir: (f) => cambiarFondoTablero(store, board.id, f),
       subir: caps.administrar
-        ? (archivo, alProgreso) => subirImagenFondo(store, id, archivo, alProgreso, { conservarFondoEspacio: true })
+        ? (archivo, alProgreso) => subirImagenFondo(store, id, archivo, alProgreso, { paraTablero: true })
         : null,
     });
   }
@@ -377,7 +366,6 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
 
   function panelTableros(estado, { esManager }) {
     const tableros = tablerosVisibles(estado);
-    cargarFondosTableros(store, tableros.map((b) => b.id));
     const mosaicos = tableros.map((b) => {
       const caps = capacidades(estado, b.id, usuario);
       const extra = caps.administrar || caps.editar ? h('button', {

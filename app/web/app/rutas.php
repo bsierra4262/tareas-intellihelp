@@ -184,7 +184,10 @@ ruta('GET', '/swagger.json', 'api_docs_ver');
 ruta('GET', '/api/docs', 'api_docs_ver');
 
 // Extensiones propias de la interfaz (Plan 3): lo que Planka no guarda, en tablas x_*. La API de Planka no cambia.
+ruta('GET', '/api/x/boards', 'api_x_tableros_index');
 ruta('GET', '/api/x/boards/:id', 'api_x_tablero_ver');
+// Imagen de fondo para un tablero: a diferencia de la ruta de Planka, no cambia el fondo del proyecto.
+ruta('POST', '/api/x/projects/:projectId/background-images', 'api_x_fondo_crear');
 ruta('PATCH', '/api/x/boards/:id', 'api_x_tablero_actualizar');
 ruta('PUT', '/api/x/boards/:id/star', 'api_x_estrella_poner');
 ruta('DELETE', '/api/x/boards/:id/star', 'api_x_estrella_quitar');

@@ -8,6 +8,7 @@ require_once __DIR__ . '/tareas.php';
 require_once __DIR__ . '/listas.php';
 require_once __DIR__ . '/campos.php';
 require_once __DIR__ . '/../api/proyectos.php';   // FONDOS_GRADIENTE
+require_once __DIR__ . '/../api/fondos.php';       // guardar_imagen_fondo
 
 // ============================================================
 //  xBoard: fondo propio del tablero (en Planka el fondo es del proyecto), votos, plantilla y dirección
@@ -127,5 +128,38 @@ function api_x_tablero_actualizar(array $params): never {
     }
     $item = x_presentar_tablero($id, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$id]));
     if ($sets !== []) { x_registrar_cambio($id, 'board', $id, $item); }
+    json(200, ['item' => $item]);
+}
+
+/**
+ * GET /api/x/boards — {items: [{id, background}]}: el fondo propio de cada tablero que el usuario ve (misma regla que
+ * puede_ver_board: admin en proyecto compartido, manager del proyecto o miembro del board), en una sola consulta.
+ * Para las muestras del lateral y los mosaicos de Inicio, sin el peso de GET /api/x/boards/:id.
+ */
+function api_x_tableros_index(array $params): never {
+    $u = usuario_api();
+    $uid = (string)$u['id'];
+    $filas = q('SELECT b.id AS board_id, x.fondo_tipo, x.fondo_valor, x.fondo_imagen_id
+                FROM board b
+                JOIN project p ON p.id = b.project_id
+                LEFT JOIN x_tablero x ON x.board_id = b.id
+                WHERE (? = 1 AND p.owner_project_manager_id IS NULL)
+                   OR EXISTS (SELECT 1 FROM project_manager pm WHERE pm.project_id = b.project_id AND pm.user_id = ?)
+                   OR EXISTS (SELECT 1 FROM board_membership bm WHERE bm.board_id = b.id AND bm.user_id = ?)
+                ORDER BY b.id', [es_admin($u) ? 1 : 0, $uid, $uid])->fetchAll();
+    json(200, ['items' => array_map(function ($f) {
+        $id = (string)$f['board_id'];
+        return ['id' => $id, 'background' => x_presentar_tablero($id, $f['fondo_tipo'] === null ? null : $f)['background']];
+    }, $filas)]);
+}
+
+/**
+ * POST /api/x/projects/:projectId/background-images (multipart `file`; sólo un manager del proyecto, si no 404 como
+ * Planka). Guarda la imagen igual que la ruta de Planka pero NO la pone de fondo del proyecto: es para el fondo de
+ * un tablero. Sólo emite backgroundImageCreate.
+ */
+function api_x_fondo_crear(array $params): never {
+    $u = usuario_api();
+    [, $item] = guardar_imagen_fondo($u, $params);
     json(200, ['item' => $item]);
 }

@@ -267,6 +267,21 @@ $e = null;
 try { api_interna('GET', '/api/x/boards/no-es-id', null, ['id' => '2']); } catch (Throwable $x) { $e = $x; }
 ok($e === null && !array_key_exists('_usuario_forzado', $GLOBALS), 'test_api_interna: un 400 vuelve como respuesta y no deja el forzado');
 
+// ---- GET /api/x/boards ----
+fx_proyecto(11, 'Proyecto compartido ajeno');   // sin dueño: el admin lo ve; nadie más
+fx_board(110, 11, 'Tablero ajeno');
+fx_llamar('PATCH', '/api/x/boards/100', 1, ['background' => ['type' => 'gradient', 'value' => 'ocean-dive']]);
+$r = fx_llamar('GET', '/api/x/boards', 3);
+igual([200, [['id' => '100', 'background' => ['type' => 'gradient', 'value' => 'ocean-dive', 'imageId' => null]]]],
+    [$r->status, $r->cuerpo['items'] ?? null], 'test_x_tableros_index: el viewer ve su tablero, sólo id y background');
+igual(['100'], array_column(fx_llamar('GET', '/api/x/boards', 2)->cuerpo['items'] ?? [], 'id'),
+    'test_x_tableros_index: el editor no ve el tablero de otro proyecto');
+igual([], fx_llamar('GET', '/api/x/boards', 4)->cuerpo['items'] ?? null, 'test_x_tableros_index: sin membresía no ve nada');
+igual(['100', '110'], array_column(fx_llamar('GET', '/api/x/boards', 1)->cuerpo['items'] ?? [], 'id'),
+    'test_x_tableros_index: el admin ve además el tablero del proyecto compartido (como puede_ver_board)');
+igual(['id' => '110', 'background' => null], fx_llamar('GET', '/api/x/boards', 1)->cuerpo['items'][1] ?? 'x', 'test_x_tableros_index: sin fila x_tablero, background null');
+fx_llamar('PATCH', '/api/x/boards/100', 1, ['background' => null]);
+
 // ---- x_board_de ----
 igual(['100', '100', '100', '100', null], [x_board_de('card', '300'), x_board_de('task', '510'), x_board_de('list', '210'),
     x_board_de('custom_field', '820'), x_board_de('card', '999')], 'x_board_de: card, task, list, custom_field e inexistente');

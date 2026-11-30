@@ -6,7 +6,6 @@
 // El fondo de un espacio (Planka) sólo admite degradado o imagen: el selector se abre con `colores: false`.
 import { h, icono, urlSegura } from '../../nucleo/dom.js';
 import { t } from '../../nucleo/i18n.js';
-import { pedir } from '../../nucleo/api.js';
 import { DEGRADADOS, FONDOS_COLOR, textoSobre } from '../../nucleo/colores.js';
 import { abrirPopover } from '../../componentes/popover.js';
 
@@ -84,31 +83,20 @@ export function mismoFondo(a, b) {
   return a.type === b.type && (a.type === 'image' ? String(a.imageId) === String(b.imageId) : a.value === b.value);
 }
 
-// ---------- traer los xBoards que faltan (Inicio, Espacio) ----------
-
-const pedidos = new Set();
+// ---------- fondos de todos los tableros (GET /api/x/boards) ----------
 
 /**
- * Pide `GET /api/x/boards/:id` de los tableros que todavía no tienen su xBoard en el store (de a 4) y guarda
- * sólo los xBoards. Cada tablero se pide una vez por sesión; después lo mantiene al día /changes (xBoardUpdate).
+ * Guarda en el store el fondo de cada tablero que llega de GET /api/x/boards ({items: [{id, background}]}). Se mezcla
+ * con el xBoard que ya hubiera (el completo de GET /api/x/boards/:id trae además votos, plantilla y correo).
  */
-export async function cargarFondosTableros(store, boardIds) {
-  const faltan = boardIds.map(String).filter((id) => !store.estado.xBoards?.has(id) && !pedidos.has(id));
-  for (const id of faltan) pedidos.add(id);
-  const cola = [...faltan];
-  async function trabajador() {
-    while (cola.length) {
-      const id = cola.shift();
-      try {
-        const r = await pedir('GET', `/api/x/boards/${encodeURIComponent(id)}`);
-        for (const x of r?.included?.xBoards ?? []) store.upsert('xBoards', x);
-      } catch (e) {
-        pedidos.delete(id); // se vuelve a intentar la próxima vez que se muestre
-        if (e?.status !== 404) console.warn('fondo del tablero', id, e);
-      }
+export function aplicarFondosTableros(store, respuesta) {
+  store.lote(() => {
+    for (const it of respuesta?.items ?? []) {
+      if (it?.id == null) continue;
+      const id = String(it.id);
+      store.upsert('xBoards', { ...store.estado.xBoards?.get(id), id, boardId: id, background: it.background ?? null });
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(4, cola.length) }, trabajador));
+  });
 }
 
 // ---------- selector ----------

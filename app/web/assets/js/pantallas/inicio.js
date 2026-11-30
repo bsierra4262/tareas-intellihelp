@@ -9,7 +9,7 @@ import { porPosicion } from '../nucleo/selectores.js';
 import { POS_GAP } from '../nucleo/posiciones.js';
 import { recientes as idsRecientes } from '../nucleo/recientes.js';
 import { datosLateral } from './shell.js';
-import { estiloFondo, aplicarFondo, cargarFondosTableros } from './tablero/fondos.js';
+import { estiloFondo, aplicarFondo } from './tablero/fondos.js';
 
 /**
  * Datos de Inicio (puro). Sólo tableros que el usuario ve (permisos.js), por `position`; espacios favoritos de
@@ -143,7 +143,6 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   let firma = '';
-  let fondosPedidos = '';
 
   function pintar() {
     const estado = store.estado;
@@ -155,12 +154,6 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
         e.tableros.map((b) => firmaMosaico(estado, b))])]);
     if (nueva === firma) return;
     firma = nueva;
-
-    const ids = d.espacios.flatMap((e) => e.tableros.map((b) => b.id));
-    if (ids.join() !== fondosPedidos) {
-      fondosPedidos = ids.join();
-      cargarFondosTableros(store, ids);
-    }
 
     if (!d.espacios.length) {
       if (estadoCarga === 'cargando') {
