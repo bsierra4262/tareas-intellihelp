@@ -17,6 +17,8 @@ try {
     error_api(500, 'E_INTERNAL', 'El handler no respondió');
 } catch (RespuestaApi $r) {
     emitir_respuesta($r);
+} catch (RespuestaWeb $r) {
+    emitir_web($r);
 } catch (Throwable $e) {
     error_log((string)$e);   // el detalle va al log, nunca al cliente
     emitir_respuesta(new RespuestaApi(500, ['code' => 'E_INTERNAL', 'message' => 'Internal server error']));

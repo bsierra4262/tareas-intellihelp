@@ -12,6 +12,13 @@ require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
 
+require_once __DIR__ . '/pages/inicio.php';
+
+// Web: ingreso con ITHub
+ruta('GET', '/', 'web_inicio');
+ruta('GET', '/oidc-callback', 'web_oidc_callback');
+ruta('POST', '/logout', 'web_logout');
+
 ruta('GET', '/api/projects', 'api_proyectos_index');
 ruta('GET', '/api/boards/:id', 'api_tablero_ver');
 

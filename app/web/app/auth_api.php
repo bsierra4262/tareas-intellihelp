@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/respuesta.php';
+require_once __DIR__ . '/sesion.php';
 
 // ============================================================
 //  Autenticación de la API + límite de intentos fallidos por IP.
@@ -72,7 +73,11 @@ function usuario_api(): array {
         $hayCredencial = true;
         $usuario = auth_por_bearer($token);
     }
-    // Acá va la cookie de sesión web (Task 8): si $usuario sigue en null, probarla antes de fallar.
+    // Cookie de sesión web (la misma tabla session que el Bearer). SameSite=Lax frena el CSRF de otros sitios.
+    if ($usuario === null && ($tok = (string)($_COOKIE[SESION_COOKIE] ?? '')) !== '') {
+        $hayCredencial = true;
+        $usuario = auth_por_bearer($tok);
+    }
 
     if ($usuario === null) {
         if ($hayCredencial) { registrar_falla($ip); }
