@@ -11,6 +11,7 @@ require_once __DIR__ . '/api/tableros.php';
 require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
+require_once __DIR__ . '/api/cambios.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 
@@ -34,3 +35,7 @@ ruta('POST', '/api/boards/:boardId/board-memberships', 'api_board_membership_cre
 ruta('POST', '/api/lists/:listId/cards', 'api_tarjeta_crear');
 ruta('PATCH', '/api/cards/:id', 'api_tarjeta_actualizar');
 ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear');
+
+// Refresco cada 4 s (propias: reemplazan el socket de Planka)
+ruta('GET', '/api/boards/:id/changes', 'api_cambios_board');
+ruta('GET', '/api/changes', 'api_cambios');

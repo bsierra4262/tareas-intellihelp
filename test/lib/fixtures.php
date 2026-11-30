@@ -70,6 +70,10 @@ function fx_insertar(string $tabla, array $f): void {
  */
 function fx_llamar(string $metodo, string $path, ?int $usuario, ?array $cuerpo = null): RespuestaApi {
     $_SERVER = ['REMOTE_ADDR' => '8.8.8.8', 'REQUEST_URI' => $path, 'REQUEST_METHOD' => $metodo];
+    // El query string (?since=...) llega en $_GET, como en el servidor.
+    $_GET = [];
+    $consulta = explode('?', $path, 2)[1] ?? '';
+    if ($consulta !== '') { parse_str(explode('#', $consulta, 2)[0], $_GET); }
     $GLOBALS['_cuerpo_request'] = $cuerpo;
     if ($usuario !== null) { $_SERVER['HTTP_X_API_KEY'] = "clave$usuario"; }
     rutas_limpiar();
