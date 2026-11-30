@@ -218,7 +218,7 @@ export default {
     crearDesdeAqui: 'Create board from here',
     tarjeta: 'Card template',
     tarjetaConvertir: 'Make template',
-    tarjetaQuitar: 'Stop being a template',
+    tarjetaQuitar: 'Remove template',
     tarjetaDesde: 'From template',
     tarjetaDesdeAyuda: 'Add a card from a template',
     tarjetasPlantilla: 'Card templates',

@@ -20,7 +20,7 @@ const X_COPIA_AJUSTES_TABLERO = ['default_view', 'default_card_type', 'limit_car
 
 /**
  * POST /api/x/boards/:id/copy {projectId, name, includeCards: bool, asTemplate?: bool} -> {item: board, included}
- * Ver el origen (si no, 404) y ser manager del proyecto destino (si no, 403; proyecto inexistente, 404).
+ * Ver el origen (si no, 404) y ser manager del proyecto destino (si no lo ve o no existe, 404; si lo ve sin ser manager, 403).
  * Copia listas activas y cerradas (no las archivadas), etiquetas, grupos y campos del tablero, fondo y votos; con
  * includeCards, las tarjetas de esas listas con descripción, etiquetas, checklists (tareas sin hacer), campos y sus
  * valores y sus extensiones. Nunca comentarios, adjuntos, actividad ni miembros.
@@ -36,8 +36,12 @@ function api_x_tablero_copiar(array $params): never {
         'asTemplate' => ['tipo' => 'boolean'],
     ]);
     $proyectoId = $in['projectId'];
-    if (q1('SELECT id FROM project WHERE id = ?', [$proyectoId]) === null) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
-    if (!es_manager((string)$u['id'], $proyectoId)) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
+    // Destino: hay que ser manager (paridad con Planka). Un proyecto que no ve (o que no existe) da 404, así no se
+    // puede sondear ids; uno que ve sin ser manager, 403.
+    if (!es_manager((string)$u['id'], $proyectoId)) {
+        if (!x_ve_proyecto($u, $proyectoId)) { error_api(404, 'E_NOT_FOUND', 'Project not found'); }
+        error_api(403, 'E_FORBIDDEN', 'Not enough rights');
+    }
 
     $ultima = qv('SELECT MAX(position) FROM board WHERE project_id = ?', [$proyectoId]);
     $creado = api_interna('POST', '/api/projects/' . $proyectoId . '/boards',
@@ -49,8 +53,15 @@ function api_x_tablero_copiar(array $params): never {
         en_transaccion(fn() => x_copiar_contenido($origenId, $nuevoId, $u, (bool)$in['includeCards'], (bool)($in['asTemplate'] ?? false)));
     } catch (Throwable $e) {
         // El tablero ya existe (y se avisó): se borra para no dejar uno a medias.
-        try { api_interna('DELETE', '/api/boards/' . $nuevoId, null, $u); }
-        catch (Throwable $e2) { error_log("copiar tablero $origenId: no se pudo borrar el tablero a medias $nuevoId: " . $e2->getMessage()); }
+        try {
+            $borrado = api_interna('DELETE', '/api/boards/' . $nuevoId, null, $u);
+            if ($borrado->status !== 200) {
+                error_log("copiar tablero $origenId: no se pudo borrar el tablero a medias $nuevoId: HTTP {$borrado->status} "
+                    . (string)($borrado->cuerpo['message'] ?? ''));
+            }
+        } catch (Throwable $e2) {
+            error_log("copiar tablero $origenId: no se pudo borrar el tablero a medias $nuevoId: " . $e2->getMessage());
+        }
         throw $e;
     }
 
@@ -61,6 +72,15 @@ function api_x_tablero_copiar(array $params): never {
             'xBoards' => [x_presentar_tablero($nuevoId, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$nuevoId]))],
         ],
     ]);
+}
+
+/** ¿Ve el proyecto? Manager, miembro de algún tablero suyo, o admin si es compartido (como GET /api/projects). */
+function x_ve_proyecto(array $u, string $proyectoId): bool {
+    $p = q1('SELECT id, owner_project_manager_id FROM project WHERE id = ?', [$proyectoId]);
+    if ($p === null) { return false; }
+    if (es_admin($u) && $p['owner_project_manager_id'] === null) { return true; }
+    return es_manager((string)$u['id'], $proyectoId)
+        || q1('SELECT id FROM board_membership WHERE project_id = ? AND user_id = ? LIMIT 1', [$proyectoId, $u['id']]) !== null;
 }
 
 /** Copia el contenido de $origenId al tablero recién creado $nuevoId. Corre dentro de la transacción. */

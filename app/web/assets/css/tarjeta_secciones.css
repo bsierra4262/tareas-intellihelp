@@ -202,7 +202,7 @@
 .campos__agregar .icono, .campos__menu .icono { width: 16px; height: 16px; }
 .campos__vacio { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); font-style: italic; }
 .campos__filas { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto; gap: .375rem .75rem; align-items: center; }
-.campo { display: contents; }
+.campos__filas > .campo { display: contents; }
 .campo__nombre { display: inline-flex; align-items: center; gap: .375rem; min-width: 0; color: var(--texto-2); font-size: var(--fs-chico); font-weight: 600; overflow-wrap: anywhere; }
 .campo__frente { display: inline-grid; color: var(--texto-3); }
 .campo__frente .icono { width: 14px; height: 14px; }

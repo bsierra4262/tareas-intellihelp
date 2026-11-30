@@ -192,3 +192,34 @@ igual(['imagen', '30'], array_map(fn($x) => $x === null ? null : (string)$x, arr
     'test_x_copiar_otro_proyecto: en el mismo proyecto el fondo de imagen se conserva');
 igual('800', (string)qv('SELECT base_custom_field_group_id FROM custom_field_group WHERE board_id = ? AND base_custom_field_group_id IS NOT NULL', [$mismo]),
     'test_x_copiar_otro_proyecto: en el mismo proyecto el grupo sigue apuntando al base');
+
+// ---- test_x_copiar_destino_ajeno ----
+// Un proyecto que no ve da 404 igual que uno inexistente (no se sondean ids); uno que ve sin ser manager, 403.
+fx_proyecto(12, 'Ajeno');
+fx_manager(22, 12, 1);
+$r = fx_llamar('POST', '/api/x/boards/100/copy', 2, ['projectId' => '12', 'name' => 'No', 'includeCards' => false]);
+igual(404, $r->status, 'test_x_copiar_destino_ajeno: proyecto que no ve 404');
+$r = fx_llamar('POST', '/api/x/boards/100/copy', 2, ['projectId' => '99', 'name' => 'No', 'includeCards' => false]);
+igual(404, $r->status, 'test_x_copiar_destino_ajeno: proyecto inexistente 404 (mismo código)');
+$r = fx_llamar('POST', '/api/x/boards/100/copy', 3, ['projectId' => '10', 'name' => 'No', 'includeCards' => false]);
+igual(403, $r->status, 'test_x_copiar_destino_ajeno: viewer de un tablero del proyecto (lo ve, no es manager) 403');
+
+// ---- test_x_copiar_falla_revierte ----
+// Una falla en medio de la copia (un trigger que rechaza una tarea) revierte el contenido y borra el tablero nuevo.
+q("CREATE TRIGGER xf_falla BEFORE INSERT ON task FOR EACH ROW BEGIN
+     IF NEW.name = 'Paso 2' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'falla de prueba'; END IF;
+   END");
+$antes = [$cuenta('board'), $cuenta('list'), $cuenta('card'), $cuenta('label'), $cuenta('board_membership'), $cuenta('x_tablero')];
+$error = null;
+try {
+    fx_llamar('POST', '/api/x/boards/100/copy', 1, ['projectId' => '10', 'name' => 'Rota', 'includeCards' => true]);
+} catch (Throwable $e) {
+    $error = $e;
+}
+q('DROP TRIGGER IF EXISTS xf_falla');
+ok($error !== null && str_contains($error->getMessage(), 'falla de prueba'), 'test_x_copiar_falla_revierte: la falla llega como error (500)');
+igual(0, $cuenta('board', "name = 'Rota'"), 'test_x_copiar_falla_revierte: el tablero a medias se borró');
+igual($antes, [$cuenta('board'), $cuenta('list'), $cuenta('card'), $cuenta('label'), $cuenta('board_membership'), $cuenta('x_tablero')],
+    'test_x_copiar_falla_revierte: ni listas, ni tarjetas, ni etiquetas, ni membresías, ni x_tablero sueltas');
+ok($cuenta('cambio', "evento = 'boardDelete' AND JSON_VALUE(datos, '$.item.name') = 'Rota'") > 0,
+    'test_x_copiar_falla_revierte: el borrado se avisa (boardDelete)');
