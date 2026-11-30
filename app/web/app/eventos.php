@@ -48,22 +48,47 @@ function json_evento(mixed $v): string {
 /**
  * Publica un evento ya ocurrido. Llamarla después del commit.
  *  $data     = ['item' => ..., 'included' => [...]] ya presentado (lo que va al webhook y al registro de cambios).
- *  $prevData = lo mismo con el estado anterior (solo en las actualizaciones), o null.
+ *  $prevData = lo mismo con el estado anterior (solo en las actualizaciones), o null (entonces el cuerpo
+ *              del webhook no lleva la clave, como JSON.stringify con undefined en Planka).
  *  $actor    = fila de user_account de quien hizo el cambio.
  *  $alcance  = ['boards' => string[], 'project' => ?string, 'users' => string[]]: a quién le llega el cambio.
  * Cualquier error va a error_log y no sale de acá.
  */
 function emitir_evento(string $evento, array $data, ?array $prevData, array $actor, array $alcance): void {
-    try {
-        anotar_cambio($evento, $data, $alcance);
-    } catch (Throwable $e) {
-        error_log("emitir_evento($evento): no se anotó el cambio: " . $e->getMessage());
-    }
+    emitir_cambio($evento, $data, $alcance);
     try {
         encolar_webhooks($evento, $data, $prevData, $actor);
     } catch (Throwable $e) {
         error_log("emitir_evento($evento): no se encolaron los webhooks: " . $e->getMessage());
     }
+}
+
+/**
+ * Solo el registro de cambios, sin webhooks: para los avisos que Planka manda por socket con otra forma
+ * que el webhook (p. ej. al board viejo de una tarjeta movida, {item: {id, boardId: null}}). No tira.
+ */
+function emitir_cambio(string $evento, array $data, array $alcance): void {
+    try {
+        anotar_cambio($evento, $data, $alcance);
+    } catch (Throwable $e) {
+        error_log("emitir_evento($evento): no se anotó el cambio: " . $e->getMessage());
+    }
+}
+
+/** Usuarios relacionados con un proyecto (sus managers y los miembros de sus boards), para avisarles un borrado. */
+function usuarios_relacionados_proyecto(string $proyectoId): array {
+    return array_values(array_unique(array_map('strval', array_merge(
+        q('SELECT user_id FROM project_manager WHERE project_id = ?', [$proyectoId])->fetchAll(PDO::FETCH_COLUMN),
+        q('SELECT user_id FROM board_membership WHERE project_id = ?', [$proyectoId])->fetchAll(PDO::FETCH_COLUMN),
+    ))));
+}
+
+/** Usuarios relacionados con un board (managers del proyecto y miembros del board). */
+function usuarios_relacionados_board(string $boardId, string $proyectoId): array {
+    return array_values(array_unique(array_map('strval', array_merge(
+        q('SELECT user_id FROM project_manager WHERE project_id = ?', [$proyectoId])->fetchAll(PDO::FETCH_COLUMN),
+        q('SELECT user_id FROM board_membership WHERE board_id = ?', [$boardId])->fetchAll(PDO::FETCH_COLUMN),
+    ))));
 }
 
 /** Una fila de `cambio` por board, otra por el proyecto (si hay) y una por usuario (esas solo con user_id). */
@@ -97,7 +122,10 @@ function encolar_webhooks(string $evento, array $data, ?array $prevData, array $
         fn($w) => webhook_quiere($w, $evento)));
     if ($webhooks === []) { return; }
 
-    $cuerpo = json_evento(['event' => $evento, 'data' => $data, 'prevData' => $prevData, 'user' => presentar('user_account', $actor)]);
+    $cuerpo = ['event' => $evento, 'data' => $data];
+    if ($prevData !== null) { $cuerpo['prevData'] = $prevData; }
+    $cuerpo['user'] = presentar('user_account', $actor);
+    $cuerpo = json_evento($cuerpo);
     $filas = implode(', ', array_fill(0, count($webhooks), "(?, ?, 0, UTC_TIMESTAMP(3), 'pendiente', UTC_TIMESTAMP(3))"));
     $valores = [];
     foreach ($webhooks as $w) { array_push($valores, $w['id'], $cuerpo); }

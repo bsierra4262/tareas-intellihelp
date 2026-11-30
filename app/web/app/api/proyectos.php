@@ -122,6 +122,7 @@ function api_proyecto_borrar(array $params): never {
         error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Must not have boards');
     }
 
+    $relacionados = usuarios_relacionados_proyecto($in['id']);   // antes de borrar: después ya no hay a quién avisar
     en_transaccion(function () use ($in) {
         q('DELETE FROM project_favorite WHERE project_id = ?', [$in['id']]);
         q('DELETE FROM project_manager WHERE project_id = ?', [$in['id']]);
@@ -134,6 +135,6 @@ function api_proyecto_borrar(array $params): never {
     });
     // Las imágenes de fondo dejan su uploaded_file sin referencia: la limpieza de archivos es de otro plan.
     $item = presentar('project', $proyecto);
-    emitir_evento('projectDelete', ['item' => $item], null, $u, ['boards' => [], 'project' => $in['id'], 'users' => []]);
+    emitir_evento('projectDelete', ['item' => $item], null, $u, ['boards' => [], 'project' => $in['id'], 'users' => $relacionados]);
     json(200, ['item' => $item]);
 }

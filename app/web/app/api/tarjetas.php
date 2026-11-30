@@ -201,17 +201,21 @@ function api_tarjeta_actualizar(array $params): never {
         return q1('SELECT * FROM card WHERE id = ?', [$tarjeta['id']]);
     });
 
-    // cardUpdate como Planka: solo si cambió algo más que isSubscribed. Al cambiar de board avisa al viejo y al nuevo.
+    // cardUpdate como Planka: solo si cambió algo más que isSubscribed. Al cambiar de board, el viejo recibe solo
+    // {item: {id, boardId: null}} (que la saque, sin ver la tarjeta ni el destino) y el nuevo la tarjeta completa.
     $item = presentar('card', $fila);
     if (array_diff(array_keys($in), ['id', 'isSubscribed']) !== []) {
-        $boards = array_values(array_unique([(string)$board['id'], (string)$fila['board_id']]));
+        if ($boardNuevo !== null) {
+            emitir_cambio('cardUpdate', ['item' => ['id' => (string)$fila['id'], 'boardId' => null]],
+                ['boards' => [(string)$board['id']], 'project' => null, 'users' => []]);
+        }
         emitir_evento('cardUpdate', ['item' => $item, 'included' => [
             'projects' => [presentar('project', $proyectoNuevo ?? $camino['project'])],
             'boards' => [presentar('board', $boardNuevo ?? $board)],
             'lists' => [presentar('list', $listaNueva ?? $lista)],
         ]], ['item' => presentar('card', $tarjeta), 'included' => [
             'projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $board)], 'lists' => [presentar('list', $lista)],
-        ]], $u, ['boards' => $boards, 'project' => null, 'users' => []]);
+        ]], $u, ['boards' => [(string)$fila['board_id']], 'project' => null, 'users' => []]);
     }
 
     // Igual que Planka: moveCard sólo al cambiar de lista dentro del mismo board (al cambiar de board

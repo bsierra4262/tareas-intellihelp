@@ -124,6 +124,7 @@ function api_tablero_borrar(array $params): never {
     $camino = camino_board($in['id']);
     if ($camino === null || !es_manager((string)$u['id'], (string)$camino['project']['id'])) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
     $board = $camino['board'];
+    $relacionados = usuarios_relacionados_board($in['id'], (string)$camino['project']['id']);   // antes de borrar las membresías
 
     en_transaccion(function () use ($in) {
         $listas = ids_en('list', 'board_id', [$in['id']]);
@@ -144,6 +145,6 @@ function api_tablero_borrar(array $params): never {
     });
     $item = presentar('board', $board);
     emitir_evento('boardDelete', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])]]], null, $u,
-        ['boards' => [$in['id']], 'project' => (string)$camino['project']['id'], 'users' => []]);
+        ['boards' => [$in['id']], 'project' => (string)$camino['project']['id'], 'users' => $relacionados]);
     json(200, ['item' => $item]);
 }

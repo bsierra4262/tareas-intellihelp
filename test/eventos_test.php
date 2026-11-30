@@ -69,11 +69,15 @@ igual(['pendiente', 0], [$fila['estado'], (int)$fila['intentos']], 'test_webhook
 
 // --- test_webhook_cuerpo_planka ---
 $cuerpo = json_decode($fila['cuerpo'], true);
-igual(['event', 'data', 'prevData', 'user'], array_keys($cuerpo), 'test_webhook_cuerpo_planka: claves event, data, prevData y user');
-igual(['cardCreate', ['item' => ['id' => '5']], null], [$cuerpo['event'], $cuerpo['data'], $cuerpo['prevData']],
-    'test_webhook_cuerpo_planka: event, data y prevData tal cual');
+igual(['event', 'data', 'user'], array_keys($cuerpo), 'test_webhook_cuerpo_planka: sin prevData la clave no va (como JSON.stringify de Planka)');
+igual(['cardCreate', ['item' => ['id' => '5']]], [$cuerpo['event'], $cuerpo['data']], 'test_webhook_cuerpo_planka: event y data tal cual');
 ok($cuerpo['user']['id'] === '1' && !array_key_exists('password', $cuerpo['user']) && !array_key_exists('apiKeyHash', $cuerpo['user']),
     'test_webhook_cuerpo_planka: user presentado, sin password ni apiKeyHash');
+q('DELETE FROM webhook_envio');
+emitir_evento('cardUpdate', ['item' => ['id' => '5']], ['item' => ['id' => '5', 'name' => 'antes']], $u, ['boards' => ['10'], 'project' => null, 'users' => []]);
+$cuerpo = json_decode((string)qv('SELECT cuerpo FROM webhook_envio WHERE webhook_id = 103'), true);
+igual(['event', 'data', 'prevData', 'user'], array_keys($cuerpo), 'test_webhook_cuerpo_planka: con prevData van event, data, prevData y user');
+igual(['item' => ['id' => '5', 'name' => 'antes']], $cuerpo['prevData'], 'test_webhook_cuerpo_planka: prevData tal cual');
 q('DELETE FROM webhook_envio');
 q('DELETE FROM cambio');
 
@@ -149,7 +153,11 @@ q('DELETE FROM cambio');
 fx_llamar('PATCH', "/api/cards/$card", 1, ['boardId' => $board2, 'listId' => $lista2, 'position' => 65536]);
 $f = $ev('cardUpdate');
 igual([(string)$board, (string)$board2], array_map(fn($x) => (string)$x['board_id'], $f), 'test_rutas_plan1_emiten: mover de board avisa al viejo y al nuevo');
-igual((string)$board2, json_decode($f[0]['datos'], true)['item']['boardId'], 'test_rutas_plan1_emiten: item.boardId es el board nuevo');
+igual(['item' => ['id' => (string)$card, 'boardId' => null]], json_decode($f[0]['datos'], true),
+    'test_rutas_plan1_emiten: al board viejo solo le llega {item: {id, boardId: null}} (sin la tarjeta ni el destino)');
+$d = json_decode($f[1]['datos'], true);
+igual([(string)$board2, 'T2', ['projects', 'boards', 'lists']], [$d['item']['boardId'], $d['item']['name'], array_keys($d['included'])],
+    'test_rutas_plan1_emiten: al board nuevo le llega la tarjeta completa con item.boardId nuevo');
 
 // Solo isSubscribed: Planka no manda cardUpdate
 q('DELETE FROM cambio');
@@ -158,9 +166,12 @@ igual(0, $cuenta('cambio', "evento = 'cardUpdate'"), 'test_rutas_plan1_emiten: c
 
 // Los DELETE del Plan 1
 q('DELETE FROM cambio');
+$usuariosDe = fn(string $e) => array_map('strval', q("SELECT user_id FROM cambio WHERE evento = ? AND user_id IS NOT NULL ORDER BY user_id", [$e])->fetchAll(PDO::FETCH_COLUMN));
 fx_llamar('DELETE', "/api/boards/$board", 1);
+igual(['1', '2', '3'], $usuariosDe('boardDelete'), 'test_rutas_plan1_emiten: boardDelete llega a los managers y miembros del board (1, 2, 3)');
 fx_llamar('DELETE', "/api/boards/$board2", 1);
 $r = fx_llamar('DELETE', "/api/projects/$proy", 1);
 igual(200, $r->status, 'test_rutas_plan1_emiten: los DELETE responden');
 igual(['boardDelete', 'projectDelete'], $secuencia(['boardDelete', 'projectDelete']), 'test_rutas_plan1_emiten: los DELETE dejan boardDelete y projectDelete');
 igual(1, $cuenta('cambio', "evento = 'projectDelete' AND project_id = ?", [$proy]), 'test_rutas_plan1_emiten: projectDelete va al proyecto');
+igual(['1', '3'], $usuariosDe('projectDelete'), 'test_rutas_plan1_emiten: projectDelete llega a los managers del proyecto (1, 3)');
