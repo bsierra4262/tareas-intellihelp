@@ -142,3 +142,119 @@ igual([0, 0, 0, 0, 0], [
     $cuenta('custom_field_value', 'id = 802'),
 ], 'test_borrar_base_cascada: base, sus campos, los grupos que la usan y sus campos/valores');
 igual(1, $cuenta('base_custom_field_group', 'id = 900'), 'test_borrar_base_cascada: la de otro proyecto sigue');
+
+// ============================================================
+//  Campos y valores (custom-fields/*.js y custom-field-values/*.js de Planka)
+// ============================================================
+fx_usuario(6, 'boardUser');   // sin relación
+fx_board(3, 10, 'B', 131072);
+fx_membresia(32, 3, 10, 3, 'editor');
+fx_lista(3, 3, 'active', 65536, 'Destino');
+
+// ---- test_campo_en_grupo ----
+$r = fx_llamar('POST', '/api/boards/1/custom-field-groups', 3, ['position' => 65536, 'name' => 'Datos']);
+$gb = $r->cuerpo['item']['id'];
+$r = fx_llamar('POST', "/api/custom-field-groups/$gb/custom-fields", 3, ['position' => 65536, 'name' => 'Teléfono', 'showOnFrontOfCard' => true]);
+igual(200, $r->status, 'test_campo_en_grupo: crear 200');
+igual([$gb, 'Teléfono', true], [$r->cuerpo['item']['customFieldGroupId'] ?? null, $r->cuerpo['item']['name'] ?? null, $r->cuerpo['item']['showOnFrontOfCard'] ?? null], 'test_campo_en_grupo: item');
+$campoA = $r->cuerpo['item']['id'];
+igual(1, $cambios('customFieldCreate'), 'test_campo_en_grupo: emite customFieldCreate');
+$r = fx_llamar('POST', "/api/custom-field-groups/$gb/custom-fields", 3, ['position' => 65536, 'name' => 'Otro']);
+$campoB = $r->cuerpo['item']['id'];
+igual(403, fx_llamar('POST', "/api/custom-field-groups/$gb/custom-fields", 4, ['position' => 1, 'name' => 'x'])->status, 'test_campo_en_grupo: viewer 403');
+igual(404, fx_llamar('POST', "/api/custom-field-groups/$gb/custom-fields", 6, ['position' => 1, 'name' => 'x'])->status, 'test_campo_en_grupo: sin acceso 404');
+igual(404, fx_llamar('POST', '/api/custom-field-groups/999999/custom-fields', 3, ['position' => 1, 'name' => 'x'])->status, 'test_campo_en_grupo: grupo inexistente 404');
+igual(400, fx_llamar('POST', "/api/custom-field-groups/$gb/custom-fields", 3, ['position' => 1])->status, 'test_campo_en_grupo: falta name 400');
+$antesUpd = $cambios('customFieldUpdate');
+$r = fx_llamar('PATCH', "/api/custom-fields/$campoA", 3, ['name' => 'Tel', 'showOnFrontOfCard' => false]);
+igual([200, 'Tel', false], [$r->status, $r->cuerpo['item']['name'] ?? null, $r->cuerpo['item']['showOnFrontOfCard'] ?? null], 'test_campo_en_grupo: PATCH');
+igual($antesUpd + 1, $cambios('customFieldUpdate'), 'test_campo_en_grupo: PATCH emite customFieldUpdate');
+igual(403, fx_llamar('PATCH', "/api/custom-fields/$campoA", 4, ['name' => 'z'])->status, 'test_campo_en_grupo: PATCH viewer 403');
+igual(404, fx_llamar('PATCH', "/api/custom-fields/$campoA", 6, ['name' => 'z'])->status, 'test_campo_en_grupo: PATCH sin acceso 404');
+igual(404, fx_llamar('PATCH', '/api/custom-fields/999999', 3, ['name' => 'z'])->status, 'test_campo_en_grupo: PATCH inexistente 404');
+
+// ---- test_campo_en_base_aparece_en_grupos ----
+$r = fx_llamar('POST', '/api/projects/10/base-custom-field-groups', 2, ['name' => 'Base2']);
+$base2 = $r->cuerpo['item']['id'];
+$r = fx_llamar('POST', "/api/base-custom-field-groups/$base2/custom-fields", 2, ['position' => 65536, 'name' => 'Empresa']);
+igual(200, $r->status, 'test_campo_en_base_aparece_en_grupos: crear 200');
+igual([$base2, null], [$r->cuerpo['item']['baseCustomFieldGroupId'] ?? null, array_key_exists('customFieldGroupId', $r->cuerpo['item']) ? $r->cuerpo['item']['customFieldGroupId'] : 'x'], 'test_campo_en_base_aparece_en_grupos: item en la base');
+$campoBase = $r->cuerpo['item']['id'];
+igual(404, fx_llamar('POST', "/api/base-custom-field-groups/$base2/custom-fields", 3, ['position' => 1, 'name' => 'x'])->status, 'test_campo_en_base_aparece_en_grupos: no manager 404');
+igual(404, fx_llamar('POST', '/api/base-custom-field-groups/999999/custom-fields', 2, ['position' => 1, 'name' => 'x'])->status, 'test_campo_en_base_aparece_en_grupos: base inexistente 404');
+$r = fx_llamar('GET', '/api/projects/10', 2);
+ok(in_array($campoBase, array_column($r->cuerpo['included']['customFields'] ?? [], 'id'), true), 'test_campo_en_base_aparece_en_grupos: aparece en el proyecto');
+$r = fx_llamar('POST', '/api/boards/1/custom-field-groups', 3, ['position' => 131072, 'baseCustomFieldGroupId' => $base2]);
+$gDeBase = $r->cuerpo['item']['id'];
+igual(200, fx_llamar('PATCH', "/api/custom-fields/$campoBase", 2, ['name' => 'Empresa X'])->status, 'test_campo_en_base_aparece_en_grupos: PATCH manager');
+igual(404, fx_llamar('PATCH', "/api/custom-fields/$campoBase", 3, ['name' => 'Y'])->status, 'test_campo_en_base_aparece_en_grupos: PATCH de base por no manager 404');
+igual(200, fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:$gDeBase:customFieldId:$campoBase", 3, ['content' => 'ACME'])->status, 'test_campo_en_base_aparece_en_grupos: valor sobre campo de la base');
+
+// ---- test_valor_upsert ----
+$ruta = "/api/cards/1/custom-field-values/customFieldGroupId:$gb:customFieldId:$campoA";
+$r = fx_llamar('PATCH', $ruta, 3, ['content' => 'uno']);
+igual([200, 'uno', '1', $gb, $campoA], [$r->status, $r->cuerpo['item']['content'] ?? null, $r->cuerpo['item']['cardId'] ?? null,
+    $r->cuerpo['item']['customFieldGroupId'] ?? null, $r->cuerpo['item']['customFieldId'] ?? null], 'test_valor_upsert: primer PATCH crea');
+$antesVal = $cambios('customFieldValueUpdate');
+$r = fx_llamar('PATCH', $ruta, 3, ['content' => 'dos']);
+igual(200, $r->status, 'test_valor_upsert: segundo PATCH 200');
+igual([1, 'dos'], [$cuenta('custom_field_value', 'card_id = 1 AND custom_field_group_id = ? AND custom_field_id = ?', [$gb, $campoA]),
+    qv('SELECT content FROM custom_field_value WHERE card_id = 1 AND custom_field_group_id = ? AND custom_field_id = ?', [$gb, $campoA])], 'test_valor_upsert: una sola fila con el último content');
+igual($antesVal + 1, $cambios('customFieldValueUpdate'), 'test_valor_upsert: emite customFieldValueUpdate cada vez');
+igual(403, fx_llamar('PATCH', $ruta, 4, ['content' => 'z'])->status, 'test_valor_upsert: viewer 403');
+igual(404, fx_llamar('PATCH', $ruta, 6, ['content' => 'z'])->status, 'test_valor_upsert: sin acceso 404');
+igual(400, fx_llamar('PATCH', $ruta, 3, ['content' => str_repeat('a', 513)])->status, 'test_valor_upsert: content > 512 es 400');
+igual(400, fx_llamar('PATCH', $ruta, 3, [])->status, 'test_valor_upsert: falta content 400');
+
+// ---- test_valor_campo_de_otro_grupo_404 ----
+$r = fx_llamar('POST', '/api/boards/1/custom-field-groups', 3, ['position' => 262144, 'name' => 'Otro grupo']);
+$gOtro = $r->cuerpo['item']['id'];
+$r = fx_llamar('POST', "/api/custom-field-groups/$gOtro/custom-fields", 3, ['position' => 1, 'name' => 'Ajeno']);
+$campoOtro = $r->cuerpo['item']['id'];
+$r = fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:$gb:customFieldId:$campoOtro", 3, ['content' => 'x']);
+igual([404, 'Custom field not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_valor_campo_de_otro_grupo_404: campo de otro grupo');
+$r = fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:$gb:customFieldId:999999", 3, ['content' => 'x']);
+igual([404, 'Custom field not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_valor_campo_de_otro_grupo_404: campo inexistente');
+$r = fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:999999:customFieldId:$campoA", 3, ['content' => 'x']);
+igual([404, 'Custom field group not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_valor_campo_de_otro_grupo_404: grupo inexistente');
+fx_card(2, 3, 3, 'Otra', 65536);
+$r = fx_llamar('PATCH', "/api/cards/2/custom-field-values/customFieldGroupId:$gb:customFieldId:$campoA", 3, ['content' => 'x']);
+igual([404, 'Custom field group not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_valor_campo_de_otro_grupo_404: grupo de otro board');
+fx_card(3, 1, 1, 'Hermana', 131072);
+$r = fx_llamar('POST', '/api/cards/3/custom-field-groups', 3, ['position' => 1, 'name' => 'De tarjeta']);
+$gTarj = $r->cuerpo['item']['id'];
+$r = fx_llamar('POST', "/api/custom-field-groups/$gTarj/custom-fields", 3, ['position' => 1, 'name' => 'C']);
+$campoTarj = $r->cuerpo['item']['id'];
+igual(404, fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:$gTarj:customFieldId:$campoTarj", 3, ['content' => 'x'])->status, 'test_valor_campo_de_otro_grupo_404: grupo de otra tarjeta');
+igual(200, fx_llamar('PATCH', "/api/cards/3/custom-field-values/customFieldGroupId:$gTarj:customFieldId:$campoTarj", 3, ['content' => 'x'])->status, 'test_valor_campo_de_otro_grupo_404: grupo de la propia tarjeta');
+
+// ---- test_borrar_valor_inexistente_404 ----
+$rutaOtro = "/api/cards/1/custom-field-values/customFieldGroupId:$gOtro:customFieldId:$campoOtro";
+$r = fx_llamar('DELETE', $rutaOtro, 3);
+igual([404, 'Custom field value not found'], [$r->status, $r->cuerpo['message'] ?? null], 'test_borrar_valor_inexistente_404: 404');
+igual(403, fx_llamar('DELETE', $ruta, 4)->status, 'test_borrar_valor_inexistente_404: viewer 403');
+igual(404, fx_llamar('DELETE', $ruta, 6)->status, 'test_borrar_valor_inexistente_404: sin acceso 404');
+$r = fx_llamar('DELETE', $ruta, 3);
+igual([200, 'dos'], [$r->status, $r->cuerpo['item']['content'] ?? null], 'test_borrar_valor_inexistente_404: borrar existente');
+igual(1, $cambios('customFieldValueDelete'), 'test_borrar_valor_inexistente_404: emite customFieldValueDelete');
+igual(404, fx_llamar('DELETE', $ruta, 3)->status, 'test_borrar_valor_inexistente_404: de nuevo 404');
+
+// ---- borrar campo borra sus valores ----
+fx_llamar('PATCH', $ruta, 3, ['content' => 'otra vez']);
+igual(403, fx_llamar('DELETE', "/api/custom-fields/$campoA", 4)->status, 'test_campo_borrar: viewer 403');
+igual(404, fx_llamar('DELETE', "/api/custom-fields/$campoA", 6)->status, 'test_campo_borrar: sin acceso 404');
+$r = fx_llamar('DELETE', "/api/custom-fields/$campoA", 3);
+igual(200, $r->status, 'test_campo_borrar: 200');
+igual([0, 0], [$cuenta('custom_field', 'id = ?', [$campoA]), $cuenta('custom_field_value', 'custom_field_id = ?', [$campoA])], 'test_campo_borrar: borra el campo y sus valores');
+igual(1, $cambios('customFieldDelete'), 'test_campo_borrar: emite customFieldDelete');
+igual(404, fx_llamar('DELETE', "/api/custom-fields/$campoA", 3)->status, 'test_campo_borrar: de nuevo 404');
+igual(404, fx_llamar('DELETE', "/api/custom-fields/$campoBase", 3)->status, 'test_campo_borrar: base por no manager 404');
+igual(200, fx_llamar('DELETE', "/api/custom-fields/$campoBase", 2)->status, 'test_campo_borrar: base por manager 200');
+igual(0, $cuenta('custom_field_value', 'custom_field_id = ?', [$campoBase]), 'test_campo_borrar: borrar campo de base borra sus valores');
+
+// ---- test_mover_tarjeta_conserva_valores ----
+fx_llamar('PATCH', "/api/cards/1/custom-field-values/customFieldGroupId:$gb:customFieldId:$campoB", 3, ['content' => 'persiste']);
+$r = fx_llamar('PATCH', '/api/cards/1', 3, ['boardId' => '3', 'listId' => '3', 'position' => 65536]);
+igual(200, $r->status, 'test_mover_tarjeta_conserva_valores: mover 200');
+$r = fx_llamar('GET', '/api/cards/1', 3);
+igual(['persiste'], array_column($r->cuerpo['included']['customFieldValues'] ?? [], 'content'), 'test_mover_tarjeta_conserva_valores: se ve en la tarjeta');

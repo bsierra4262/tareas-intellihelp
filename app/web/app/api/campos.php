@@ -244,3 +244,207 @@ function api_grupo_campos_borrar(array $params): never {
     emitir_evento('customFieldGroupDelete', ['item' => $item, 'included' => incluidos_grupo_campos($camino)], null, $u, alcance_board_campos($camino));
     json(200, ['item' => $item]);
 }
+
+// ============================================================
+//  Campos (custom-fields/*.js) y sus valores en una tarjeta (custom-field-values/*.js)
+// ============================================================
+
+/** Campo de un grupo base o de un grupo de board/tarjeta: la fila y el camino hasta el proyecto; o null. */
+function camino_campo(string $id): ?array {
+    $c = q1('SELECT * FROM custom_field WHERE id = ?', [$id]);
+    if ($c === null) { return null; }
+    if ($c['base_custom_field_group_id'] !== null) {
+        $k = camino_grupo_base((string)$c['base_custom_field_group_id']);
+        return $k === null ? null : ['field' => $c, 'base' => $k['base'], 'project' => $k['project']];
+    }
+    $k = $c['custom_field_group_id'] === null ? null : camino_grupo_campos((string)$c['custom_field_group_id']);
+    return $k === null ? null : ['field' => $c, ...$k];
+}
+
+/** Avisa de las posiciones que se movieron al insertar o mover un campo. */
+function emitir_campos_reposicionados(array $reposiciones, array $alcance): void {
+    foreach ($reposiciones as $r) {
+        emitir_cambio('customFieldUpdate', ['item' => ['id' => (string)$r['id'], 'position' => $r['position']]], $alcance);
+    }
+}
+
+/** Alcance e `included` de los eventos de un campo, según viva en un grupo base o en uno de board/tarjeta. */
+function contexto_campo(array $camino): array {
+    if (isset($camino['base'])) {
+        return [alcance_proyecto_campos((string)$camino['project']['id']),
+            ['projects' => [presentar('project', $camino['project'])], 'baseCustomFieldGroups' => [presentar('base_custom_field_group', $camino['base'])]]];
+    }
+    return [alcance_board_campos($camino),
+        [...incluidos_grupo_campos($camino), 'customFieldGroups' => [presentar('custom_field_group', $camino['group'])]]];
+}
+
+/** Crea un campo en un grupo base ($enBase) o en un grupo de board/tarjeta: comparten todo salvo permisos y alcance. */
+function crear_campo(array $params, bool $enBase): never {
+    $u = usuario_api();
+    $clave = $enBase ? 'baseCustomFieldGroupId' : 'customFieldGroupId';
+    $in = leer_entrada($params, [
+        $clave => ['tipo' => 'id', 'requerido' => true],
+        'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
+        'name' => ['max' => 128, 'requerido' => true],
+        'showOnFrontOfCard' => ['tipo' => 'boolean'],
+    ]);
+    if ($enBase) {
+        $camino = camino_grupo_base($in[$clave]);
+        if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Base custom field group not found'); }
+        exigir_manager_campos($u, $camino['project'], 'Base custom field group not found');
+        $columna = 'base_custom_field_group_id';
+    } else {
+        $camino = camino_grupo_campos($in[$clave]);
+        if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Custom field group not found'); }
+        exigir_editor($u, (string)$camino['board']['id'], 'Custom field group not found');
+        $columna = 'custom_field_group_id';
+    }
+    [$alcance, $incluidos] = contexto_campo($camino);
+
+    $id = nuevo_id();
+    $reposiciones = [];
+    en_transaccion(function () use ($in, $id, $columna, $clave, &$reposiciones) {
+        $lugar = insertar_en_posicion((float)$in['position'], filas_en('custom_field', $columna, [$in[$clave]], 'position, id'));
+        aplicar_reposiciones('custom_field', $lugar['repositions']);
+        $reposiciones = $lugar['repositions'];
+        insertar_fila('custom_field', ['id' => $id, $columna => $in[$clave], 'position' => $lugar['position'],
+            'name' => $in['name'], 'show_on_front_of_card' => $in['showOnFrontOfCard'] ?? false]);
+    });
+    emitir_campos_reposicionados($reposiciones, $alcance);
+    $item = presentar('custom_field', q1('SELECT * FROM custom_field WHERE id = ?', [$id]));
+    emitir_evento('customFieldCreate', ['item' => $item, 'included' => $incluidos], null, $u, $alcance);
+    json(200, ['item' => $item]);
+}
+
+/** POST /api/base-custom-field-groups/:baseCustomFieldGroupId/custom-fields {position, name, showOnFrontOfCard?} */
+function api_campo_crear_en_base(array $params): never { crear_campo($params, true); }
+
+/** POST /api/custom-field-groups/:customFieldGroupId/custom-fields {position, name, showOnFrontOfCard?} */
+function api_campo_crear_en_grupo(array $params): never { crear_campo($params, false); }
+
+/** Campo con el permiso de quien pide: manager si es de una base; editor del board si es de un grupo. */
+function campo_con_permiso(array $u, string $id): array {
+    $camino = camino_campo($id);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Custom field not found'); }
+    if (isset($camino['base'])) {
+        exigir_manager_campos($u, $camino['project'], 'Custom field not found');
+    } else {
+        exigir_editor($u, (string)$camino['board']['id'], 'Custom field not found');
+    }
+    return $camino;
+}
+
+/** PATCH /api/custom-fields/:id {position?, name?, showOnFrontOfCard?} */
+function api_campo_actualizar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, [
+        'id' => ['tipo' => 'id', 'requerido' => true],
+        'position' => ['tipo' => 'number', 'min' => 0],
+        'name' => ['max' => 128, 'noVacio' => true],
+        'showOnFrontOfCard' => ['tipo' => 'boolean'],
+    ]);
+    $camino = campo_con_permiso($u, $in['id']);
+    $campo = $camino['field'];
+    [$alcance, $incluidos] = contexto_campo($camino);
+
+    $valores = array_intersect_key($in, array_flip(['position', 'name']));
+    if (isset($in['showOnFrontOfCard'])) { $valores['show_on_front_of_card'] = $in['showOnFrontOfCard']; }
+    $reposiciones = [];
+    $fila = en_transaccion(function () use ($campo, &$valores, &$reposiciones) {
+        if (isset($valores['position'])) {
+            $col = $campo['base_custom_field_group_id'] !== null ? 'base_custom_field_group_id' : 'custom_field_group_id';
+            $otros = array_values(array_filter(filas_en('custom_field', $col, [(string)$campo[$col]], 'position, id'),
+                fn($c) => (string)$c['id'] !== (string)$campo['id']));
+            $lugar = insertar_en_posicion((float)$valores['position'], $otros);
+            aplicar_reposiciones('custom_field', $lugar['repositions']);
+            $reposiciones = $lugar['repositions'];
+            $valores['position'] = $lugar['position'];
+        }
+        return actualizar_fila('custom_field', (string)$campo['id'], $valores);
+    });
+    emitir_campos_reposicionados($reposiciones, $alcance);
+    $item = presentar('custom_field', $fila);
+    emitir_evento('customFieldUpdate', ['item' => $item, 'included' => $incluidos],
+        ['item' => presentar('custom_field', $campo)], $u, $alcance);
+    json(200, ['item' => $item]);
+}
+
+/** DELETE /api/custom-fields/:id — borra también sus valores. */
+function api_campo_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['id' => ['tipo' => 'id', 'requerido' => true]]);
+    $camino = campo_con_permiso($u, $in['id']);
+    $campo = $camino['field'];
+    [$alcance, $incluidos] = contexto_campo($camino);
+
+    en_transaccion(function () use ($campo) {
+        borrar_en('custom_field_value', 'custom_field_id', [(string)$campo['id']]);
+        q('DELETE FROM custom_field WHERE id = ?', [$campo['id']]);
+    });
+    emitir_evento('customFieldDelete', ['item' => presentar('custom_field', $campo), 'included' => $incluidos], null, $u, $alcance);
+    json(200, ['item' => presentar('custom_field', $campo)]);
+}
+
+/** Entrada común de los valores: tarjeta con permiso de editor y grupo existente. Devuelve [usuario, entrada, camino, grupo]. */
+function valor_entrada(array $params, array $extra): array {
+    $u = usuario_api();
+    $in = leer_entrada($params, [
+        'cardId' => ['tipo' => 'id', 'requerido' => true],
+        'customFieldGroupId' => ['tipo' => 'id', 'requerido' => true],
+        'customFieldId' => ['tipo' => 'id', 'requerido' => true],
+        ...$extra,
+    ]);
+    $camino = camino_tarjeta($in['cardId']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Card not found'); }
+    exigir_editor($u, (string)$camino['board']['id'], 'Card not found');
+    $grupo = q1('SELECT * FROM custom_field_group WHERE id = ?', [$in['customFieldGroupId']]);
+    if ($grupo === null) { error_api(404, 'E_NOT_FOUND', 'Custom field group not found'); }
+    return [$u, $in, $camino, $grupo];
+}
+
+/** Lo que va en `included` de los eventos de un valor. */
+function incluidos_valor_campo(array $camino, array $grupo): array {
+    return ['projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $camino['board'])],
+        'lists' => [presentar('list', $camino['list'])], 'cards' => [presentar('card', $camino['card'])],
+        'customFieldGroups' => [presentar('custom_field_group', $grupo)]];
+}
+
+/** PATCH /api/cards/:cardId/custom-field-values/customFieldGroupId::customFieldGroupId[:]customFieldId::customFieldId {content} */
+function api_valor_campo_guardar(array $params): never {
+    [$u, $in, $camino, $grupo] = valor_entrada($params, ['content' => ['max' => 512, 'requerido' => true]]);
+    $tarjetaId = (string)$camino['card']['id'];
+    $esDelBoard = $grupo['board_id'] !== null && (string)$grupo['board_id'] === (string)$camino['board']['id'];
+    $esDeLaTarjeta = $grupo['board_id'] === null && (string)$grupo['card_id'] === $tarjetaId;
+    if (!$esDelBoard && !$esDeLaTarjeta) { error_api(404, 'E_NOT_FOUND', 'Custom field group not found'); }
+    $campo = q1('SELECT * FROM custom_field WHERE id = ?', [$in['customFieldId']]);
+    if ($campo === null) { error_api(404, 'E_NOT_FOUND', 'Custom field not found'); }
+    $coincide = $grupo['base_custom_field_group_id'] !== null
+        ? (string)$campo['base_custom_field_group_id'] === (string)$grupo['base_custom_field_group_id']
+        : (string)$campo['custom_field_group_id'] === (string)$grupo['id'];
+    if (!$coincide) { error_api(404, 'E_NOT_FOUND', 'Custom field not found'); }
+
+    // Upsert atómico por la clave única (card_id, custom_field_group_id, custom_field_id).
+    q('INSERT INTO custom_field_value (id, card_id, custom_field_group_id, custom_field_id, content, created_at)
+       VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
+       ON DUPLICATE KEY UPDATE content = VALUES(content), updated_at = UTC_TIMESTAMP(3)',
+        [nuevo_id(), $tarjetaId, $grupo['id'], $campo['id'], $in['content']]);
+    $item = presentar('custom_field_value', q1('SELECT * FROM custom_field_value WHERE card_id = ? AND custom_field_group_id = ? AND custom_field_id = ?',
+        [$tarjetaId, $grupo['id'], $campo['id']]));
+    $incluidos = incluidos_valor_campo($camino, $grupo) + ['customFields' => [presentar('custom_field', $campo)]];
+    emitir_evento('customFieldValueUpdate', ['item' => $item, 'included' => $incluidos], null, $u,
+        ['boards' => [(string)$camino['board']['id']], 'project' => null, 'users' => []]);
+    json(200, ['item' => $item]);
+}
+
+/** DELETE /api/cards/:cardId/custom-field-values/customFieldGroupId::customFieldGroupId[:]customFieldId::customFieldId */
+function api_valor_campo_borrar(array $params): never {
+    [$u, $in, $camino, $grupo] = valor_entrada($params, []);
+    $valor = q1('SELECT * FROM custom_field_value WHERE card_id = ? AND custom_field_group_id = ? AND custom_field_id = ?',
+        [$camino['card']['id'], $grupo['id'], $in['customFieldId']]);
+    if ($valor === null) { error_api(404, 'E_NOT_FOUND', 'Custom field value not found'); }
+    q('DELETE FROM custom_field_value WHERE id = ?', [$valor['id']]);
+    $item = presentar('custom_field_value', $valor);
+    emitir_evento('customFieldValueDelete', ['item' => $item, 'included' => incluidos_valor_campo($camino, $grupo)], null, $u,
+        ['boards' => [(string)$camino['board']['id']], 'project' => null, 'users' => []]);
+    json(200, ['item' => $item]);
+}

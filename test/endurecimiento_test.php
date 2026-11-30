@@ -16,7 +16,8 @@ fx_llamar('GET', '/api/projects', null);   // carga la tabla de rutas
 $vistas = 0; $sinAuth = [];
 foreach ($GLOBALS['_rutas'] as [$metodo, , $h, $patron]) {
     if (!str_starts_with($patron, '/api/')) { continue; }
-    $path = preg_replace('/(?<![A-Za-z_]):[A-Za-z_][A-Za-z0-9_]*/', '1', str_replace(['[:]', '::'], ['-', ':'], $patron));
+    // '::nombre' -> ':1'; '[:]' se protege con un marcador para que el ':nombre' siguiente se reemplace; al final el marcador vuelve a ':'.
+    $path = str_replace("\x01", ':', preg_replace('/:[A-Za-z_]\w*/', '1', str_replace('[:]', "\x01", preg_replace('/::[A-Za-z_]\w*/', ':1', $patron))));
     $_SERVER = ['REMOTE_ADDR' => '7.7.7.7', 'REQUEST_URI' => $path, 'REQUEST_METHOD' => $metodo];
     $_COOKIE = [];
     $GLOBALS['_cuerpo_request'] = null;

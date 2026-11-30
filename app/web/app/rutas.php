@@ -77,6 +77,12 @@ ruta('POST', '/api/cards/:cardId/custom-field-groups', 'api_grupo_campos_crear_e
 ruta('GET', '/api/custom-field-groups/:id', 'api_grupo_campos_ver');
 ruta('PATCH', '/api/custom-field-groups/:id', 'api_grupo_campos_actualizar');
 ruta('DELETE', '/api/custom-field-groups/:id', 'api_grupo_campos_borrar');
+ruta('POST', '/api/base-custom-field-groups/:baseCustomFieldGroupId/custom-fields', 'api_campo_crear_en_base');
+ruta('POST', '/api/custom-field-groups/:customFieldGroupId/custom-fields', 'api_campo_crear_en_grupo');
+ruta('PATCH', '/api/custom-fields/:id', 'api_campo_actualizar');
+ruta('DELETE', '/api/custom-fields/:id', 'api_campo_borrar');
+ruta('PATCH', '/api/cards/:cardId/custom-field-values/customFieldGroupId::customFieldGroupId[:]customFieldId::customFieldId', 'api_valor_campo_guardar');
+ruta('DELETE', '/api/cards/:cardId/custom-field-values/customFieldGroupId::customFieldGroupId[:]customFieldId::customFieldId', 'api_valor_campo_borrar');
 
 // Checklists
 ruta('POST', '/api/cards/:cardId/task-lists', 'api_lista_tareas_crear');
