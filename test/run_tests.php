@@ -24,6 +24,11 @@ require __DIR__ . '/lib/t.php';
 
 $archivos = glob(__DIR__ . '/*_test.php') ?: [];
 sort($archivos);
+// Filtro opcional: `bash bin/test.sh usuarios` corre solo los *usuarios*_test.php.
+$filtro = $argv[1] ?? '';
+if ($filtro !== '') {
+    $archivos = array_values(array_filter($archivos, fn($f) => str_contains(basename($f), $filtro)));
+}
 foreach ($archivos as $f) {
     echo "\n== " . basename($f) . " ==\n";
     try {

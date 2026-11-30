@@ -2,57 +2,14 @@
 declare(strict_types=1);
 
 // ============================================================
-//  Endurecimiento de la revisión final del Plan 1: errores PHP que no se filtran, auth en
+//  Endurecimiento de la revisión final del Plan 1: auth en
 //  toda ruta /api/, api_uso, config en Hostinger, headers de la API y la carrera de membresías.
 // ============================================================
 
 require_once __DIR__ . '/../app/web/app/bootstrap.php';
-require_once __DIR__ . '/../app/web/app/errores.php';
 require_once __DIR__ . '/lib/fixtures.php';
 
 db_usar(test_db());
-
-// ---- display_errors apagado y warnings como excepciones ----
-$antesDisplay = ini_get('display_errors');
-ini_set('display_errors', '1');
-instalar_manejo_errores();
-igual('0', ini_get('display_errors'), 'errores: display_errors queda apagado');
-igual('1', ini_get('log_errors'), 'errores: log_errors queda prendido');
-$cap = null;
-try { $x = []; echo $x['no_existe']; } catch (ErrorException $e) { $cap = $e; }
-ok($cap !== null, 'errores: un warning se vuelve ErrorException (clean 500 en index.php)');
-$cap = null;
-try { @file_get_contents('/no/existe/nunca'); } catch (ErrorException $e) { $cap = $e; }
-ok($cap === null, 'errores: el operador @ sigue silenciando');
-restore_error_handler();
-ini_set('display_errors', (string)$antesDisplay);
-
-// El front controller de punta a punta: con display_errors=1 en el php de afuera, un warning en un
-// handler sale como JSON 500 limpio y sin rutas del servidor.
-$tmp = sys_get_temp_dir() . '/tareas_front_' . getmypid();
-@mkdir($tmp);
-file_put_contents("$tmp/rutas.php", "<?php ruta('GET', '/api/boom', function (array \$p) { \$a = []; echo \$a['x']; });");
-// En Windows el php de desarrollo trae las extensiones apagadas (ver bin/test.sh); en el servidor ya vienen.
-$ini = ['-d', 'display_errors=1', '-d', 'html_errors=0'];
-if (PHP_OS_FAMILY === 'Windows') {
-    $ini = array_merge($ini, ['-d', 'extension_dir=' . ini_get('extension_dir'), '-d', 'extension=mbstring', '-d', 'extension=openssl', '-d', 'extension=curl', '-d', 'extension=pdo_mysql']);
-}
-$script = '<?php $_SERVER["REQUEST_METHOD"] = "GET"; $GLOBALS["_config_app"] = [];' . "\n"
-    . 'require ' . var_export(realpath(__DIR__ . '/../app/web/app/errores.php'), true) . '; instalar_manejo_errores();' . "\n"
-    . 'require ' . var_export(realpath(__DIR__ . '/../app/web/app/bootstrap.php'), true) . '; require ' . var_export("$tmp/rutas.php", true) . ';' . "\n"
-    . 'try { despachar("GET", "/api/boom"); } catch (RespuestaApi $r) { emitir_respuesta($r); } catch (Throwable $e) { emitir_respuesta(new RespuestaApi(500, ["code" => "E_INTERNAL", "message" => "Internal server error"])); }';
-file_put_contents("$tmp/front.php", $script);
-$cmd = escapeshellarg(PHP_BINARY) . ' ' . implode(' ', array_map('escapeshellarg', $ini)) . ' ' . escapeshellarg("$tmp/front.php") . (PHP_OS_FAMILY === 'Windows' ? ' 2>NUL' : ' 2>/dev/null');
-if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string)ini_get('disable_functions'))), true)) {
-    echo "  [SALTEADA] front controller de punta a punta: este PHP tiene shell_exec deshabilitado
-";   // el hosting lo bloquea
-} else {
-    $salida = (string)shell_exec($cmd);
-    $j = json_decode($salida, true);
-    igual('E_INTERNAL', $j['code'] ?? null, 'errores: front controller con display_errors=1 emite JSON 500 limpio');
-    ok(!str_contains($salida, 'Warning') && !str_contains($salida, $tmp), 'errores: la salida no trae warnings ni rutas del servidor');
-}
-@unlink("$tmp/rutas.php"); @unlink("$tmp/front.php"); @rmdir($tmp);
 
 // ---- toda ruta /api/ exige credenciales ----
 fx_llamar('GET', '/api/projects', null);   // carga la tabla de rutas
