@@ -21,6 +21,7 @@ export default {
     sesionVencida: 'Your session expired. Taking you to sign in again.',
     sinPermiso: 'You don’t have permission to do this.',
     noEncontrado: 'We couldn’t find what you’re looking for.',
+    mover: 'Couldn’t move it. It went back to where it was.',
   },
   pantalla: {
     espacio: 'Workspace',
@@ -84,6 +85,8 @@ export default {
     plegar: 'Show or hide the workspaces panel',
     ayuda: 'Show this list',
     vacio: 'No shortcuts on this screen.',
+    moverIzquierda: 'Move the focused card to the previous list',
+    moverDerecha: 'Move the focused card to the next list',
   },
   aviso: {
     deshacer: 'Undo',
@@ -361,5 +364,18 @@ export default {
     },
     archivar: 'Archive list',
     archivada: 'Archived list {nombre}.',
+  },
+  arrastre: {
+    mover: 'Move',
+    moverTarjeta: 'Move card {nombre}…',
+    moverTitulo: 'Move {nombre}',
+    lista: 'List',
+    posicion: 'Position',
+    tarjetaMovida: '{nombre}: list {lista}, position {posicion} of {total}.',
+    listaMovida: 'List {nombre}: position {posicion} of {total}.',
+    sinLista: 'There’s no other list that way.',
+    sinLugar: 'It’s already at the edge.',
+    moverListaIzquierda: 'Move list left',
+    moverListaDerecha: 'Move list right',
   },
 };

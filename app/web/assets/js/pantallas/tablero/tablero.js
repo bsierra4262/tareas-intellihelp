@@ -19,6 +19,7 @@ import { estiloFondo, aplicarFondo, selectorFondo } from './fondos.js';
 import { indiceTablero, alCambiarEtiquetas, etiquetasExpandidas } from './tarjeta_mini.js';
 import { crearColumna, editarEnLugar, idTemporal, esTemporal, mensajeError } from './lista.js';
 import { alternarEstrella } from '../inicio.js';
+import { activarArrastre } from './arrastre.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -142,7 +143,11 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
     board: () => store.estado.boards.get(boardId),
     listas: () => listasVisibles(store.estado, boardId),
     indice: () => indice ?? indiceTablero(store.estado),
+    // Arrastre (Task 7): "Mover…" en cada mini y correr la lista sin arrastrar.
+    decorarTarjeta: (li, d) => arrastre?.decorarTarjeta(li, d) ?? li,
+    moverLista: (listId, delta) => arrastre?.moverLista(listId, delta),
   };
+  let arrastre = null;
 
   // ---------- nombre del tablero ----------
   function pintarNombre(board) {
@@ -357,6 +362,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
 
   function pintar() {
     if (estadoCarga !== 'listo') return;
+    if (arrastre?.ocupado()) return; // Sortable tiene el DOM: se pinta al soltar (alTerminar)
     const estado = store.estado;
     const board = estado.boards.get(boardId);
     if (!board) { estadoCarga = 'noEncontrado'; pintarEstado(); return; }
@@ -366,6 +372,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
       enfocarTitulo = raiz.contains(document.activeElement);
       raiz.removeAttribute('aria-busy');
       vaciar(raiz).append(cabecera, lienzo);
+      arrastre ??= activarArrastre(lienzo, { store, boardId, puedeEditar: () => caps.editar, alTerminar: () => pintar() });
     }
     caps = capacidades(estado, boardId, usuario);
     fijarCapacidades(caps);
@@ -395,6 +402,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
     }
     botonAgregarLista.replaceChildren(icono('plus'), listas.length ? t('tablero.agregarOtraLista') : t('tablero.agregarLista'));
     lienzo.classList.toggle('tablero__lienzo--vacio', !listas.length);
+    arrastre.sincronizar();
   }
 
   /** Resuelve cuando cargarBase ya no está 'cargando' (los permisos necesitan los projectManagers). */
@@ -446,6 +454,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
 
   return () => {
     control.abort();
+    arrastre?.destruir();
     for (const fn of quitar) fn();
   };
 }

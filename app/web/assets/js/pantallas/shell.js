@@ -353,6 +353,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
       activo: !enFavoritos && abierto === b.id,
     });
 
+    const ordenables = []; // [ul, projectId] de los espacios que administra: sus tableros se arrastran (Task 7)
     const secciones = [
       h('ul', { class: 'lateral__lista', role: 'list' },
         enlace({ href: '/', texto: t('pantalla.inicio'), icono: 'house', activo: esActivo('inicio') }),
@@ -372,25 +373,40 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
           h('ul', { class: 'lateral__lista', role: 'list' }, favoritos.map((b) => filaTablero(b, { enFavoritos: true })))));
       }
       if (!espacios.length) secciones.push(h('p', { class: 'lateral__nota' }, t('shell.sinEspacios')));
-      espacios.forEach(({ proyecto, tableros }, i) => {
+      espacios.forEach(({ proyecto, tableros, esManager }, i) => {
         const idTitulo = `lateral-espacio-${i}`;
+        const ul = tableros.length ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map((b) => filaTablero(b))) : null;
+        if (ul && esManager) ordenables.push([ul, proyecto.id]);
         secciones.push(h('section', { class: 'lateral__seccion', 'aria-labelledby': idTitulo },
           h('h2', { class: 'lateral__titulo', id: idTitulo },
             h('a', {
               class: 'lateral__espacio', href: `/projects/${encodeURIComponent(proyecto.id)}`,
               'aria-current': esActivo('espacio', proyecto.id) ? 'page' : null,
             }, proyecto.name)),
-          tableros.length
-            ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map((b) => filaTablero(b)))
-            : h('p', { class: 'lateral__nota' }, t('shell.sinTableros'))));
+          ul ?? h('p', { class: 'lateral__nota' }, t('shell.sinTableros'))));
       });
     }
     vaciar(cuerpoLateral).append(...secciones);
+    ordenarLateral(ordenables);
     if (enfocado) {
       const iguales = [...cuerpoLateral.querySelectorAll('[href]')].filter((el) => el.getAttribute('href') === enfocado.href);
       (iguales[enfocado.indice] ?? iguales[0])?.focus();
     }
   }
+
+  // Arrastre de tableros (Task 7): Sortable se carga recién cuando hay un espacio que el usuario administra.
+  let quitarOrden = null;
+  let pedidoOrden = 0;
+  function ordenarLateral(pares) {
+    quitarOrden?.();
+    quitarOrden = null;
+    const n = ++pedidoOrden;
+    if (!pares.length) return;
+    import('./tablero/arrastre.js').then((m) => {
+      if (n === pedidoOrden) quitarOrden = m.ordenarTableros(store, pares);
+    }).catch((e) => console.error(e));
+  }
+  limpiar.push(() => { pedidoOrden++; quitarOrden?.(); });
 
   limpiar.push(store.suscribir(() => pintarLateral()));
   pintarLateral(true);

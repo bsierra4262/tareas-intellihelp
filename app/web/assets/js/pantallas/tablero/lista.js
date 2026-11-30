@@ -163,9 +163,23 @@ export function crearColumna(listaInicial, ctx) {
         ? { texto: t('lista.hacerAbierta'), icono: 'square', accion: () => cambiarTipo('active') }
         : { texto: t('lista.hacerCerrada'), icono: 'square-check-big', accion: () => cambiarTipo('closed') },
       { tipo: 'separador' },
+      ...moverListaItems(),
+      { tipo: 'separador' },
       { texto: t('lista.copiar'), icono: 'copy', accion: () => copiarLista() },
       { texto: t('lista.archivar'), icono: 'archive', accion: () => archivarLista() },
     ], { etiqueta: t('lista.acciones', { nombre: lista.name }) });
+  }
+
+  /** Correr la lista un lugar sin arrastrar (Task 7). */
+  function moverListaItems() {
+    if (!ctx.moverLista) return [];
+    const todas = ctx.listas().filter((l) => !esTemporal(l.id)).map((l) => l.id);
+    const i = todas.indexOf(id);
+    return [
+      { texto: t('arrastre.moverListaIzquierda'), icono: 'arrow-left', deshabilitado: i <= 0, accion: () => ctx.moverLista(id, -1) },
+      { texto: t('arrastre.moverListaDerecha'), icono: 'arrow-right', deshabilitado: i < 0 || i >= todas.length - 1,
+        accion: () => ctx.moverLista(id, 1) },
+    ];
   }
 
   async function ordenar(fieldName, order) {
@@ -433,11 +447,11 @@ export function crearColumna(listaInicial, ctx) {
     // Cada mini se rearma sólo si cambió lo que muestra (la clave incluye la firma).
     const items = tarjetas.map((card) => {
       const d = datosTarjeta(estado, card, { ahora: comun.ahora, indice: comun.indice, edades: comun.edades });
-      return { d, clave: `${card.id}\u0000${JSON.stringify(d)}` };
+      return { d, clave: `${card.id}\u0000${caps.editar}\u0000${JSON.stringify(d)}` };
     });
     const activo = ul.contains(document.activeElement) ? document.activeElement : null;
     const pista = activo ? { card: activo.closest('[data-card-id]')?.dataset.cardId, clase: activo.className } : null;
-    reconciliar(ul, items, (x) => x.clave, (x) => tarjetaMini(x.d));
+    reconciliar(ul, items, (x) => x.clave, (x) => (ctx.decorarTarjeta ? ctx.decorarTarjeta(tarjetaMini(x.d), x.d) : tarjetaMini(x.d)));
     if (pista && !activo.isConnected) { // la mini enfocada se rearmó: el foco pasa a la nueva
       const li = [...ul.children].find((x) => x.dataset.cardId === pista.card);
       const nuevo = li && ([...li.querySelectorAll('a, button')].find((x) => x.className === pista.clase) ?? li.querySelector('a'));

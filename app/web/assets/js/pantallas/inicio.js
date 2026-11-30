@@ -10,6 +10,7 @@ import { POS_GAP } from '../nucleo/posiciones.js';
 import { recientes as idsRecientes } from '../nucleo/recientes.js';
 import { datosLateral } from './shell.js';
 import { estiloFondo, aplicarFondo } from './tablero/fondos.js';
+import { ordenarTableros } from './tablero/arrastre.js';
 
 /**
  * Datos de Inicio (puro). Sólo tableros que el usuario ve (permisos.js), por `position`; espacios favoritos de
@@ -222,9 +223,14 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
       secciones.push(det);
     }
     pintarConFoco(cuerpo, secciones);
+    // Arrastre de tableros dentro de cada espacio que el usuario administra (Task 7).
+    quitarOrden?.();
+    quitarOrden = ordenarTableros(store, d.espacios.filter((e) => e.esManager).map((e) => [
+      document.getElementById(`inicio-espacio-${e.proyecto.id}`)?.closest('.grupo')?.querySelector('.mosaicos'), e.proyecto.id]));
   }
 
-  const quitar = [store.suscribir(pintar), alCambiarCarga(pintar)];
+  let quitarOrden = null;
+  const quitar = [store.suscribir(pintar), alCambiarCarga(pintar), () => quitarOrden?.()];
   pintar();
   return () => { for (const fn of quitar) fn(); };
 }

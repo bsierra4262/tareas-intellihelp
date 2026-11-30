@@ -1,0 +1,68 @@
+/* Arrastrar y soltar (Task 7): tarjetas, listas y tableros con SortableJS (modo fallback: mismo arrastre con mouse
+   y con el dedo). Clases que pone arrastre.js: .arrastre--elegido (lo que se agarró), .arrastre--hueco (el lugar
+   donde va a caer) y .arrastre--copia (la copia que sigue al puntero, en <body>); .arrastrando va en <html>. */
+
+.arrastrando,
+.arrastrando * { cursor: grabbing !important; user-select: none; }
+
+/* El hueco: el elemento en su lugar nuevo, como un molde punteado. */
+.arrastre--hueco {
+  opacity: 1 !important;
+  box-shadow: none !important;
+  outline: 2px dashed var(--borde-fuerte);
+  outline-offset: -2px;
+  background: var(--columna) !important;
+}
+.arrastre--hueco > * { visibility: hidden; }
+
+/* La copia que sigue al puntero (Sortable le pone posición y tamaño). */
+.arrastre--copia {
+  opacity: 1 !important;
+  box-shadow: 0 0 0 1px var(--borde-control), var(--sombra) !important;
+  rotate: 2deg;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arrastre--copia { rotate: none; }
+}
+.mosaico.arrastre--copia,
+.lateral__lista > li.arrastre--copia { list-style: none; }
+.lateral__lista > li.arrastre--copia { background: var(--superficie); border-radius: var(--radio-sm); }
+
+/* Toque largo: sin el menú del enlace ni la selección de texto de iOS / Android. */
+.tarjeta-mini,
+.tablero__listas .lista__cabecera,
+.mosaico,
+.lateral__lista > li { -webkit-touch-callout: none; }
+.tablero:not(.tablero--lector) .tarjeta-mini { user-select: none; }
+
+/* Botón "Mover…" de la mini: arriba a la derecha, aparece al apuntar o con foco adentro. */
+.tarjeta-mini__mover {
+  position: absolute;
+  z-index: 1; /* encima del enlace estirado */
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto-2);
+  opacity: 0;
+}
+.tarjeta-mini__mover .icono { width: 16px; height: 16px; }
+.tarjeta-mini:hover .tarjeta-mini__mover,
+.tarjeta-mini:focus-within .tarjeta-mini__mover { opacity: 1; }
+.tarjeta-mini__mover:hover { background: var(--fondo); color: var(--texto); }
+.tarjeta-mini__mover:focus-visible { opacity: 1; outline: 2px solid var(--acento-texto); outline-offset: 1px; }
+.arrastrando .tarjeta-mini__mover { opacity: 0; }
+
+/* En táctil no hay hover: el botón queda a la vista y con 40 px de objetivo (el dibujo sigue chico). */
+@media (hover: none) {
+  .tarjeta-mini__mover { opacity: 1; border-color: transparent; background: transparent; }
+  .tarjeta-mini__mover::before { content: ""; position: absolute; inset: -6px; }
+  .tarjeta-mini:has(> .tarjeta-mini__mover) .tarjeta-mini__cuerpo { padding-right: 2.25rem; }
+}

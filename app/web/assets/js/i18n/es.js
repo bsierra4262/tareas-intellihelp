@@ -21,6 +21,7 @@ export default {
     sesionVencida: 'Tu sesión venció. Te llevamos a ingresar de nuevo.',
     sinPermiso: 'No tenés permiso para hacer esto.',
     noEncontrado: 'No encontramos lo que buscás.',
+    mover: 'No se pudo mover. Volvió a su lugar.',
   },
   pantalla: {
     espacio: 'Espacio de trabajo',
@@ -84,6 +85,8 @@ export default {
     plegar: 'Mostrar u ocultar el panel de espacios',
     ayuda: 'Ver esta lista',
     vacio: 'No hay atajos en esta pantalla.',
+    moverIzquierda: 'Pasar la tarjeta enfocada a la lista anterior',
+    moverDerecha: 'Pasar la tarjeta enfocada a la lista siguiente',
   },
   aviso: {
     deshacer: 'Deshacer',
@@ -361,5 +364,18 @@ export default {
     },
     archivar: 'Archivar la lista',
     archivada: 'Se archivó la lista {nombre}.',
+  },
+  arrastre: {
+    mover: 'Mover',
+    moverTarjeta: 'Mover la tarjeta {nombre}…',
+    moverTitulo: 'Mover {nombre}',
+    lista: 'Lista',
+    posicion: 'Posición',
+    tarjetaMovida: '{nombre}: lista {lista}, posición {posicion} de {total}.',
+    listaMovida: 'Lista {nombre}: posición {posicion} de {total}.',
+    sinLista: 'No hay otra lista para ese lado.',
+    sinLugar: 'Ya está en el borde.',
+    moverListaIzquierda: 'Mover la lista a la izquierda',
+    moverListaDerecha: 'Mover la lista a la derecha',
   },
 };
