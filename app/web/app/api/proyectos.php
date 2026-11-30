@@ -5,6 +5,7 @@ require_once __DIR__ . '/comun.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/escritura.php';
+require_once __DIR__ . '/../eventos.php';
 
 // ============================================================
 //  GET /api/projects — proyectos accesibles del usuario (api/controllers/projects/index.js de Planka).
@@ -100,8 +101,10 @@ function api_proyecto_crear(array $params): never {
         }
         return q1('SELECT * FROM project WHERE id = ?', [$proyectoId]);
     });
+    $item = presentar('project', $proyecto);
+    emitir_evento('projectCreate', ['item' => $item], null, $u, ['boards' => [], 'project' => $proyectoId, 'users' => []]);
     json(200, [
-        'item' => presentar('project', $proyecto),
+        'item' => $item,
         'included' => ['projectManagers' => [presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$managerId]))]],
     ]);
 }
@@ -130,5 +133,7 @@ function api_proyecto_borrar(array $params): never {
         q('DELETE FROM project WHERE id = ?', [$in['id']]);
     });
     // Las imágenes de fondo dejan su uploaded_file sin referencia: la limpieza de archivos es de otro plan.
-    json(200, ['item' => presentar('project', $proyecto)]);
+    $item = presentar('project', $proyecto);
+    emitir_evento('projectDelete', ['item' => $item], null, $u, ['boards' => [], 'project' => $in['id'], 'users' => []]);
+    json(200, ['item' => $item]);
 }

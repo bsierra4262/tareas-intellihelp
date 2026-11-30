@@ -5,6 +5,7 @@ require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/../acciones.php';
+require_once __DIR__ . '/../eventos.php';
 
 // ============================================================
 //  Membresías: de proyecto (project-managers), de board (board-memberships) y de tarjeta
@@ -32,7 +33,11 @@ function api_project_manager_crear(array $params): never {
     $id = nuevo_id();
     o_409_si_duplicado(fn() => insertar_fila('project_manager', ['id' => $id, 'project_id' => $in['projectId'], 'user_id' => $in['userId']]),
         'User already project manager');
-    json(200, ['item' => presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$id]))]);
+    $item = presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$id]));
+    emitir_evento('projectManagerCreate', ['item' => $item, 'included' => [
+        'users' => [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)],
+    ]], null, $u, ['boards' => [], 'project' => $in['projectId'], 'users' => []]);
+    json(200, ['item' => $item]);
 }
 
 /** POST /api/boards/:boardId/board-memberships */
@@ -52,7 +57,8 @@ function api_board_membership_crear(array $params): never {
     if (!in_array($u['role'], ['admin', 'projectOwner'], true) && $in['userId'] !== (string)$u['id']) {
         error_api(403, 'E_FORBIDDEN', 'Not enough rights');
     }
-    if (usuario_activo($in['userId']) === null) { error_api(404, 'E_NOT_FOUND', 'User not found'); }
+    $usuario = usuario_activo($in['userId']);
+    if ($usuario === null) { error_api(404, 'E_NOT_FOUND', 'User not found'); }
     if (membresia_board($in['userId'], $in['boardId']) !== null) { error_api(409, 'E_CONFLICT', 'User already board member'); }
 
     // editor: canComment siempre null; viewer: false salvo que lo pidan
@@ -60,7 +66,11 @@ function api_board_membership_crear(array $params): never {
     $id = nuevo_id();
     o_409_si_duplicado(fn() => insertar_fila('board_membership', ['id' => $id, 'project_id' => $board['project_id'], 'board_id' => $board['id'],
         'user_id' => $in['userId'], 'role' => $in['role'], 'can_comment' => $puedeComentar]), 'User already board member');
-    json(200, ['item' => presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$id]))]);
+    $item = presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$id]));
+    emitir_evento('boardMembershipCreate', ['item' => $item, 'included' => [
+        'users' => [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)], 'boards' => [presentar('board', $board)],
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => (string)$proyecto['id'], 'users' => []]);
+    json(200, ['item' => $item]);
 }
 
 /** POST /api/cards/:cardId/card-memberships */
@@ -69,7 +79,7 @@ function api_card_membership_crear(array $params): never {
     $in = leer_entrada($params, ['cardId' => ['tipo' => 'id', 'requerido' => true], 'userId' => ['tipo' => 'id', 'requerido' => true]]);
     $camino = camino_tarjeta($in['cardId']);
     if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Card not found'); }
-    ['card' => $tarjeta, 'list' => $lista, 'board' => $board] = $camino;
+    ['card' => $tarjeta, 'list' => $lista, 'board' => $board, 'project' => $proyecto] = $camino;
     exigir_editor($u, (string)$board['id'], 'Card not found');
 
     // Sólo se asigna a miembros del board: cualquier otro es "User not found" (así lo espera ITHOS).
@@ -90,9 +100,14 @@ function api_card_membership_crear(array $params): never {
             insertar_fila('card_subscription', ['id' => $subId, 'card_id' => $in['cardId'], 'user_id' => $in['userId'], 'is_permanent' => 0]);
         }
     }), 'User already card member');
+    $item = presentar('card_membership', q1('SELECT * FROM card_membership WHERE id = ?', [$id]));
+    emitir_evento('cardMembershipCreate', ['item' => $item, 'included' => [
+        'users' => [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)], 'boards' => [presentar('board', $board)],
+        'lists' => [presentar('list', $lista)], 'cards' => [presentar('card', $tarjeta)],
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => null, 'users' => []]);
     registrar_accion($in['cardId'], (string)$u['id'], 'addMemberToCard', [
         'user' => ['id' => (string)$usuario['id'], 'name' => $usuario['name']],
         'card' => ['name' => $tarjeta['name']],
     ], (string)$board['id']);
-    json(200, ['item' => presentar('card_membership', q1('SELECT * FROM card_membership WHERE id = ?', [$id]))]);
+    json(200, ['item' => $item]);
 }

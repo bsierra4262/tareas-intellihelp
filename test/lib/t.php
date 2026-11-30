@@ -38,7 +38,7 @@ function test_db_nombre_valido(string $nombre): bool {
 /**
  * Conexión a la base de pruebas `tareas_test` de la MariaDB local
  * (127.0.0.1:3307, root sin clave; ver bin/mariadb-dev.ps1).
- * La recrea vacía en cada llamada y le carga app/db/schema.sql si existe.
+ * La recrea vacía en cada llamada y le carga app/db/schema.sql si existe, más las migraciones.
  * Si no hay servidor o falta pdo_mysql NO saltea: tira una excepción clara,
  * así la falla se ve en la corrida y no pasa por verde sin probar nada.
  */
@@ -83,6 +83,9 @@ function test_db(): PDO {
         // Sentencia por sentencia: un exec() multi-sentencia ignora errores después de la primera.
         require_once __DIR__ . '/../../app/web/app/db.php';
         db_cargar_script($pdo, (string)file_get_contents($schema));
+        // Encima, las migraciones de esquema (app/db/migraciones), igual que en el servidor.
+        require_once __DIR__ . '/../../app/web/app/migraciones.php';
+        aplicar_migraciones($pdo);
     }
     return $pdo;
 }

@@ -6,6 +6,7 @@ require_once __DIR__ . '/listas.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/../acciones.php';
+require_once __DIR__ . '/../eventos.php';
 
 // ============================================================
 //  Tarjetas (api/controllers/cards/{create,update}.js y helpers cards/* de Planka):
@@ -75,9 +76,13 @@ function api_tarjeta_crear(array $params): never {
         }
         return q1('SELECT * FROM card WHERE id = ?', [$cardId]);
     });
+    $item = presentar('card', $tarjeta);
+    emitir_evento('cardCreate', ['item' => $item, 'included' => [
+        'projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $board)], 'lists' => [presentar('list', $lista)],
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => null, 'users' => []]);
     registrar_accion($cardId, (string)$u['id'], 'createCard',
         ['card' => ['name' => $tarjeta['name']], 'list' => lista_para_accion($lista)], (string)$board['id']);
-    json(200, ['item' => presentar('card', $tarjeta)]);
+    json(200, ['item' => $item]);
 }
 
 /**
@@ -106,12 +111,13 @@ function api_tarjeta_actualizar(array $params): never {
 
     // Board destino: hay que ser editor ahí también
     $boardNuevo = null;
+    $proyectoNuevo = null;
     if (isset($in['boardId'])) {
         $c = camino_board($in['boardId']);
         if ($c === null) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
         exigir_editor($u, $in['boardId'], 'Board not found');
         // Entre proyectos Planka además resuelve los grupos de campos base; acá se trata igual que dentro del proyecto (ver informe).
-        if ((string)$c['board']['id'] !== (string)$board['id']) { $boardNuevo = $c['board']; }
+        if ((string)$c['board']['id'] !== (string)$board['id']) { $boardNuevo = $c['board']; $proyectoNuevo = $c['project']; }
     }
     $listaNueva = null;
     if (isset($in['listId'])) {
@@ -195,6 +201,19 @@ function api_tarjeta_actualizar(array $params): never {
         return q1('SELECT * FROM card WHERE id = ?', [$tarjeta['id']]);
     });
 
+    // cardUpdate como Planka: solo si cambió algo más que isSubscribed. Al cambiar de board avisa al viejo y al nuevo.
+    $item = presentar('card', $fila);
+    if (array_diff(array_keys($in), ['id', 'isSubscribed']) !== []) {
+        $boards = array_values(array_unique([(string)$board['id'], (string)$fila['board_id']]));
+        emitir_evento('cardUpdate', ['item' => $item, 'included' => [
+            'projects' => [presentar('project', $proyectoNuevo ?? $camino['project'])],
+            'boards' => [presentar('board', $boardNuevo ?? $board)],
+            'lists' => [presentar('list', $listaNueva ?? $lista)],
+        ]], ['item' => presentar('card', $tarjeta), 'included' => [
+            'projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $board)], 'lists' => [presentar('list', $lista)],
+        ]], $u, ['boards' => $boards, 'project' => null, 'users' => []]);
+    }
+
     // Igual que Planka: moveCard sólo al cambiar de lista dentro del mismo board (al cambiar de board
     // Planka deja un "TODO: add transfer action" y no registra nada).
     if ($listaNueva !== null && $boardNuevo === null) {
@@ -204,7 +223,7 @@ function api_tarjeta_actualizar(array $params): never {
             'toList' => lista_para_accion($listaNueva),
         ], (string)$fila['board_id']);
     }
-    json(200, ['item' => presentar('card', $fila)]);
+    json(200, ['item' => $item]);
 }
 
 /**

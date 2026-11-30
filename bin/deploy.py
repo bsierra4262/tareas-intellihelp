@@ -13,6 +13,9 @@ que por ahora NO existe: el corte es el Plan 5).
     python bin/deploy.py config --pruebas     sube app/server-config/tareas-pruebas.php a
                                               ~/tareas_config/tareas-nuevo.php (600)
     python bin/deploy.py schema --pruebas     importa app/db/schema.sql en una base VACIA
+                                              y despues aplica las migraciones
+    python bin/deploy.py migrar --pruebas     sube y corre bin/migrar_esquema.php: aplica las
+                                              migraciones de app/db/migraciones que falten
     python bin/deploy.py check --pruebas      php -l de todo lo desplegado
     python bin/deploy.py test --pruebas       sube test/ y corre las baterias en el servidor
                                               (contra la base de TESTS, nunca la de pruebas)
@@ -86,6 +89,7 @@ OPCIONES = {
     "app":           {"--volver"},
     "config":        set(),
     "schema":        set(),
+    "migrar":        set(),
     "test":          set(),
     "check":         set(),
     "run":           set(),
@@ -467,7 +471,29 @@ def cmd_schema(cli) -> None:
         rc, _ = ejecutar(cli, f"{mysql} < {shlex.quote(remoto)} && echo OK")
     finally:
         ejecutar(cli, f"rm -f {shlex.quote(opciones)} {shlex.quote(remoto)}", silencioso=True)
+    if rc == 0:
+        rc = correr_migraciones(cli)
     sys.exit(rc)
+
+
+def correr_migraciones(cli) -> int:
+    """Sube bin/migrar_esquema.php, el codigo que usa y app/db/migraciones a
+    ~/tareas_herramientas/<destino> y lo corre con la config del destino.
+    Devuelve el codigo de salida."""
+    herr = f"{HOME}/tareas_herramientas/{DESTINO}"
+    sftp = cli.open_sftp()
+    mkdirs(sftp, herr + "/bin")
+    sftp.put(str(RAIZ / "bin" / "migrar_esquema.php"), herr + "/bin/migrar_esquema.php")
+    subir_arbol_callado(sftp, RAIZ / "app" / "web" / "app", herr + "/app/web/app")
+    subir_arbol_callado(sftp, RAIZ / "app" / "db" / "migraciones", herr + "/app/db/migraciones")
+    sftp.close()
+    cfg = f"{CONFDIR}/{DESTINOS[DESTINO]['config_remoto']}"
+    rc, _ = ejecutar(cli, f"TAREAS_CONFIG={shlex.quote(cfg)} php {shlex.quote(herr + '/bin/migrar_esquema.php')}")
+    return rc
+
+
+def cmd_migrar(cli) -> None:
+    sys.exit(correr_migraciones(cli))
 
 
 def cmd_test(cli) -> None:
@@ -593,6 +619,8 @@ def main(argv=None) -> None:
             cmd_config(cli)
         elif accion == "schema":
             cmd_schema(cli)
+        elif accion == "migrar":
+            cmd_migrar(cli)
         elif accion == "test":
             cmd_test(cli)
         elif accion == "check":

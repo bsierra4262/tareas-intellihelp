@@ -11,7 +11,9 @@ $planka = ['action','attachment','background_image','base_custom_field_group','b
     'label','list','migration','migration_lock','notification','notification_service','project',
     'project_favorite','project_manager','session','storage_usage','task','task_list','uploaded_file',
     'user_account','webhook'];
-$propias = ['id_secuencia', 'api_falla', 'api_uso'];
+$propias = ['id_secuencia', 'api_falla', 'api_uso',
+    // Migración 001 (servicios)
+    'esquema_version', 'cambio', 'webhook_envio', 'correo_cola', 'servicio_envio', 'recordatorio_enviado', 'cron_estado'];
 
 $hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
     ->fetchAll(PDO::FETCH_COLUMN);
@@ -19,7 +21,7 @@ sort($hay);
 $esperadas = array_merge($planka, $propias);
 sort($esperadas);
 igual(34, count($planka), 'test_schema_34_tablas: la lista de Planka tiene 34');
-igual($esperadas, $hay, 'test_schema_34_tablas: están las 34 de Planka y las 3 propias');
+igual($esperadas, $hay, 'test_schema_34_tablas: están las 34 de Planka y las propias (schema.sql + migraciones)');
 
 igual('0', (string)$pdo->query('SELECT v FROM id_secuencia')->fetchColumn(), 'schema: id_secuencia arranca en 0');
 igual(1, (int)$pdo->query('SELECT COUNT(*) FROM id_secuencia')->fetchColumn(), 'schema: id_secuencia tiene una sola fila');

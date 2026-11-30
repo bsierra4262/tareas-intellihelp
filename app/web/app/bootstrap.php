@@ -15,6 +15,7 @@ require_once __DIR__ . '/presentar.php';
 require_once __DIR__ . '/auth_api.php';
 require_once __DIR__ . '/sesion.php';
 require_once __DIR__ . '/oidc.php';
+require_once __DIR__ . '/eventos.php';
 
 /** Config de la app (cacheada). Sin archivo devuelve []. */
 function config_app(): array {

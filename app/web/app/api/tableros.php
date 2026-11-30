@@ -6,6 +6,7 @@ require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/tarjetas.php';
+require_once __DIR__ . '/../eventos.php';
 
 // ============================================================
 //  GET /api/boards/:id — el board con todo lo que cuelga (api/controllers/boards/show.js de Planka).
@@ -84,7 +85,8 @@ function api_tablero_crear(array $params): never {
         'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
         'name' => ['max' => 128, 'requerido' => true],
     ]);
-    if (q1('SELECT id FROM project WHERE id = ?', [$in['projectId']]) === null || !es_manager((string)$u['id'], $in['projectId'])) {
+    $proyecto = q1('SELECT * FROM project WHERE id = ?', [$in['projectId']]);
+    if ($proyecto === null || !es_manager((string)$u['id'], $in['projectId'])) {
         error_api(404, 'E_NOT_FOUND', 'Project not found');
     }
 
@@ -100,9 +102,13 @@ function api_tablero_crear(array $params): never {
         insertar_fila('list', ['id' => $archivoId, 'board_id' => $boardId, 'type' => 'archive']);
         insertar_fila('list', ['id' => $papeleraId, 'board_id' => $boardId, 'type' => 'trash']);
     });
+    $item = presentar('board', q1('SELECT * FROM board WHERE id = ?', [$boardId]));
+    $membresia = presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$membresiaId]));
+    emitir_evento('boardCreate', ['item' => $item, 'included' => ['projects' => [presentar('project', $proyecto)], 'boardMemberships' => [$membresia]]],
+        null, $u, ['boards' => [$boardId], 'project' => $in['projectId'], 'users' => []]);
     json(200, [
-        'item' => presentar('board', q1('SELECT * FROM board WHERE id = ?', [$boardId])),
-        'included' => ['boardMemberships' => [presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$membresiaId]))]],
+        'item' => $item,
+        'included' => ['boardMemberships' => [$membresia]],
     ]);
 }
 
@@ -136,5 +142,8 @@ function api_tablero_borrar(array $params): never {
         q('UPDATE action SET board_id = NULL WHERE board_id = ?', [$in['id']]);
         q('DELETE FROM board WHERE id = ?', [$in['id']]);
     });
-    json(200, ['item' => presentar('board', $board)]);
+    $item = presentar('board', $board);
+    emitir_evento('boardDelete', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])]]], null, $u,
+        ['boards' => [$in['id']], 'project' => (string)$camino['project']['id'], 'users' => []]);
+    json(200, ['item' => $item]);
 }

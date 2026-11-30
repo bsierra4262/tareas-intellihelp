@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
+require_once __DIR__ . '/../eventos.php';
 
 // ============================================================
 //  Listas (api/controllers/lists/{create,update}.js de Planka).
@@ -39,7 +40,10 @@ function api_lista_crear(array $params): never {
         insertar_fila('list', ['id' => $id, 'board_id' => $in['boardId'], 'type' => $in['type'],
             'position' => $lugar['position'], 'name' => $in['name']]);
     });
-    json(200, ['item' => presentar('list', q1('SELECT * FROM list WHERE id = ?', [$id]))]);
+    $item = presentar('list', q1('SELECT * FROM list WHERE id = ?', [$id]));
+    emitir_evento('listCreate', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $camino['board'])]]],
+        null, $u, ['boards' => [$in['boardId']], 'project' => null, 'users' => []]);
+    json(200, ['item' => $item]);
 }
 
 /**
@@ -83,5 +87,8 @@ function api_lista_actualizar(array $params): never {
         }
         return $fila;
     });
-    json(200, ['item' => presentar('list', $fila)]);
+    $item = presentar('list', $fila);
+    emitir_evento('listUpdate', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $camino['board'])]]],
+        ['item' => presentar('list', $lista)], $u, ['boards' => [(string)$lista['board_id']], 'project' => null, 'users' => []]);
+    json(200, ['item' => $item]);
 }
