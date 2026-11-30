@@ -83,3 +83,23 @@ test('markdownAHtml: Markdown de verdad, sin HTML del usuario y con casillas com
   // Un salto de línea simple es un salto (como en los comentarios de Planka).
   assert.ok(markdownAHtml('a\nb', marked).includes('<br>'));
 });
+
+test('markdownAHtml: las comillas del alt de una imagen no salen del atributo y una mención ahí es texto', () => {
+  const html = markdownAHtml('![a"b onerror=x](https://x.test/y.png)', marked);
+  assert.ok(html.includes('alt="a&quot;b onerror=x"'), html);
+  const conMencion = markdownAHtml('![hola @[Ana "x"](2)](https://x.test/y.png)', marked);
+  assert.ok(conMencion.includes('alt="hola @Ana &quot;x&quot;"'), conMencion);
+  assert.ok(!conMencion.includes('<span'), conMencion);
+  // Y una mención fuera de la imagen sigue siendo mención.
+  assert.ok(markdownAHtml('![i](https://x.test/y.png) @[Bo](3)', marked).includes('data-user-id="3"'));
+});
+
+test('markdownAHtml: una mención en el título de un enlace no rompe el enlace', () => {
+  const html = markdownAHtml('[link](https://x.test "titulo @[Ana](2)") y @[Bo](3)', marked);
+  assert.ok(html.includes('<a href="https://x.test" title="titulo @Ana">link</a>'), html);
+  assert.ok(html.includes('<span class="mencion" data-user-id="3">@Bo</span>'), html);
+  const simple = markdownAHtml("[l](https://x.test 'de @[Ana](2)')", marked);
+  assert.ok(simple.includes('title="de @Ana"'), simple);
+  // En el código no cambia nada.
+  assert.ok(markdownAHtml('`[l](u "t @[Ana](2)")`', marked).includes('@[Ana](2)'));
+});

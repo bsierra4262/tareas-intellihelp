@@ -54,15 +54,38 @@ function prepararTexto(texto, conMenciones) {
   return fuera + escaparTexto(texto.slice(desde));
 }
 
-/** Una línea fuera de bloques ```: las menciones no se convierten dentro de `código` (sólo se escapa). */
+// Lo que no lleva menciones como <span>: `código` (grupo 1) y el título "…" o '…' de un enlace o imagen
+// `](destino "título")` (grupo 2: las comillas del <span> cortarían el título y el enlace no se armaría).
+const SIN_MENCIONES = /(`+)[^`]*?(?:`(?!\1)[^`]*?)*\1(?!`)|(?<=\]\(\s*(?:<[^<>\n]*>|[^\s()<>]+)\s+)("[^"\n]*"|'[^'\n]*')(?=\s*\))/g;
+
+/**
+ * Una línea fuera de bloques ```: las menciones no se convierten dentro de `código` (sólo se escapa); en el título
+ * de un enlace quedan como texto `@Nombre`.
+ */
 function prepararLinea(linea) {
   let fuera = '';
   let desde = 0;
-  for (const m of linea.matchAll(/(`+)[^`]*?(?:`(?!\1)[^`]*?)*\1(?!`)/g)) {
-    fuera += prepararTexto(linea.slice(desde, m.index), true) + prepararTexto(m[0], false);
+  for (const m of linea.matchAll(SIN_MENCIONES)) {
+    const tramo = m[2] === undefined ? m[0] : textoMenciones(m[0]).texto;
+    fuera += prepararTexto(linea.slice(desde, m.index), true) + prepararTexto(tramo, false);
     desde = m.index + m[0].length;
   }
   return fuera + prepararTexto(linea.slice(desde), true);
+}
+
+/** Renderer de marked con el alt de las imágenes seguro: menciones como texto y comillas escapadas. */
+function rendererSeguro(marked) {
+  const renderer = new marked.Renderer();
+  const imagen = renderer.image.bind(renderer);
+  renderer.image = (token) => {
+    // El alt ya viene con `&` y `<` escapados (prepararMarkdown): falta que `"` y `>` no salgan del atributo.
+    const alt = String(token.text ?? '')
+      .replace(/<span class="mencion" data-user-id="\d+">([^<]*)<\/span>/g, '$1')
+      .replace(/\\([\\`*_[\]~|])/g, '$1')
+      .replace(/"/g, '&quot;').replace(/>/g, '&gt;');
+    return imagen({ ...token, text: alt });
+  };
+  return renderer;
 }
 
 /**
@@ -92,7 +115,7 @@ export function prepararMarkdown(texto) {
  * simple es un <br>. Las casillas de las listas de tareas salen como texto (DOMPurify saca los <input>). Pura.
  */
 export function markdownAHtml(texto, marked) {
-  const html = marked.parse(prepararMarkdown(texto), { gfm: true, breaks: true, async: false });
+  const html = marked.parse(prepararMarkdown(texto), { gfm: true, breaks: true, async: false, renderer: rendererSeguro(marked) });
   return html
     // En el código marked escapó otra vez lo que ya venía escapado: se saca ese nivel (&amp;lt; → &lt;, &amp;amp; → &amp;).
     .replace(/(<code[^>]*>)([\s\S]*?)(<\/code>)/g, (todo, abre, cuerpo, cierra) => abre + cuerpo.replace(/&amp;(lt|amp);/g, '&$1;') + cierra)
