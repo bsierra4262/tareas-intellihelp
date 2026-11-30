@@ -21,6 +21,7 @@ import { crearColumna, editarEnLugar, idTemporal, esTemporal, mensajeError } fro
 import { alternarEstrella } from '../inicio.js';
 import { activarArrastre } from './arrastre.js';
 import { registrarAtajosMini } from '../tarjeta/acciones.js';
+import { abrirArchivo, cerrarArchivo } from './archivo.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -226,6 +227,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
         texto: board.isSubscribed ? t('tablero.dejarSeguir') : t('tablero.seguir'), icono: board.isSubscribed ? 'eye-off' : 'eye',
         accion: () => seguir(!board.isSubscribed),
       } : null,
+      { texto: t('tablero.archivo'), icono: 'archive', accion: () => abrirArchivo({ store, boardId, caps: () => caps, anfitrion: raiz, disparador: botonMenu }) },
       { texto: t('tablero.irEspacio'), icono: 'folder', accion: () => navegar(`/projects/${enc(board.projectId)}`) },
     ], { etiqueta: t('tablero.menu') });
   }
@@ -482,6 +484,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
 
   return () => {
     control.abort();
+    cerrarArchivo();
     arrastre?.destruir();
     for (const fn of quitar) fn();
   };

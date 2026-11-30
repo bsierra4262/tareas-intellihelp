@@ -1,0 +1,57 @@
+/* Panel lateral "Archivo" del tablero (Task 13). */
+.tablero { position: relative; }
+.archivo {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 100%);
+  border-inline-start: 1px solid var(--borde-fuerte);
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: -8px 0 24px rgb(42 42 42 / .18);
+}
+.archivo:focus { outline: none; }
+.archivo > * { flex-shrink: 0; }
+.archivo > .archivo__cuerpo { flex-shrink: 1; }
+.archivo__cabecera { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem 1rem .25rem; }
+.archivo__titulo { font-family: var(--fuente-titulos); font-size: var(--fs-h2); }
+.archivo__pestanas { margin: 0 1rem; }
+.archivo__herramientas { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem 1rem; }
+.archivo__campo { position: relative; flex: 1 1 10rem; min-width: 0; }
+.archivo__campo > .icono { position: absolute; inset-inline-start: .625rem; top: 50%; width: 16px; height: 16px; translate: 0 -50%; color: var(--texto-3); pointer-events: none; }
+.archivo__buscar { width: 100%; min-height: 40px; padding-inline-start: 2rem; }
+.archivo__vaciar { gap: .375rem; }
+.archivo__vaciar .icono { width: 16px; height: 16px; }
+.archivo__cuerpo { flex: 1 1 auto; min-height: 0; padding: 0 1rem 1rem; overflow-y: auto; }
+.archivo__cuerpo:focus-visible { outline-offset: -2px; }
+.archivo__estado { padding: .5rem 0; color: var(--texto-2); }
+.archivo__estado:empty { display: none; }
+.archivo__lista { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.archivo__item { display: flex; flex-direction: column; gap: .375rem; padding: .625rem .75rem; border: 1px solid var(--borde-fuerte); border-radius: var(--radio); background: var(--fondo); }
+.archivo__datos { display: flex; flex-direction: column; gap: .125rem; min-width: 0; }
+.archivo__nombre { font-weight: 600; color: var(--texto); overflow-wrap: anywhere; text-decoration: none; }
+a.archivo__nombre:hover { text-decoration: underline; }
+.archivo__meta { font-size: var(--fs-chico); color: var(--texto-2); }
+.archivo__acciones { display: flex; flex-wrap: wrap; gap: .375rem; }
+.archivo__accion {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 32px;
+  padding: 0 .625rem;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+}
+.archivo__accion:hover { background: var(--borde-fuerte); }
+.archivo__accion .icono { width: 14px; height: 14px; }
+.archivo__accion--peligro { color: var(--peligro); }
+.archivo__mas { display: block; width: 100%; margin-top: .75rem; }
+@media (pointer: coarse) { .archivo__accion { min-height: 40px; } }
+@media (max-width: 520px) { .archivo { width: 100%; } }
