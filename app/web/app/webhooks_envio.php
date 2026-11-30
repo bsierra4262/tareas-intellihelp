@@ -47,12 +47,14 @@ function enviar_webhook(array $fila): bool {
     return false;
 }
 
-/** Manda hasta $max webhooks pendientes cuyo `proximo` ya llegó. Devuelve cuántos salieron. Lo llama el cron. */
-function enviar_webhooks_pendientes(int $max = 50): int {
+/** Manda hasta $max webhooks pendientes cuyo `proximo` ya llegó. Devuelve cuántos salieron. Lo llama el cron.
+ * $limite = microtime(true) desde el cual no se arranca otro envío (lo pone el cron para no pasarse del minuto). */
+function enviar_webhooks_pendientes(int $max = 50, ?float $limite = null): int {
     $ids = q("SELECT id FROM webhook_envio WHERE estado = 'pendiente' AND proximo <= UTC_TIMESTAMP(3) ORDER BY id LIMIT " . max(1, $max))
         ->fetchAll(PDO::FETCH_COLUMN);
     $enviados = 0;
     foreach ($ids as $id) {
+        if ($limite !== null && microtime(true) >= $limite) { break; }   // plazo del cron: no se arranca otro envío
         if (!cola_reclamar('webhook_envio', $id)) { continue; }
         $fila = null;
         try {

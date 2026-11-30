@@ -50,3 +50,33 @@ function cola_falla(string $tabla, array $fila, string $error, bool $reintentabl
     }
     q("UPDATE `$t` SET estado = 'fallido', intentos = ?, ultimo_error = ? WHERE id = ? AND estado = 'enviando'", [$intentos, $error, $fila['id']]);
 }
+
+/** Minutos que una fila puede estar `enviando` antes de darla por colgada (un cron que murió a medio envío). */
+const COLA_RESCATE_MIN = 10;
+
+/** Días que se guardan las filas ya `enviado`, `fallido` o `descartado`. */
+const COLA_RETENCION_DIAS = 30;
+
+/** Devuelve a `pendiente` las filas `enviando` de más de COLA_RESCATE_MIN minutos, en todas las colas. Devuelve cuántas. */
+function colas_rescatar(): int {
+    $n = 0;
+    foreach (COLAS as $t) {
+        $n += q("UPDATE `$t` SET estado = 'pendiente' WHERE estado = 'enviando' AND proximo < UTC_TIMESTAMP(3) - INTERVAL " . COLA_RESCATE_MIN . ' MINUTE')->rowCount();
+    }
+    return $n;
+}
+
+/** Con el correo apagado marca `descartado` los pendientes de más de $dias días, para que la cola no crezca sin fin. */
+function colas_descartar_correo(int $dias): int {
+    return q("UPDATE correo_cola SET estado = 'descartado', ultimo_error = 'correo apagado: descartado por antiguo'
+              WHERE estado = 'pendiente' AND creado < UTC_TIMESTAMP(3) - INTERVAL " . max(1, $dias) . ' DAY')->rowCount();
+}
+
+/** Borra las filas `enviado`, `fallido` o `descartado` de más de COLA_RETENCION_DIAS días. Devuelve cuántas. */
+function colas_purgar(): int {
+    $n = 0;
+    foreach (COLAS as $t) {
+        $n += q("DELETE FROM `$t` WHERE estado IN ('enviado', 'fallido', 'descartado') AND creado < UTC_TIMESTAMP(3) - INTERVAL " . COLA_RETENCION_DIAS . ' DAY')->rowCount();
+    }
+    return $n;
+}

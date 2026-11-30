@@ -13,14 +13,16 @@ require_once __DIR__ . '/smtp.php';
 //  Las pruebas reemplazan el SMTP con $GLOBALS['_smtp_conexion'] (callable(host, puerto)).
 // ============================================================
 
-/** Manda hasta $max correos pendientes cuyo `proximo` ya llegó. Devuelve cuántos salieron. */
-function enviar_correos_pendientes(int $max = 20): int {
+/** Manda hasta $max correos pendientes cuyo `proximo` ya llegó. Devuelve cuántos salieron.
+ * $limite = microtime(true) desde el cual no se arranca otro envío (lo pone el cron para no pasarse del minuto). */
+function enviar_correos_pendientes(int $max = 20, ?float $limite = null): int {
     $cfg = (array)(config_app()['correo'] ?? []);
     if ((string)($cfg['clave_app'] ?? '') === '') { return 0; }
     $ids = q("SELECT id FROM correo_cola WHERE estado = 'pendiente' AND proximo <= UTC_TIMESTAMP(3) ORDER BY id LIMIT " . max(1, $max))
         ->fetchAll(PDO::FETCH_COLUMN);
     $enviados = 0;
     foreach ($ids as $id) {
+        if ($limite !== null && microtime(true) >= $limite) { break; }   // plazo del cron: no se arranca otro envío
         if (!cola_reclamar('correo_cola', $id)) { continue; }
         $fila = ['id' => $id, 'intentos' => 0];
         try {

@@ -16,6 +16,8 @@ que por ahora NO existe: el corte es el Plan 5).
                                               y despues aplica las migraciones
     python bin/deploy.py migrar --pruebas     sube y corre bin/migrar_esquema.php: aplica las
                                               migraciones de app/db/migraciones que falten
+    python bin/deploy.py cron --pruebas       sube bin/cron.php a ~/tareas_bin/<destino>/cron.php (el cron del
+                                              hosting corre: php ~/tareas_bin/<destino>/cron.php --app <webroot>/app)
     python bin/deploy.py check --pruebas      php -l de todo lo desplegado
     python bin/deploy.py test --pruebas       sube test/ y corre las baterias en el servidor
                                               (contra la base de TESTS, nunca la de pruebas)
@@ -65,6 +67,7 @@ HOME      = "/home/u566451014"
 BASE_HTML = HOME + "/domains/intellihelp.tech/public_html"
 CONFDIR   = HOME + "/tareas_config"
 MIGRACION = HOME + "/tareas_migracion"
+BIN_DIR   = HOME + "/tareas_bin"
 
 # Un solo destino real por ahora. `produccion` queda como marcador: el corte de
 # Planka es el Plan 5 y hasta entonces no apunta a ningun lado.
@@ -90,6 +93,7 @@ OPCIONES = {
     "config":        set(),
     "schema":        set(),
     "migrar":        set(),
+    "cron":          set(),
     "test":          set(),
     "check":         set(),
     "run":           set(),
@@ -496,6 +500,20 @@ def cmd_migrar(cli) -> None:
     sys.exit(correr_migraciones(cli))
 
 
+def cmd_cron(cli) -> None:
+    """Sube bin/cron.php a ~/tareas_bin/<destino>/cron.php (fuera del webroot) y lo revisa con php -l."""
+    destino = f"{BIN_DIR}/{DESTINO}"
+    sftp = cli.open_sftp()
+    mkdirs(sftp, destino)
+    sftp.put(str(RAIZ / "bin" / "cron.php"), f"{destino}/cron.php")
+    sftp.close()
+    rc, _ = ejecutar(cli, f"php -l {shlex.quote(destino + '/cron.php')}")
+    if rc != 0:
+        sys.exit("cron.php no pasa php -l en el servidor.")
+    print(f"Subido {destino}/cron.php")
+    print(f"Correlo con: php {destino}/cron.php --app {WEBROOT}/app")
+
+
 def cmd_test(cli) -> None:
     """Sube test/, bin/ y el codigo y corre las baterias contra la base de TESTS
     (db_tests_* de deploy.local.json), que se vacia en cada corrida. Nunca la de pruebas."""
@@ -512,7 +530,7 @@ def cmd_test(cli) -> None:
     n += subir_arbol(sftp, RAIZ / "app" / "web", remoto + "/app/web")
     n += subir_arbol(sftp, RAIZ / "app" / "db", remoto + "/app/db")
     mkdirs(sftp, remoto + "/bin")
-    for nombre in ("migrar_planka.php", "generar_meta_presentar.php"):
+    for nombre in ("migrar_planka.php", "generar_meta_presentar.php", "cron.php"):
         sftp.put(str(RAIZ / "bin" / nombre), f"{remoto}/bin/{nombre}")
     sftp.close()
     # Si una version vieja del comando la subio, se borra (y se verifica que no quede).
@@ -521,7 +539,7 @@ def cmd_test(cli) -> None:
     _, quedo = ejecutar(cli, f"test -e {grabado} && echo QUEDA || echo OK", silencioso=True)
     if "QUEDA" in quedo:
         sys.exit("No pude borrar test/contrato/grabado del servidor.")
-    print(f"{n + 2} archivos subidos.\n")
+    print(f"{n + 3} archivos subidos.\n")
     # La clave viaja en un archivo 600 que se lee con `.` (no en la linea de
     # comandos, que en un hosting compartido ven los demas procesos).
     env_remoto = f"{MIGRACION}/.env-test-{os.getpid()}"
@@ -621,6 +639,8 @@ def main(argv=None) -> None:
             cmd_schema(cli)
         elif accion == "migrar":
             cmd_migrar(cli)
+        elif accion == "cron":
+            cmd_cron(cli)
         elif accion == "test":
             cmd_test(cli)
         elif accion == "check":
