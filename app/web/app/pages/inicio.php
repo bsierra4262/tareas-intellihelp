@@ -10,9 +10,6 @@ require_once __DIR__ . '/../sesion.php';
 //  (sin CDN: si la fuente no está instalada se usa la del sistema).
 // ============================================================
 
-/** Escapa para HTML. */
-function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
-
 /** Documento HTML completo. $cuerpo ya viene escapado por quien lo arma. */
 function pagina_html(string $titulo, string $cuerpo): string {
     return '<!doctype html><html lang="es"><head><meta charset="utf-8">'

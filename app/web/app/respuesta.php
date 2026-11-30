@@ -14,6 +14,9 @@ final class RespuestaApi extends Exception {
     }
 }
 
+/** Escapa para HTML (todo dato del usuario que va a un HTML pasa por acá). */
+function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+
 /** Corta el request con un JSON y su código HTTP. */
 function json(int $status, array $cuerpo): never {
     throw new RespuestaApi($status, $cuerpo);
