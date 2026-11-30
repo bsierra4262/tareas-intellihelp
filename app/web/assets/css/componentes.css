@@ -19,6 +19,8 @@
 }
 .boton:hover { background: var(--fondo); }
 .boton:active { transform: translateY(1px); }
+.boton:disabled { opacity: .55; }
+.boton:disabled:active { transform: none; }
 .boton--primario { border-color: var(--acento); background: var(--acento); color: var(--sobre-acento); }
 .boton--primario:hover { border-color: var(--acento-hover); background: var(--acento-hover); }
 .boton--peligro { border-color: var(--peligro); background: var(--peligro); color: var(--sobre-peligro); }

@@ -1,7 +1,9 @@
 // Arranque de la SPA: lee el JSON de #arranque, configura API, idioma, tema y atajos, monta el marco y enruta.
 //
 // Pantallas: PANTALLAS[nombre de ruta] = () => import('./pantallas/<archivo>.js'). El módulo exporta
-// `montar(contenedor, ruta)` y puede devolver una función para desmontarse (quitar suscripciones y atajos).
+// `montar(contenedor, ruta, contexto)` y puede devolver una función para desmontarse (quitar suscripciones y atajos).
+// contexto = {store, sesion, cargarBase, carga(): 'cargando'|'listo'|'error', alCambiarCarga(fn) → quitar}
+// (la pantalla no importa main.js: así sus funciones puras se prueban en node).
 // Las que todavía no existen muestran una pantalla provisoria con el título.
 import { configurarApi, pedir } from './nucleo/api.js';
 import { configurarDom, h, vaciar } from './nucleo/dom.js';
@@ -15,7 +17,9 @@ import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
 
 const PANTALLAS = {
-  // inicio: () => import('./pantallas/inicio.js'),   (Task 5 en adelante)
+  inicio: () => import('./pantallas/inicio.js'),
+  espacio: () => import('./pantallas/espacio.js'),
+  misTarjetas: () => import('./pantallas/mis_tarjetas.js'),
 };
 
 function leerArranque() {
@@ -44,10 +48,43 @@ let desmontarPantalla = null;
 let turno = 0; // descarta pantallas que terminan de cargar después de otra navegación
 let primeraRuta = true;
 let estadoCarga = 'cargando';
+const oyentesCarga = new Set();
 
 function fijarCarga(estado) {
   estadoCarga = estado;
   shell?.fijarCarga(estado, cargarBase);
+  for (const fn of [...oyentesCarga]) {
+    try { fn(estado); } catch (e) { console.error(e); }
+  }
+}
+
+/** Lo que recibe cada pantalla al montarse. */
+const contexto = {
+  store,
+  sesion,
+  cargarBase: () => cargarBase(),
+  carga: () => estadoCarga,
+  alCambiarCarga(fn) {
+    oyentesCarga.add(fn);
+    return () => { oyentesCarga.delete(fn); };
+  },
+};
+
+/** Botón crear (+) de la barra: tablero (cualquiera; el diálogo ofrece los espacios que administra) y espacio. */
+function registrarCreadores() {
+  const crear = (fn) => async () => {
+    try {
+      fn(await import('./pantallas/espacio.js'));
+    } catch (e) {
+      console.error(e);
+      avisar(t('error.generico'), { tipo: 'error' });
+    }
+  };
+  shell.alCrear('tablero', crear((m) => m.abrirCrearTablero(contexto)));
+  // POST /api/projects: sólo admin o projectOwner (al resto el servidor le da 404).
+  if (['admin', 'projectOwner'].includes(sesion.usuario.role)) {
+    shell.alCrear('espacio', crear((m) => m.abrirCrearEspacio(contexto)));
+  }
 }
 
 /** Proyectos, tableros y estrellas para el lateral (y para que permisos.js conozca a los managers). */
@@ -65,6 +102,10 @@ export async function cargarBase() {
       for (const s of estrellas?.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
     });
     fijarCarga('listo');
+    // Fondos propios de los tableros (xBoards) para las muestras del lateral y los mosaicos; en segundo plano.
+    import('./pantallas/tablero/fondos.js')
+      .then((m) => m.cargarFondosTableros(store, (proyectos.included?.boards ?? []).map((b) => b.id)))
+      .catch((e) => console.warn('fondos:', e));
   } catch (e) {
     console.error(e);
     fijarCarga('error');
@@ -111,7 +152,7 @@ async function mostrar(ruta) {
     if (mio !== turno) return;
   }
   try {
-    desmontarPantalla = montar(contenedor, ruta) ?? null;
+    desmontarPantalla = montar(contenedor, ruta, contexto) ?? null;
   } catch (e) {
     console.error(e);
     avisar(t('error.generico'), { tipo: 'error' });
@@ -155,6 +196,7 @@ function montarTodo() {
     alCambiarIdioma: montarTodo,
   });
   shell.fijarCarga(estadoCarga, cargarBase);
+  registrarCreadores();
   primeraRuta = true;
   mostrar(rutaActual());
 }

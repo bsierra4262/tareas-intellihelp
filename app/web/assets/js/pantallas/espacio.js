@@ -1,0 +1,596 @@
+// Espacio de trabajo (/projects/:id): nombre y descripción, pestañas Tableros, Miembros y Ajustes.
+// También los diálogos de crear tablero y crear espacio (los usan Inicio y el botón + de la barra).
+import { h, icono, vaciar } from '../nucleo/dom.js';
+import { t } from '../nucleo/i18n.js';
+import { pedir, subir } from '../nucleo/api.js';
+import { avisar } from '../nucleo/avisos.js';
+import { navegar } from '../nucleo/rutas.js';
+import { capacidades } from '../nucleo/permisos.js';
+import { porPosicion } from '../nucleo/selectores.js';
+import { POS_GAP, posicionEntre } from '../nucleo/posiciones.js';
+import { abrirModal } from '../componentes/modal.js';
+import { abrirMenu } from '../componentes/menu.js';
+import { avatar } from '../componentes/avatar.js';
+import { datosLateral } from './shell.js';
+import { mosaicoTablero, mosaicoCrear, mosaicosCargando, firmaMosaico, pintarConFoco } from './inicio.js';
+import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, cargarFondosTableros, fondoDeProyecto } from './tablero/fondos.js';
+
+const valores = (estado, tipo) => [...(estado[tipo]?.values() ?? [])];
+
+function esManagerDe(estado, proyectoId, userId) {
+  return valores(estado, 'projectManagers').some((pm) => pm.projectId === proyectoId && pm.userId === userId);
+}
+
+function imagenesDe(estado, proyectoId) {
+  return valores(estado, 'backgroundImages').filter((i) => i.projectId === proyectoId);
+}
+
+/** Mensaje para un error de la API al escribir. */
+function mensajeError(e) {
+  if (e?.status === 0) return t('error.red');
+  if (e?.status === 403) return t('error.sinPermiso');
+  if (e?.status === 404) return t('error.noEncontrado');
+  return t('error.generico');
+}
+
+/**
+ * Sube una imagen de fondo al espacio. El servidor (como Planka) la pone además como fondo del espacio: si
+ * `conservarFondoEspacio`, se vuelve a dejar el que tenía (se subió para un tablero, no para el espacio).
+ */
+export async function subirImagenFondo(store, proyectoId, archivo, alProgreso, { conservarFondoEspacio = false } = {}) {
+  const anterior = store.estado.projects.get(proyectoId);
+  const datos = new FormData();
+  datos.append('file', archivo);
+  const r = await subir(`/api/projects/${encodeURIComponent(proyectoId)}/background-images`, datos, alProgreso);
+  const img = r?.item;
+  if (!img) return null;
+  store.upsert('backgroundImages', img);
+  if (conservarFondoEspacio && anterior) {
+    try {
+      const v = await pedir('PATCH', `/api/projects/${encodeURIComponent(proyectoId)}`, {
+        backgroundType: anterior.backgroundType ?? null,
+        backgroundGradient: anterior.backgroundGradient ?? null,
+        backgroundImageId: anterior.backgroundImageId ?? null,
+      });
+      if (v?.item) store.upsert('projects', { ...store.estado.projects.get(proyectoId), ...v.item });
+    } catch (e) { console.warn('no se pudo restaurar el fondo del espacio', e); }
+  } else {
+    const p = store.estado.projects.get(proyectoId);
+    if (p) store.upsert('projects', { ...p, backgroundType: 'image', backgroundImageId: String(img.id) });
+  }
+  return img;
+}
+
+/** Cambia el fondo propio de un tablero (PATCH /api/x/boards/:id, optimista). */
+export async function cambiarFondoTablero(store, boardId, fondo) {
+  try {
+    await store.optimista('xBoards', boardId, { boardId, background: fondo },
+      pedir('PATCH', `/api/x/boards/${encodeURIComponent(boardId)}`, { background: fondo }));
+  } catch (e) {
+    console.error(e);
+    avisar(mensajeError(e), { tipo: 'error' });
+  }
+}
+
+// ---------- diálogo: crear tablero ----------
+
+/**
+ * Crear tablero: nombre, espacio (los que el usuario administra) y fondo. Al terminar abre el tablero.
+ * `ctx` = {store, sesion}; `proyectoId`: el espacio preelegido.
+ */
+export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {}) {
+  const estado = store.estado;
+  const usuario = sesion.usuario;
+  const propios = datosLateral(estado, usuario).espacios.filter((e) => e.esManager).map((e) => e.proyecto);
+  if (!propios.length) {
+    const aviso = abrirModal({
+      titulo: t('crearTablero.titulo'),
+      contenido: [h('p', { class: 'confirmar__texto' }, t('crearTablero.sinEspacios')),
+        h('div', { class: 'modal__acciones' }, h('button', { type: 'button', class: 'boton boton--primario', onClick: () => aviso.cerrar() }, t('accion.aceptar')))],
+    });
+    aviso.dialogo.querySelector('.boton--primario').focus();
+    return;
+  }
+  let proyecto = propios.find((p) => p.id === proyectoId) ?? propios[0];
+  let fondo = null;
+
+  const nombre = h('input', { type: 'text', id: 'crear-tablero-nombre', name: 'nombre', required: true, maxLength: 128, autocomplete: 'off' });
+  const selector = h('select', { id: 'crear-tablero-espacio', name: 'espacio' },
+    propios.map((p) => h('option', { value: p.id, selected: p.id === proyecto.id }, p.name)));
+  const vistaNombre = h('span', { class: 'mosaico__nombre' }, t('crearTablero.sinNombre'));
+  const vista = h('div', { class: 'mosaico mosaico--vista', 'aria-hidden': 'true' }, h('span', { class: 'mosaico__enlace' }, h('span', { class: 'mosaico__pie' }, vistaNombre)));
+  const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+  const crear = h('button', { type: 'submit', class: 'boton boton--primario' }, t('crearTablero.crear'));
+
+  function pintarVista() {
+    vistaNombre.textContent = nombre.value.trim() || t('crearTablero.sinNombre');
+    const p = store.estado.projects.get(proyecto.id) ?? proyecto;
+    aplicarFondo(vista, estiloFondo({ background: fondo }, p, store.estado.backgroundImages, { miniatura: true }));
+  }
+
+  const paleta = paletaFondos({
+    actual: null,
+    imagenes: imagenesDe(estado, proyecto.id),
+    alElegir: (f) => { fondo = f; pintarVista(); },
+    subir: (archivo, alProgreso) => subirImagenFondo(store, proyecto.id, archivo, alProgreso, { conservarFondoEspacio: true }),
+  });
+
+  nombre.addEventListener('input', () => { error.hidden = true; pintarVista(); });
+  selector.addEventListener('change', () => {
+    proyecto = propios.find((p) => p.id === selector.value) ?? propios[0];
+    if (fondo?.type === 'image') fondo = null; // las imágenes son de cada espacio
+    paleta.fijarImagenes(imagenesDe(store.estado, proyecto.id));
+    pintarVista();
+  });
+
+  const form = h('form', {
+    class: 'formulario', noValidate: true,
+    onSubmit: async (e) => {
+      e.preventDefault();
+      const valor = nombre.value.trim();
+      if (!valor) {
+        error.textContent = t('crearTablero.faltaNombre');
+        error.hidden = false;
+        nombre.focus();
+        return;
+      }
+      crear.disabled = true;
+      try {
+        const hermanos = valores(store.estado, 'boards').filter((b) => b.projectId === proyecto.id).sort(porPosicion);
+        const position = (hermanos.at(-1)?.position ?? 0) + POS_GAP;
+        const r = await pedir('POST', `/api/projects/${encodeURIComponent(proyecto.id)}/boards`, { name: valor, position });
+        store.aplicar(r, 'boards');
+        const id = String(r.item.id);
+        if (fondo) {
+          try {
+            const x = await pedir('PATCH', `/api/x/boards/${encodeURIComponent(id)}`, { background: fondo });
+            if (x?.item) store.upsert('xBoards', x.item);
+          } catch (err) {
+            console.error(err);
+            avisar(t('crearTablero.sinFondo'), { tipo: 'error' });
+          }
+        }
+        modal.cerrar();
+        navegar(`/boards/${encodeURIComponent(id)}`);
+      } catch (err) {
+        console.error(err);
+        error.textContent = mensajeError(err);
+        error.hidden = false;
+        crear.disabled = false;
+      }
+    },
+  },
+  vista,
+  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-nombre' }, t('crearTablero.nombre')), nombre),
+  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-espacio' }, t('crearTablero.espacio')), selector),
+  h('fieldset', { class: 'campo campo--grupo' }, h('legend', {}, t('fondo.titulo')), paleta),
+  error,
+  h('div', { class: 'modal__acciones' },
+    h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+    crear));
+
+  const modal = abrirModal({ titulo: t('crearTablero.titulo'), contenido: form, ancho: 'grande' });
+  modal.dialogo.classList.add('modal--formulario');
+  pintarVista();
+  nombre.focus();
+}
+
+// ---------- diálogo: crear espacio ----------
+
+/** Crear espacio (sólo admin o projectOwner): nombre, descripción y tipo. Al terminar abre el espacio. */
+export function abrirCrearEspacio({ store }) {
+  const nombre = h('input', { type: 'text', id: 'crear-espacio-nombre', required: true, maxLength: 128, autocomplete: 'off' });
+  const descripcion = h('textarea', { id: 'crear-espacio-descripcion', rows: 3, maxLength: 1024 });
+  const tipo = (valor, marcado) => h('label', { class: 'opcion' },
+    h('input', { type: 'radio', name: 'tipo', value: valor, checked: marcado }),
+    h('span', { class: 'opcion__texto' },
+      h('strong', {}, t(`crearEspacio.${valor}`)),
+      h('span', {}, t(`crearEspacio.${valor}Texto`))));
+  const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+  const crear = h('button', { type: 'submit', class: 'boton boton--primario' }, t('crearEspacio.crear'));
+  const form = h('form', {
+    class: 'formulario', noValidate: true,
+    onSubmit: async (e) => {
+      e.preventDefault();
+      const valor = nombre.value.trim();
+      if (!valor) {
+        error.textContent = t('crearEspacio.faltaNombre');
+        error.hidden = false;
+        nombre.focus();
+        return;
+      }
+      crear.disabled = true;
+      const cuerpo = { name: valor, type: form.querySelector('input[name=tipo]:checked')?.value ?? 'private' };
+      if (descripcion.value.trim()) cuerpo.description = descripcion.value.trim();
+      try {
+        const r = await pedir('POST', '/api/projects', cuerpo);
+        store.aplicar({ ...r, item: { ...r.item, isFavorite: false } }, 'projects');
+        modal.cerrar();
+        navegar(`/projects/${encodeURIComponent(r.item.id)}`);
+      } catch (err) {
+        console.error(err);
+        error.textContent = err?.status === 404 ? t('error.sinPermiso') : mensajeError(err);
+        error.hidden = false;
+        crear.disabled = false;
+      }
+    },
+  },
+  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-espacio-nombre' }, t('crearEspacio.nombre')), nombre),
+  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-espacio-descripcion' }, t('crearEspacio.descripcion'),
+    h('span', { class: 'campo__opcional' }, t('crearEspacio.opcional'))), descripcion),
+  h('fieldset', { class: 'campo campo--grupo' }, h('legend', {}, t('crearEspacio.tipo')),
+    tipo('private', true), tipo('shared', false)),
+  error,
+  h('div', { class: 'modal__acciones' },
+    h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+    crear));
+  nombre.addEventListener('input', () => { error.hidden = true; });
+  const modal = abrirModal({ titulo: t('crearEspacio.titulo'), contenido: form });
+  nombre.focus();
+}
+
+// ---------- pantalla ----------
+
+const PESTANAS = ['tableros', 'miembros', 'ajustes'];
+
+export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alCambiarCarga }) {
+  const id = ruta.params.id;
+  const usuario = sesion.usuario;
+  let pestana = PESTANAS.includes(ruta.query.pestana) ? ruta.query.pestana : 'tableros';
+  let firmaCabecera = '';
+  let firmaPanel = '';
+  let formAjustes = null; // el formulario no se rearma mientras se edita
+
+  const raiz = h('div', { class: 'pagina pagina--ancha espacio' });
+  contenedor.append(raiz);
+
+  const permisos = (estado) => {
+    const p = estado.projects.get(id);
+    const esManager = esManagerDe(estado, id, usuario.id);
+    const adminCompartido = usuario.role === 'admin' && !!p && p.ownerProjectManagerId == null;
+    return { esManager, puedeOcultar: esManager || adminCompartido, ajustes: esManager || adminCompartido };
+  };
+
+  // ----- cabecera y pestañas (se arman una vez; se actualizan textos) -----
+  const titulo = h('h1', { class: 'pagina__titulo espacio__titulo' });
+  const descripcion = h('p', { class: 'pagina__texto espacio__descripcion' });
+  const favorito = h('button', { type: 'button', class: 'boton boton--chico espacio__favorito', onClick: () => alternarFavorito() });
+  const etiquetaOculto = h('span', { class: 'insignia', hidden: true }, icono('eye-off'), t('espacio.oculto'));
+  const tabs = h('div', { class: 'pestanas', role: 'tablist', 'aria-label': t('espacio.secciones') });
+  const panel = h('div', { class: 'espacio__panel', role: 'tabpanel', id: 'espacio-panel', tabIndex: 0 });
+  const cabecera = h('header', { class: 'espacio__cabecera' },
+    h('p', { class: 'espacio__sobretitulo' }, icono('folder'), t('pantalla.espacio')),
+    h('div', { class: 'espacio__fila' }, titulo, etiquetaOculto, favorito),
+    descripcion, tabs);
+
+  function botonPestana(p) {
+    return h('button', {
+      type: 'button', role: 'tab', id: `espacio-tab-${p}`, class: 'pestanas__tab',
+      'aria-selected': String(p === pestana), 'aria-controls': 'espacio-panel', tabIndex: p === pestana ? 0 : -1,
+      onClick: () => elegirPestana(p),
+      onKeydown: (e) => {
+        const visibles = [...tabs.querySelectorAll('[role=tab]')];
+        const i = visibles.indexOf(e.currentTarget);
+        let destino = null;
+        if (e.key === 'ArrowRight') destino = visibles[(i + 1) % visibles.length];
+        else if (e.key === 'ArrowLeft') destino = visibles[(i - 1 + visibles.length) % visibles.length];
+        else if (e.key === 'Home') destino = visibles[0];
+        else if (e.key === 'End') destino = visibles.at(-1);
+        if (destino) { e.preventDefault(); destino.focus(); destino.click(); }
+      },
+    }, t(`espacio.pestana.${p}`));
+  }
+
+  function elegirPestana(p) {
+    if (p === pestana) return;
+    pestana = p;
+    formAjustes = null;
+    firmaPanel = '';
+    // La pestaña queda en la URL (para volver con atrás o compartir) sin volver a montar la pantalla.
+    const url = new URL(location.href);
+    if (p === 'tableros') url.searchParams.delete('pestana'); else url.searchParams.set('pestana', p);
+    history.replaceState(null, '', url.pathname + url.search);
+    for (const b of tabs.children) {
+      const sel = b.id === `espacio-tab-${p}`;
+      b.setAttribute('aria-selected', String(sel));
+      b.tabIndex = sel ? 0 : -1;
+    }
+    panel.setAttribute('aria-labelledby', `espacio-tab-${p}`);
+    pintar();
+  }
+
+  async function alternarFavorito() {
+    const p = store.estado.projects.get(id);
+    if (!p) return;
+    const nuevo = !p.isFavorite;
+    try {
+      await store.optimista('projects', id, { isFavorite: nuevo },
+        pedir('PATCH', `/api/projects/${encodeURIComponent(id)}`, { isFavorite: nuevo }));
+    } catch (e) {
+      console.error(e);
+      avisar(mensajeError(e), { tipo: 'error' });
+    }
+  }
+
+  // ----- Tableros -----
+  function tablerosVisibles(estado) {
+    return valores(estado, 'boards').filter((b) => b.projectId === id && capacidades(estado, b.id, usuario).ver).sort(porPosicion);
+  }
+
+  function menuTablero(ancla, board) {
+    const estado = store.estado;
+    const caps = capacidades(estado, board.id, usuario);
+    const hermanos = tablerosVisibles(estado);
+    const i = hermanos.findIndex((b) => b.id === board.id);
+    const mover = (destino) => {
+      const otros = hermanos.filter((b) => b.id !== board.id);
+      const posicion = posicionEntre(otros[destino - 1]?.position ?? null, otros[destino]?.position ?? null);
+      store.optimista('boards', board.id, { position: posicion },
+        pedir('PATCH', `/api/boards/${encodeURIComponent(board.id)}`, { position: posicion }))
+        .catch((e) => avisar(mensajeError(e), { tipo: 'error' }));
+    };
+    abrirMenu(ancla, [
+      caps.administrar ? { texto: t('espacio.renombrar'), icono: 'pencil', accion: () => renombrarTablero(board) } : null,
+      caps.editar ? { texto: t('espacio.cambiarFondo'), icono: 'palette', accion: () => elegirFondoTablero(ancla, board) } : null,
+      caps.administrar && i > 0 ? { texto: t('espacio.moverAntes'), icono: 'arrow-left', accion: () => mover(i - 1) } : null,
+      caps.administrar && i < hermanos.length - 1 ? { texto: t('espacio.moverDespues'), icono: 'arrow-right', accion: () => mover(i + 1) } : null,
+    ], { etiqueta: t('espacio.accionesTablero', { nombre: board.name }) });
+  }
+
+  function elegirFondoTablero(ancla, board) {
+    const estado = store.estado;
+    const caps = capacidades(estado, board.id, usuario);
+    selectorFondo(ancla, {
+      actual: estado.xBoards.get(board.id)?.background ?? null,
+      imagenes: imagenesDe(estado, id),
+      alElegir: (f) => cambiarFondoTablero(store, board.id, f),
+      subir: caps.administrar
+        ? (archivo, alProgreso) => subirImagenFondo(store, id, archivo, alProgreso, { conservarFondoEspacio: true })
+        : null,
+    });
+  }
+
+  function renombrarTablero(board) {
+    const campo = h('input', { type: 'text', id: 'renombrar-tablero', value: board.name, maxLength: 128, required: true, autocomplete: 'off' });
+    const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+    const form = h('form', {
+      class: 'formulario', noValidate: true,
+      onSubmit: (e) => {
+        e.preventDefault();
+        const valor = campo.value.trim();
+        if (!valor) { error.textContent = t('crearTablero.faltaNombre'); error.hidden = false; campo.focus(); return; }
+        modal.cerrar();
+        if (valor === board.name) return;
+        store.optimista('boards', board.id, { name: valor },
+          pedir('PATCH', `/api/boards/${encodeURIComponent(board.id)}`, { name: valor }))
+          .catch((err) => avisar(mensajeError(err), { tipo: 'error' }));
+      },
+    },
+    h('div', { class: 'campo' }, h('label', { htmlFor: 'renombrar-tablero' }, t('crearTablero.nombre')), campo),
+    error,
+    h('div', { class: 'modal__acciones' },
+      h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+      h('button', { type: 'submit', class: 'boton boton--primario' }, t('accion.guardar'))));
+    const modal = abrirModal({ titulo: t('espacio.renombrarTablero'), contenido: form });
+    campo.select();
+  }
+
+  function panelTableros(estado, { esManager }) {
+    const tableros = tablerosVisibles(estado);
+    cargarFondosTableros(store, tableros.map((b) => b.id));
+    const mosaicos = tableros.map((b) => {
+      const caps = capacidades(estado, b.id, usuario);
+      const extra = caps.administrar || caps.editar ? h('button', {
+        type: 'button', class: 'mosaico__menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+        'aria-label': t('espacio.accionesTablero', { nombre: b.name }), title: t('espacio.acciones'),
+        onClick: (e) => menuTablero(e.currentTarget, b),
+      }, icono('ellipsis')) : null;
+      return mosaicoTablero(estado, store, b, { extra });
+    });
+    if (esManager) mosaicos.push(mosaicoCrear(() => abrirCrearTablero({ store, sesion }, { proyectoId: id })));
+    if (!mosaicos.length) return [h('div', { class: 'vacio' }, h('p', { class: 'vacio__texto' }, t('espacio.sinTableros')))];
+    return [h('ul', { class: 'mosaicos', role: 'list' }, mosaicos)];
+  }
+
+  function firmaTableros(estado, permisosAhora) {
+    return JSON.stringify([permisosAhora.esManager, tablerosVisibles(estado).map((b) => [...firmaMosaico(estado, b),
+      capacidades(estado, b.id, usuario).editar])]);
+  }
+
+  // ----- Miembros -----
+  function panelMiembros(estado) {
+    const managers = valores(estado, 'projectManagers').filter((pm) => pm.projectId === id)
+      .map((pm) => estado.users.get(pm.userId) ?? { id: pm.userId, name: '' });
+    return [
+      h('h2', { class: 'seccion__titulo' }, t('espacio.administradores')),
+      h('p', { class: 'seccion__texto' }, t('espacio.administradoresTexto')),
+      h('ul', { class: 'personas', role: 'list' }, managers.map((u) => h('li', { class: 'personas__fila' },
+        avatar(u, { tamano: 'mediano' }),
+        h('span', { class: 'personas__datos' },
+          h('strong', {}, u.name || u.username || t('espacio.alguien')),
+          u.username ? h('span', {}, `@${u.username}`) : null)))),
+      h('p', { class: 'seccion__nota' }, icono('info'), t('espacio.miembrosTablero')),
+    ];
+  }
+
+  // ----- Ajustes -----
+  function panelAjustes(estado, perm) {
+    const p = estado.projects.get(id);
+    const nodos = [];
+    if (perm.esManager || perm.puedeOcultar) {
+      const nombre = h('input', { type: 'text', id: 'espacio-nombre', value: p.name ?? '', maxLength: 128, required: true, autocomplete: 'off' });
+      const desc = h('textarea', { id: 'espacio-descripcion', rows: 3, maxLength: 1024, value: p.description ?? '' });
+      const oculto = h('input', { type: 'checkbox', id: 'espacio-oculto', checked: !!p.isHidden });
+      const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+      const guardar = h('button', { type: 'submit', class: 'boton boton--primario' }, t('accion.guardar'));
+      const form = h('form', {
+        class: 'formulario ajustes__bloque', noValidate: true,
+        onSubmit: async (e) => {
+          e.preventDefault();
+          const actual = store.estado.projects.get(id);
+          const cambios = {};
+          if (perm.esManager) {
+            const n = nombre.value.trim();
+            if (!n) { error.textContent = t('crearEspacio.faltaNombre'); error.hidden = false; nombre.focus(); return; }
+            if (n !== actual.name) cambios.name = n;
+            const d = desc.value.trim() || null;
+            if (d !== (actual.description ?? null)) cambios.description = d;
+          }
+          if (perm.puedeOcultar && oculto.checked !== !!actual.isHidden) cambios.isHidden = oculto.checked;
+          error.hidden = true;
+          if (!Object.keys(cambios).length) { avisar(t('espacio.sinCambios')); return; }
+          guardar.disabled = true;
+          try {
+            const r = await store.optimista('projects', id, cambios,
+              pedir('PATCH', `/api/projects/${encodeURIComponent(id)}`, cambios));
+            if (r?.item) store.upsert('projects', { ...store.estado.projects.get(id), ...r.item });
+            avisar(t('espacio.guardado'), { tipo: 'ok' });
+          } catch (err) {
+            console.error(err);
+            error.textContent = mensajeError(err);
+            error.hidden = false;
+          } finally {
+            guardar.disabled = false;
+          }
+        },
+      },
+      h('h2', { class: 'seccion__titulo' }, t('espacio.general')),
+      perm.esManager ? h('div', { class: 'campo' }, h('label', { htmlFor: 'espacio-nombre' }, t('crearEspacio.nombre')), nombre) : null,
+      perm.esManager ? h('div', { class: 'campo' }, h('label', { htmlFor: 'espacio-descripcion' }, t('crearEspacio.descripcion'),
+        h('span', { class: 'campo__opcional' }, t('crearEspacio.opcional'))), desc) : null,
+      perm.puedeOcultar ? h('label', { class: 'opcion', htmlFor: 'espacio-oculto' }, oculto,
+        h('span', { class: 'opcion__texto' }, h('strong', {}, t('espacio.ocultar')), h('span', {}, t('espacio.ocultarTexto')))) : null,
+      error,
+      h('div', { class: 'formulario__acciones' }, guardar));
+      nodos.push(form);
+    }
+    if (perm.esManager) {
+      const paleta = paletaFondos({
+        actual: fondoDeProyecto(p),
+        imagenes: imagenesDe(estado, id),
+        colores: false,
+        alElegir: (f) => cambiarFondoEspacio(f),
+        subir: (archivo, alProgreso) => subirImagenFondo(store, id, archivo, alProgreso),
+      });
+      nodos.push(h('section', { class: 'ajustes__bloque', 'aria-labelledby': 'espacio-fondo-titulo' },
+        h('h2', { class: 'seccion__titulo', id: 'espacio-fondo-titulo' }, t('espacio.fondo')),
+        h('p', { class: 'seccion__texto' }, t('espacio.fondoTexto')),
+        paleta));
+      nodos.push(h('section', { class: 'ajustes__bloque ajustes__peligro', 'aria-labelledby': 'espacio-borrar-titulo' },
+        h('h2', { class: 'seccion__titulo', id: 'espacio-borrar-titulo' }, t('espacio.borrar')),
+        h('p', { class: 'seccion__texto' }, t('espacio.borrarTexto')),
+        h('button', { type: 'button', class: 'boton boton--peligro', onClick: () => borrarEspacio() }, icono('trash-2'), t('espacio.borrar'))));
+    }
+    return nodos;
+  }
+
+  async function cambiarFondoEspacio(f) {
+    const cambios = f === null ? { backgroundType: null }
+      : f.type === 'gradient' ? { backgroundType: 'gradient', backgroundGradient: f.value }
+        : { backgroundType: 'image', backgroundImageId: f.imageId };
+    try {
+      await store.optimista('projects', id, cambios, pedir('PATCH', `/api/projects/${encodeURIComponent(id)}`, cambios));
+    } catch (e) {
+      console.error(e);
+      avisar(mensajeError(e), { tipo: 'error' });
+    }
+  }
+
+  function borrarEspacio() {
+    const p = store.estado.projects.get(id);
+    if (!p) return;
+    const campo = h('input', { type: 'text', id: 'borrar-espacio-nombre', autocomplete: 'off', spellcheck: false });
+    const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+    const borrar = h('button', { type: 'submit', class: 'boton boton--peligro', disabled: true }, t('espacio.borrarDefinitivo'));
+    campo.addEventListener('input', () => { borrar.disabled = campo.value.trim() !== p.name.trim(); error.hidden = true; });
+    const form = h('form', {
+      class: 'formulario', noValidate: true,
+      onSubmit: async (e) => {
+        e.preventDefault();
+        if (campo.value.trim() !== p.name.trim()) return;
+        borrar.disabled = true;
+        try {
+          await pedir('DELETE', `/api/projects/${encodeURIComponent(id)}`);
+          modal.cerrar();
+          store.lote(() => {
+            for (const pm of valores(store.estado, 'projectManagers')) if (pm.projectId === id) store.quitar('projectManagers', pm.id);
+            store.quitar('projects', id);
+          });
+          avisar(t('espacio.borrado', { nombre: p.name }), { tipo: 'ok' });
+          navegar('/');
+        } catch (err) {
+          console.error(err);
+          error.textContent = err?.status === 422 ? t('espacio.borrarConTableros') : mensajeError(err);
+          error.hidden = false;
+          borrar.disabled = false;
+        }
+      },
+    },
+    h('p', { class: 'confirmar__texto' }, t('espacio.borrarAviso')),
+    h('div', { class: 'campo' },
+      h('label', { htmlFor: 'borrar-espacio-nombre' }, t('espacio.escribiNombre', { nombre: p.name })), campo),
+    error,
+    h('div', { class: 'modal__acciones' },
+      h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+      borrar));
+    const modal = abrirModal({ titulo: t('espacio.borrarTitulo', { nombre: p.name }), contenido: form });
+    campo.focus();
+  }
+
+  // ----- pintar -----
+  function pintar() {
+    const estado = store.estado;
+    const p = estado.projects.get(id);
+    if (!p) {
+      firmaCabecera = '';
+      formAjustes = null;
+      const cargando = carga() === 'cargando';
+      const err = carga() === 'error';
+      vaciar(raiz).append(cargando
+        ? h('div', { 'aria-busy': 'true' }, h('h1', { class: 'pagina__titulo' }, t('pantalla.espacio')), mosaicosCargando())
+        : h('div', { class: 'vacio' },
+          h('h1', { class: 'vacio__titulo' }, err ? t('shell.errorCarga') : t('espacio.noEncontrado')),
+          err ? h('button', { type: 'button', class: 'boton', onClick: () => cargarBase() }, t('accion.reintentar'))
+            : h('a', { class: 'boton', href: '/' }, t('accion.volver'))));
+      return;
+    }
+    if (!raiz.contains(cabecera)) {
+      vaciar(raiz).append(cabecera, panel);
+      firmaPanel = '';
+    }
+    const perm = permisos(estado);
+    const nuevaCab = JSON.stringify([p.name, p.description, p.isFavorite, p.isHidden, perm]);
+    if (nuevaCab !== firmaCabecera) {
+      firmaCabecera = nuevaCab;
+      titulo.textContent = p.name;
+      document.title = `${p.name} · ${t('app.nombre')}`;
+      descripcion.textContent = p.description ?? '';
+      descripcion.hidden = !p.description;
+      etiquetaOculto.hidden = !p.isHidden;
+      vaciar(favorito).append(icono('star'), p.isFavorite ? t('espacio.esFavorito') : t('espacio.marcarFavorito'));
+      favorito.setAttribute('aria-pressed', String(!!p.isFavorite));
+      const disponibles = PESTANAS.filter((x) => x !== 'ajustes' || perm.ajustes);
+      if (!disponibles.includes(pestana)) pestana = 'tableros';
+      const enfocada = tabs.contains(document.activeElement);
+      vaciar(tabs).append(...disponibles.map(botonPestana));
+      if (enfocada) tabs.querySelector('[aria-selected=true]')?.focus();
+      panel.setAttribute('aria-labelledby', `espacio-tab-${pestana}`);
+    }
+    if (pestana === 'tableros') {
+      const f = firmaTableros(estado, perm);
+      if (f !== firmaPanel) { firmaPanel = f; pintarConFoco(panel, panelTableros(estado, perm)); }
+    } else if (pestana === 'miembros') {
+      const f = JSON.stringify(['m', valores(estado, 'projectManagers').filter((pm) => pm.projectId === id).map((pm) => [pm.userId, estado.users.get(pm.userId)?.name])]);
+      if (f !== firmaPanel) { firmaPanel = f; vaciar(panel).append(...panelMiembros(estado)); }
+    } else if (!formAjustes) {
+      formAjustes = panelAjustes(estado, perm);
+      firmaPanel = 'ajustes';
+      vaciar(panel).append(...formAjustes);
+    }
+  }
+
+  const quitar = [store.suscribir(pintar), alCambiarCarga(pintar)];
+  pintar();
+  return () => { for (const fn of quitar) fn(); };
+}
+

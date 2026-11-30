@@ -8,7 +8,7 @@ import { navegar } from '../nucleo/rutas.js';
 import { pedir } from '../nucleo/api.js';
 import { capacidades } from '../nucleo/permisos.js';
 import { porPosicion } from '../nucleo/selectores.js';
-import { DEGRADADOS, FONDOS_COLOR } from '../nucleo/colores.js';
+import { estiloFondo } from './tablero/fondos.js';
 import { registrarAtajo, listaDeAtajos } from '../nucleo/atajos.js';
 import { temaElegido, elegirTema } from '../nucleo/tema.js';
 import { avisar } from '../nucleo/avisos.js';
@@ -27,18 +27,11 @@ function guardarPlegado(v) {
   try { localStorage.setItem(CLAVE_PLEGADO, v ? '1' : '0'); } catch { /* sin almacenamiento */ }
 }
 
-const nombreSeguro = (v) => typeof v === 'string' && /^[a-z0-9-]+$/.test(v);
-
-/** Muestra de color del tablero en el lateral: fondo propio (xBoards) → degradado del espacio → neutro. */
+/** Muestra de color del tablero en el lateral: la de estiloFondo (propio → espacio); sin fondo, el neutro del CSS. */
 function muestraDe(estado, board) {
-  const fondo = estado.xBoards?.get(board.id)?.background;
-  if (fondo?.type === 'color' && nombreSeguro(fondo.value) && Object.hasOwn(FONDOS_COLOR, fondo.value)) return `var(--fondo-${fondo.value})`;
-  if (fondo?.type === 'gradient' && nombreSeguro(fondo.value) && DEGRADADOS.includes(fondo.value)) return `var(--degradado-${fondo.value})`;
-  const p = estado.projects?.get(board.projectId);
-  if (p?.backgroundType === 'gradient' && nombreSeguro(p.backgroundGradient) && DEGRADADOS.includes(p.backgroundGradient)) {
-    return `var(--degradado-${p.backgroundGradient})`;
-  }
-  return null;
+  const { clase, variables } = estiloFondo(estado.xBoards?.get(board.id), estado.projects?.get(board.projectId),
+    estado.backgroundImages, { miniatura: true });
+  return clase === 'fondo-tablero--defecto' ? null : variables['--tablero-fondo'];
 }
 
 /** Datos del lateral (puro sobre el estado): favoritos y espacios con los tableros que el usuario ve. */
