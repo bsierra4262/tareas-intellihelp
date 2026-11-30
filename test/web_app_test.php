@@ -71,7 +71,7 @@ igual(302, $r?->status, 'volver: callback redirige');
 igual('/cards/7?x=1', $r?->headers['Location'] ?? null, 'volver: a la tarjeta, con su query');
 
 // ---- test_volver_externo_ignorado ----
-foreach (['//evil.com', '/\\evil.com', 'https://evil.com', '/api/projects', "/a\r\nSet-Cookie: x=1", '/' . str_repeat('a', 600)] as $malo) {
+foreach (["/\t/evil.com", "/\x0b/evil.com", '/ /evil.com', "/x\0y", "/\r/evil.com", '//evil.com', '/\evil.com', 'https://evil.com', '/api/projects', "/a\r\nSet-Cookie: x=1", '/' . str_repeat('a', 600)] as $malo) {
     $r = wa_callback($malo);
     igual('/', $r?->headers['Location'] ?? null, 'volver externo ignorado: ' . substr(json_encode($malo), 0, 30));
 }

@@ -265,11 +265,13 @@ try { id_para_ruta('/api/recurso-nuevo/:id'); } catch (LogicException $x) { $e =
 ok($e instanceof LogicException, 'test_no_miembro_nunca_ve: un segmento fuera de IDS_MUNDO hace fallar el test (no se inventa un id)');
 
 // ---- test_no_miembro_nunca_ve ----
-$LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, [
+/** Pantallas web (SPA): van con cookie, no con clave de API. */
+const PANTALLAS_WEB = ['GET /projects/:id', 'GET /boards/:id', 'GET /cards/:id', 'GET /mis-tarjetas', 'GET /buscar',
+    'GET /notificaciones', 'GET /perfil', 'GET /admin'];
+$LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, PANTALLAS_WEB, [
     'GET /api/projects', 'GET /api/notifications', 'POST /api/notifications/read-all', 'GET /api/search', 'GET /api/changes',
     'DELETE /api/access-tokens/me',
-    'GET /', 'GET /projects/:id', 'GET /boards/:id', 'GET /cards/:id', 'GET /mis-tarjetas', 'GET /buscar',
-    'GET /notificaciones', 'GET /perfil', 'GET /admin', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
+    'GET /', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
     // Planka sirve protected/ (avatares, fondos y favicons) a cualquier usuario autenticado (protectedStaticDirServer
     // de routes.js): el path lleva un UUID que solo conoce quien ve el objeto. Se mantiene igual.
     'GET /user-avatars/:archivoId/:nombre', 'GET /background-images/:archivoId/:nombre', 'GET /favicons/:nombre',
@@ -324,7 +326,7 @@ igual(['MUNDOproyecto', 'MUNDOboard', 'MUNDOtarjeta', 'MUNDOcomentario', 'MUNDOw
 // y los 404 de arriba son por permiso, no por un path mal armado.
 $noLlegan = [];
 foreach ($GLOBALS['_rutas'] as [$metodo, , , $patron]) {
-    if ($metodo !== 'GET' || in_array($patron, ['/', '/oidc-callback', '/projects/:id', '/boards/:id', '/cards/:id', '/mis-tarjetas', '/buscar', '/notificaciones', '/perfil', '/admin'], true)) { continue; }   // web: cookie, no clave de API
+    if ($metodo !== 'GET' || in_array($patron, ['/', '/oidc-callback'], true) || in_array("GET $patron", PANTALLAS_WEB, true)) { continue; }   // web: cookie, no clave de API
     $r = prr_llamar('GET', ruta_con_ids($patron, id_para_ruta($patron)) . (QUERIES["GET $patron"] ?? ''), 1);
     $st = $r instanceof RespuestaArchivo ? 200 : $r->status;
     if ($st !== 200) { $noLlegan[] = "GET $patron -> $st"; }

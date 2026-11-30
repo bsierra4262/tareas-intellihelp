@@ -57,22 +57,32 @@ function tema_de_usuario(array $u): string {
 function volver_seguro(?string $v): bool {
     if ($v === null || $v === '' || strlen($v) > 500) { return false; }
     if ($v[0] !== '/' || str_starts_with($v, '//') || str_starts_with($v, '/\\')) { return false; }
-    if (str_contains($v, "\r") || str_contains($v, "\n") || str_contains($v, '\\')) { return false; }
+    // Sin controles ni espacio: los navegadores quitan tab/CR/LF de la URL, así que "/\t/evil.com" pasaría a "//evil.com".
+    // %2f, %5c y mayúsculas/minúsculas se aceptan a propósito: no se decodifican acá y el navegador las trata como
+    // parte del path (mismo origen), no como separador de host.
+    if (preg_match('/[\x00-\x20\x7f\\\\]/', $v)) { return false; }
     return !($v === '/api' || str_starts_with($v, '/api/') || str_starts_with($v, '/api?'));
 }
 
+const JSON_ARRANQUE = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
+
 /** JSON del arranque, seguro dentro de un <script type="application/json">. */
 function arranque_json(array $usuario): string {
+    return json_encode(arranque_datos($usuario), JSON_ARRANQUE);
+}
+
+/** Datos del arranque como array (html_app los codifica una sola vez). */
+function arranque_datos(array $usuario): array {
     $tok = (string)($_COOKIE[SESION_COOKIE] ?? '');
     $vapid = config_app()['vapid_publica'] ?? null;
-    return (string)json_encode([
+    return [
         'usuario' => presentar('user_account', $usuario, $usuario),
         'csrf' => csrf_token($tok),
         'idioma' => idioma_de_usuario($usuario),
         'tema' => tema_de_usuario($usuario),
         'version' => assets_version(),
         'vapidPublica' => is_string($vapid) && $vapid !== '' ? $vapid : null,
-    ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    ];
 }
 
 /** HTML de la app. $arranque ya es el JSON de arranque_json(). */
@@ -90,8 +100,7 @@ function html_app(array $arranque, string $version, string $idioma): string {
         . $css . '</head><body><div id="app"></div>'
         . '<noscript>' . ($en ? 'Tareas IntelliHelp needs JavaScript to work. Turn it on in your browser and reload.'
                               : 'Tareas IntelliHelp necesita JavaScript para funcionar. Activalo en tu navegador y recargá la página.') . '</noscript>'
-        . '<script type="application/json" id="arranque">' . json_encode($arranque,
-            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>'
+        . '<script type="application/json" id="arranque">' . json_encode($arranque, JSON_ARRANQUE) . '</script>'
         . '<script type="module" src="/assets/v/' . h($version) . '/js/main.js"></script></body></html>';
 }
 
@@ -110,6 +119,6 @@ function cabeceras_app(): array {
 function web_app(array $p = []): void {
     $u = usuario_web();
     if ($u === null) { oidc_iniciar((string)($_SERVER['REQUEST_URI'] ?? '/')); }
-    $arranque = json_decode(arranque_json($u), true);
+    $arranque = arranque_datos($u);
     throw new RespuestaWeb(200, html_app($arranque, assets_version(), idioma_de_usuario($u)), cabeceras_app());
 }
