@@ -12,6 +12,7 @@ import { abrirModal } from '../componentes/modal.js';
 import { abrirMenu } from '../componentes/menu.js';
 import { avatar } from '../componentes/avatar.js';
 import { datosLateral } from './shell.js';
+import { cargarMiembrosDelEspacio, seccionesMiembrosEspacio, firmaMiembrosEspacio } from './tablero/miembros.js';
 import { mosaicoTablero, mosaicoCrear, mosaicosCargando, firmaMosaico, pintarConFoco } from './inicio.js';
 import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, fondoDeProyecto, mismoFondo } from './tablero/fondos.js';
 
@@ -389,19 +390,18 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   // ----- Miembros -----
+  // Los miembros de cada tablero no vienen con GET /api/projects: se piden al abrir la pestaña.
+  let cargaMiembros = 'no'; // no | cargando | listo | error
+  function pedirMiembros() {
+    if (cargaMiembros === 'cargando') return;
+    cargaMiembros = 'cargando';
+    pintar();
+    cargarMiembrosDelEspacio(store, id).then(() => { cargaMiembros = 'listo'; }, (e) => { console.error(e); cargaMiembros = 'error'; })
+      .finally(() => { firmaPanel = ''; pintar(); });
+  }
   function panelMiembros(estado) {
-    const managers = valores(estado, 'projectManagers').filter((pm) => pm.projectId === id)
-      .map((pm) => estado.users.get(pm.userId) ?? { id: pm.userId, name: '' });
-    return [
-      h('h2', { class: 'seccion__titulo' }, t('espacio.administradores')),
-      h('p', { class: 'seccion__texto' }, t('espacio.administradoresTexto')),
-      h('ul', { class: 'personas', role: 'list' }, managers.map((u) => h('li', { class: 'personas__fila' },
-        avatar(u, { tamano: 'mediano' }),
-        h('span', { class: 'personas__datos' },
-          h('strong', {}, u.name || u.username || t('espacio.alguien')),
-          u.username ? h('span', {}, `@${u.username}`) : null)))),
-      h('p', { class: 'seccion__nota' }, icono('info'), t('espacio.miembrosTablero')),
-    ];
+    return seccionesMiembrosEspacio({ store, estado, proyectoId: id, usuario, cargaTableros: cargaMiembros,
+      reintentar: () => pedirMiembros() }).filter(Boolean);
   }
 
   // ----- Ajustes -----
@@ -573,8 +573,9 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
       const f = firmaTableros(estado, perm);
       if (f !== firmaPanel) { firmaPanel = f; pintarConFoco(panel, panelTableros(estado, perm)); }
     } else if (pestana === 'miembros') {
-      const f = JSON.stringify(['m', valores(estado, 'projectManagers').filter((pm) => pm.projectId === id).map((pm) => [pm.userId, estado.users.get(pm.userId)?.name])]);
-      if (f !== firmaPanel) { firmaPanel = f; vaciar(panel).append(...panelMiembros(estado)); }
+      if (cargaMiembros === 'no') pedirMiembros();
+      const f = `${cargaMiembros}|${firmaMiembrosEspacio(estado, id, usuario)}`;
+      if (f !== firmaPanel) { firmaPanel = f; pintarConFoco(panel, panelMiembros(estado)); }
     } else if (!formAjustes) {
       formAjustes = panelAjustes(estado, perm);
       firmaPanel = 'ajustes';

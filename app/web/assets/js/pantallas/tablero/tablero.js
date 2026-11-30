@@ -13,7 +13,6 @@ import { anotarReciente } from '../../nucleo/recientes.js';
 import { navegar } from '../../nucleo/rutas.js';
 import { activarAmbito, fijarCapacidades } from '../../nucleo/atajos.js';
 import { abrirMenu } from '../../componentes/menu.js';
-import { abrirPopover } from '../../componentes/popover.js';
 import { avatar } from '../../componentes/avatar.js';
 import { estiloFondo, aplicarFondo, selectorFondo } from './fondos.js';
 import { indiceTablero, alCambiarEtiquetas, etiquetasExpandidas } from './tarjeta_mini.js';
@@ -22,6 +21,7 @@ import { alternarEstrella } from '../inicio.js';
 import { activarArrastre } from './arrastre.js';
 import { registrarAtajosMini } from '../tarjeta/acciones.js';
 import { abrirArchivo, cerrarArchivo } from './archivo.js';
+import { abrirCompartir } from './miembros.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -123,14 +123,16 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   const botonFiltros = h('button', { type: 'button', class: 'tablero__boton', 'aria-disabled': 'true',
     'aria-label': `${t('tablero.filtros')} (${t('tablero.pronto')})`, title: t('tablero.pronto') },
     icono('filter'), h('span', { class: 'tablero__boton-texto' }, t('tablero.filtros')));
-  const miembros = h('button', { type: 'button', class: 'tablero__miembros', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+  const miembros = h('button', { type: 'button', class: 'tablero__miembros', 'aria-haspopup': 'dialog',
     onClick: () => verMiembros() });
+  const botonCompartir = h('button', { type: 'button', class: 'tablero__boton', 'aria-haspopup': 'dialog', hidden: true, 'aria-label': t('miembros.compartir'), title: t('miembros.compartir'),
+    onClick: () => verMiembros() }, icono('users'), h('span', { class: 'tablero__boton-texto' }, t('miembros.compartir')));
   const botonMenu = h('button', { type: 'button', class: 'tablero__boton tablero__boton--icono', 'aria-haspopup': 'menu',
     'aria-expanded': 'false', 'aria-label': t('tablero.menu'), title: t('tablero.menu'), onClick: () => menuTablero() }, icono('ellipsis'));
   const soloLectura = h('span', { class: 'tablero__lectura', hidden: true }, icono('eye'), t('tablero.soloLectura'));
   const cabecera = h('header', { class: 'tablero__cabecera' },
     h('div', { class: 'tablero__izquierda' }, titulo, estrella, botonVista, botonFiltros, soloLectura),
-    h('div', { class: 'tablero__derecha' }, miembros, botonMenu));
+    h('div', { class: 'tablero__derecha' }, miembros, botonCompartir, botonMenu));
 
   // ---------- lienzo: listas + agregar lista ----------
   const listasEl = h('div', { class: 'tablero__listas' });
@@ -204,16 +206,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   }
 
   function verMiembros() {
-    const lista = membresias(store.estado);
-    abrirPopover(miembros, h('div', { class: 'miembros-tablero' },
-      h('p', { class: 'miembros-tablero__titulo' }, t('tablero.miembros')),
-      h('ul', { class: 'miembros-tablero__lista', role: 'list' }, lista.map(({ m, u }) => h('li', { class: 'miembros-tablero__fila' },
-        avatar(u, { tamano: 'mediano' }),
-        h('span', { class: 'miembros-tablero__datos' },
-          h('strong', {}, u.name || u.username || ''),
-          h('span', {}, m.role === 'editor' ? t('tablero.rol.editor')
-            : m.canComment ? `${t('tablero.rol.viewer')} · ${t('tablero.puedeComentar')}` : t('tablero.rol.viewer'))))))),
-    { etiqueta: t('tablero.miembros') });
+    abrirCompartir({ store, boardId, usuario });
   }
 
   function menuTablero() {
@@ -355,6 +348,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     estrella.setAttribute('aria-label', t('inicio.favorito', { nombre: board.name }));
     estrella.title = conEstrella ? t('inicio.quitarFavorito') : t('inicio.marcarFavorito');
     soloLectura.hidden = caps.editar;
+    botonCompartir.hidden = !caps.ver;
     const visibles = lista.slice(0, 5);
     miembros.replaceChildren(...visibles.map(({ u }) => avatar(u, { tamano: 'chico' })));
     if (lista.length > visibles.length) miembros.append(h('span', { class: 'tablero__miembros-resto' }, `+${lista.length - visibles.length}`));
