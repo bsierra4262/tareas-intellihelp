@@ -154,6 +154,8 @@ $r = fx_llamar('PATCH', '/api/x/boards/100', 1, ['voting' => 'members', 'backgro
 igual([200, 'members', null], [$r->status, $r->cuerpo['item']['voting'] ?? null, xb_clave($r->cuerpo['item'], 'background')],
     'test_x_fondo_y_votos: el manager editor activa votos y quita el fondo');
 igual('members', xb_extras(3)['xBoards'][0]['voting'] ?? null, 'test_x_fondo_y_votos: GET /api/x/boards/:id trae el xBoard');
+q("UPDATE x_tablero SET fondo_tipo = 'imagen', fondo_valor = NULL, fondo_imagen_id = NULL WHERE board_id = 100");
+igual(null, xb_clave(xb_extras()['xBoards'][0] ?? [], 'background'), 'test_x_fondo_y_votos: imagen sin id (borrada) = sin fondo');
 
 // ---- test_x_estrellas ----
 $r1 = fx_llamar('PUT', '/api/x/boards/100/star', 3);
@@ -211,6 +213,20 @@ q('DELETE FROM board_membership WHERE board_id = 100 AND user_id = 4');
 igual(404, fx_llamar('POST', '/api/x/invitations', 4, ['email' => 'otra@ejemplo.com', 'boardId' => '100', 'role' => 'editor'])->status,
     'test_x_invitar_sin_permiso: quien no ve el board 404');
 igual(0, $cuenta('user_account', "email = 'otra@ejemplo.com'"), 'test_x_invitar_sin_permiso: no creó el usuario');
+$r = fx_llamar('POST', '/api/x/invitations', 4, ['email' => 'no-es-correo', 'boardId' => '100']);
+igual(404, $r->status, 'test_x_invitar_sin_permiso: quien no ve el board recibe 404 aunque el resto del cuerpo sea inválido');
+// Si la membresía falla, la cuenta recién creada no queda huérfana.
+fx_llamar('GET', '/api/x/stars', 1);   // deja cargada la tabla de rutas y $_SERVER con la clave del usuario 1
+foreach ($GLOBALS['_rutas'] as $i => $ruta) {
+    if ($ruta[0] === 'POST' && $ruta[3] === '/api/boards/:boardId/board-memberships') {
+        $GLOBALS['_rutas'][$i][2] = fn(array $p) => error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Falla simulada');
+    }
+}
+$GLOBALS['_cuerpo_request'] = ['email' => 'huerfana@ejemplo.com', 'boardId' => '100', 'role' => 'editor'];
+$r = null;
+try { api_x_invitar([]); } catch (RespuestaApi $x) { $r = $x; }
+igual([422, 0, 0], [$r?->status, $cuenta('user_account', "email = 'huerfana@ejemplo.com'"), $cuenta('cambio', "evento = 'userCreate'
+    AND datos LIKE '%huerfana%'")], 'test_x_invitar_sin_permiso: si la membresía falla, borra la cuenta nueva y no avisa userCreate');
 
 // ---- test_api_interna ----
 $u2 = q1('SELECT * FROM user_account WHERE id = 2');

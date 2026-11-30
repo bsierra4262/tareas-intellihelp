@@ -32,7 +32,8 @@ function x_direccion_correo(?string $token): ?string {
 /** xBoard {id, boardId, background, voting, isTemplate, emailAddress} (sin fila: los valores por defecto). */
 function x_presentar_tablero(string $boardId, ?array $fila): array {
     $fondo = null;
-    if (($fila['fondo_tipo'] ?? null) !== null) {
+    // Una imagen borrada deja fondo_imagen_id en null (FK SET NULL): sin imagen no hay fondo.
+    if (($fila['fondo_tipo'] ?? null) !== null && !($fila['fondo_tipo'] === 'imagen' && $fila['fondo_imagen_id'] === null)) {
         $fondo = [
             'type' => array_search($fila['fondo_tipo'], X_TIPOS_FONDO, true),
             'value' => $fila['fondo_valor'],

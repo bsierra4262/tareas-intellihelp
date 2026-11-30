@@ -339,8 +339,11 @@ igual([], $noLlegan, 'test_no_miembro_nunca_ve: control, el dueño recibe 200 en
 // ---- test_viewer_no_escribe ----
 // Rutas de escritura de board, lista, tarjeta, etiqueta, checklist, adjunto, comentario y campo.
 $PREFIJOS_VIEWER = ['/api/boards/', '/api/lists/', '/api/cards/', '/api/labels/', '/api/task-lists/', '/api/tasks/',
-    '/api/attachments/', '/api/comments/', '/api/custom-field-groups/', '/api/custom-fields/'];
-$EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications'];
+    '/api/attachments/', '/api/comments/', '/api/custom-field-groups/', '/api/custom-fields/',
+    // Extensiones propias (Plan 3)
+    '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/'];
+// La estrella es personal: cualquiera que ve el tablero la pone o la saca.
+$EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications', 'PUT /api/x/boards/:id/star', 'DELETE /api/x/boards/:id/star'];
 // Solo del manager del proyecto: Planka contesta 404 (Board not found) a quien no lo es, aunque sea miembro.
 $SOLO_MANAGER = ['DELETE /api/boards/:id', 'POST /api/boards/:boardId/board-memberships', 'POST /api/boards/:boardId/notification-services'];
 $malViewer = []; $vistasViewer = 0;
@@ -366,6 +369,11 @@ $r = fx_llamar('PATCH', '/api/boards/100', 8, ['isSubscribed' => true]);
 igual(200, $r->status, 'test_viewer_no_escribe: PATCH /api/boards/:id {isSubscribed} sí');
 $r = fx_llamar('POST', '/api/cards/300/read-notifications', 8);
 igual(200, $r->status, 'test_viewer_no_escribe: POST /api/cards/:id/read-notifications sí');
+$r = fx_llamar('POST', '/api/x/invitations', 8, ['email' => 'n@x.com', 'boardId' => '100', 'role' => 'editor']);
+igual(403, $r->status, 'test_viewer_no_escribe: POST /api/x/invitations 403');
+igual(0, (int)qv("SELECT COUNT(*) FROM user_account WHERE email = 'n@x.com'"), 'test_viewer_no_escribe: la invitación no creó la cuenta');
+$r = fx_llamar('PUT', '/api/x/boards/100/star', 8);
+igual(200, $r->status, 'test_viewer_no_escribe: PUT /api/x/boards/:id/star (personal) sí');
 igual(['MUNDOboard', 'MUNDOtarjeta', 'MUNDOcomentario8', 'MUNDOetiqueta'],
     [qv('SELECT name FROM board WHERE id = 100'), qv('SELECT name FROM card WHERE id = 300'),
      qv('SELECT text FROM comment WHERE id = 708'), qv('SELECT name FROM label WHERE id = 400')],

@@ -46,7 +46,7 @@ igual($doc, $r2->cuerpo, 'test_docs_iguales: /swagger.json y /api/docs idéntico
 // ---- test_docs_cubre_todas / test_docs_summary_no_vacio ----
 $faltan = []; $sinResumen = []; $sinSeguridad = []; $total = 0;
 foreach ($GLOBALS['_rutas'] as [$metodo, , , $patron]) {
-    if (!str_starts_with($patron, '/api/') || str_starts_with($patron, '/api/_internal/') || $patron === '/api/access-tokens/debug-oidc') { continue; }
+    if (!str_starts_with($patron, '/api/') || docs_oculta($patron)) { continue; }
     $total++;
     $op = $doc['paths'][docs_path_esperado($patron)][strtolower($metodo)] ?? null;
     if ($op === null) { $faltan[] = "$metodo $patron"; continue; }
@@ -79,5 +79,8 @@ foreach ($doc['paths'] as $ops) { foreach ($ops as $o) { $ids[] = $o['operationI
 igual(count($ids), count(array_unique($ids)), 'test_docs_operation_id: todos distintos');
 igual([], array_values(array_filter($ids, fn($i) => $i === '' || str_contains($i, 'api_'))), 'test_docs_operation_id: sin nombres de handler');
 igual('delete_cards_cardId_card-memberships_userId_userId', $doc['paths']['/api/cards/{cardId}/card-memberships/userId:{userId}']['delete']['operationId'] ?? null, 'test_docs_operation_id: forma método_path');
-$ocultas = array_filter(array_keys($doc['paths']), fn($p) => str_starts_with($p, '/api/_internal') || $p === '/api/access-tokens/debug-oidc');
-igual([], array_values($ocultas), 'test_docs_ocultas: _internal y debug-oidc no aparecen');
+$ocultas = array_filter(array_keys($doc['paths']), fn($p) => str_starts_with($p, '/api/_internal') || str_starts_with($p, '/api/x/')
+    || $p === '/api/access-tokens/debug-oidc');
+igual([], array_values($ocultas), 'test_docs_ocultas: _internal, /api/x/* y debug-oidc no aparecen');
+ok(in_array('GET /api/x/boards/:id', array_map(fn($r) => "$r[0] $r[3]", $GLOBALS['_rutas']), true),
+   'test_docs_ocultas: /api/x/* sigue registrada (sólo no se publica)');
