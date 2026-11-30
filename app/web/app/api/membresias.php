@@ -203,3 +203,38 @@ function api_card_membership_crear(array $params): never {
     ], (string)$board['id']);
     json(200, ['item' => $item]);
 }
+
+/** DELETE /api/cards/:cardId/card-memberships/userId::userId — saca a un miembro de la tarjeta (solo un editor). */
+function api_card_membership_borrar(array $params): never {
+    $u = usuario_api();
+    $in = leer_entrada($params, ['cardId' => ['tipo' => 'id', 'requerido' => true], 'userId' => ['tipo' => 'id', 'requerido' => true]]);
+    $camino = camino_tarjeta($in['cardId']);
+    if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Card not found'); }
+    ['card' => $tarjeta, 'list' => $lista, 'board' => $board, 'project' => $proyecto] = $camino;
+    exigir_editor($u, (string)$board['id'], 'Card not found');
+
+    $membresia = q1('SELECT * FROM card_membership WHERE card_id = ? AND user_id = ?', [$in['cardId'], $in['userId']]);
+    if ($membresia === null) { error_api(404, 'E_NOT_FOUND', 'User not card member'); }
+    $usuario = q1('SELECT * FROM user_account WHERE id = ?', [$in['userId']]);
+
+    // La suscripción que se creó al asignarlo (no permanente) se va con él
+    $desuscripto = en_transaccion(function () use ($membresia, $in) {
+        q('DELETE FROM card_membership WHERE id = ?', [$membresia['id']]);
+        return q('DELETE FROM card_subscription WHERE card_id = ? AND user_id = ? AND is_permanent = 0', [$in['cardId'], $in['userId']])->rowCount() > 0;
+    });
+    $item = presentar('card_membership', $membresia);
+    emitir_evento('cardMembershipDelete', ['item' => $item, 'included' => [
+        'users' => $usuario === null ? [] : [presentar('user_account', $usuario)], 'projects' => [presentar('project', $proyecto)],
+        'boards' => [presentar('board', $board)], 'lists' => [presentar('list', $lista)], 'cards' => [presentar('card', $tarjeta)],
+    ]], null, $u, ['boards' => [(string)$board['id']], 'project' => null, 'users' => []]);
+    if ($desuscripto) {
+        emitir_cambio('cardUpdate', ['item' => ['id' => (string)$tarjeta['id'], 'isSubscribed' => false]],
+            ['boards' => [], 'project' => null, 'users' => [(string)$in['userId']]]);
+    }
+    // removeMemberFromCard no está entre las acciones que notifican: solo queda en el historial
+    registrar_accion((string)$tarjeta['id'], (string)$u['id'], 'removeMemberFromCard', [
+        'user' => ['id' => (string)$in['userId'], 'name' => $usuario['name'] ?? ''],
+        'card' => ['name' => $tarjeta['name']],
+    ], (string)$board['id']);
+    json(200, ['item' => $item]);
+}

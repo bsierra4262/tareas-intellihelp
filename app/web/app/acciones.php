@@ -16,6 +16,7 @@ require_once __DIR__ . '/notificaciones.php';
  *   createCard      {card: {name}, list: {id, type, name}}
  *   moveCard        {card: {name}, fromList: {id, type, name}, toList: {id, type, name}}
  *   addMemberToCard {user: {id, name}, card: {name}}
+ *   removeMemberFromCard {user: {id, name}, card: {name}}   (no notifica)
  * Después anota el evento actionCreate y notifica (notificar_accion). No abre transacción propia: llamarla
  * fuera de una, ya con la escritura confirmada (el id sale de nuevo_id()). Solo el INSERT puede tirar.
  */

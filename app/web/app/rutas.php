@@ -49,8 +49,14 @@ ruta('POST', '/api/boards/:boardId/board-memberships', 'api_board_membership_cre
 ruta('PATCH', '/api/board-memberships/:id', 'api_board_membership_actualizar');
 ruta('DELETE', '/api/board-memberships/:id', 'api_board_membership_borrar');
 ruta('POST', '/api/lists/:listId/cards', 'api_tarjeta_crear');
+ruta('GET', '/api/lists/:listId/cards', 'api_tarjetas_index');
+ruta('GET', '/api/cards/:id', 'api_tarjeta_ver');
 ruta('PATCH', '/api/cards/:id', 'api_tarjeta_actualizar');
+ruta('DELETE', '/api/cards/:id', 'api_tarjeta_borrar');
+ruta('POST', '/api/cards/:id/duplicate', 'api_tarjeta_duplicar');
+ruta('POST', '/api/cards/:id/read-notifications', 'api_tarjeta_leer_notificaciones');
 ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear');
+ruta('DELETE', '/api/cards/:cardId/card-memberships/userId::userId', 'api_card_membership_borrar');
 
 // Usuarios
 ruta('GET', '/api/users', 'api_usuarios_index');
