@@ -17,14 +17,14 @@
   white-space: nowrap;
   transition: background-color var(--dur) var(--curva), border-color var(--dur) var(--curva);
 }
-.boton:hover { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .boton:hover { background: var(--fondo); } }
 .boton:active { transform: translateY(1px); }
 .boton:disabled { opacity: .55; }
 .boton:disabled:active { transform: none; }
 .boton--primario { border-color: var(--acento); background: var(--acento); color: var(--sobre-acento); }
-.boton--primario:hover { border-color: var(--acento-hover); background: var(--acento-hover); }
+@media (hover: hover) and (pointer: fine) { .boton--primario:hover { border-color: var(--acento-hover); background: var(--acento-hover); } }
 .boton--peligro { border-color: var(--peligro); background: var(--peligro); color: var(--sobre-peligro); }
-.boton--peligro:hover { filter: brightness(.92); background: var(--peligro); }
+@media (hover: hover) and (pointer: fine) { .boton--peligro:hover { filter: brightness(.92); background: var(--peligro); } }
 .boton--chico { min-height: 32px; padding: 0 .625rem; font-size: var(--fs-chico); }
 .boton .icono { width: 16px; height: 16px; }
 
@@ -40,7 +40,7 @@
   background: transparent;
   color: var(--texto-2);
 }
-.boton-icono:hover { background: var(--fondo); color: var(--texto); }
+@media (hover: hover) and (pointer: fine) { .boton-icono:hover { background: var(--fondo); color: var(--texto); } }
 
 .icono {
   width: 18px;
@@ -129,10 +129,11 @@ kbd {
   color: var(--texto);
   text-align: left;
 }
-.menu__item:hover, .menu__item:focus-visible { background: var(--fondo); }
+.menu__item:focus-visible { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .menu__item:hover { background: var(--fondo); } }
 .menu__item:focus-visible { outline-offset: -2px; box-shadow: none; }
 .menu__item[aria-disabled=true] { color: var(--texto-3); cursor: default; }
-.menu__item[aria-disabled=true]:hover { background: transparent; }
+@media (hover: hover) and (pointer: fine) { .menu__item[aria-disabled=true]:hover { background: transparent; } }
 .menu__item--peligro { color: var(--peligro); }
 .menu__item[aria-checked=true] { font-weight: 600; }
 .menu__icono { display: inline-grid; place-items: center; width: 18px; color: var(--texto-3); }
@@ -279,9 +280,9 @@ kbd {
   font-weight: 700;
 }
 .aviso--error .aviso__accion { color: var(--sobre-aviso-caja); text-decoration: underline; }
-.aviso__accion:hover { background: rgb(255 255 255 / .1); }
+@media (hover: hover) and (pointer: fine) { .aviso__accion:hover { background: rgb(255 255 255 / .1); } }
 .aviso .boton-icono { color: var(--c-lavanda); }
-.aviso .boton-icono:hover { background: rgb(255 255 255 / .1); color: var(--sobre-aviso-caja); }
+@media (hover: hover) and (pointer: fine) { .aviso .boton-icono:hover { background: rgb(255 255 255 / .1); color: var(--sobre-aviso-caja); } }
 .aviso :focus-visible { outline-color: var(--c-lima); }
 
 /* ---------- Objetivos táctiles: >= 40 px con dedo o en pantallas angostas ---------- */

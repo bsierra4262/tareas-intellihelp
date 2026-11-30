@@ -54,14 +54,14 @@
   opacity: 0;
 }
 .tarjeta-mini__mover .icono { width: 16px; height: 16px; }
-.tarjeta-mini:hover .tarjeta-mini__mover,
 .tarjeta-mini:focus-within .tarjeta-mini__mover { opacity: 1; }
-.tarjeta-mini__mover:hover { background: var(--fondo); color: var(--texto); }
+@media (hover: hover) and (pointer: fine) { .tarjeta-mini:hover .tarjeta-mini__mover { opacity: 1; } }
+@media (hover: hover) and (pointer: fine) { .tarjeta-mini__mover:hover { background: var(--fondo); color: var(--texto); } }
 .tarjeta-mini__mover:focus-visible { opacity: 1; outline: 2px solid var(--acento-texto); outline-offset: 1px; }
 .arrastrando .tarjeta-mini__mover { opacity: 0; }
 
 /* En táctil no hay hover: el botón queda a la vista y con 40 px de objetivo (el dibujo sigue chico). */
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .tarjeta-mini__mover { opacity: 1; border-color: transparent; background: transparent; }
   .tarjeta-mini__mover::before { content: ""; position: absolute; inset: -6px; }
   .tarjeta-mini:has(> .tarjeta-mini__mover) .tarjeta-mini__cuerpo { padding-right: 2.25rem; }

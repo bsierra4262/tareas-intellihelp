@@ -106,6 +106,10 @@ export default {
   aviso: {
     deshacer: 'Undo',
   },
+  pwa: {
+    versionNueva: 'A new version is available.',
+    recargar: 'Reload',
+  },
   confirmar: {
     titulo: 'Are you sure?',
   },

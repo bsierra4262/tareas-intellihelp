@@ -14,7 +14,7 @@
   border: 1px solid var(--borde-control, var(--borde-fuerte)); border-radius: var(--radio); background: var(--superficie);
   color: var(--texto); font: inherit; text-align: start; cursor: pointer;
 }
-.compartir__resultado:hover { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .compartir__resultado:hover { background: var(--fondo); } }
 .compartir__resultado > .icono { flex: none; width: 16px; height: 16px; margin-inline-start: auto; color: var(--texto-2); }
 .compartir__resultado > .icono:first-child { margin-inline-start: 0; }
 .compartir__resultado--invitar { border-style: dashed; }

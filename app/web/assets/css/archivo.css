@@ -33,7 +33,7 @@
 .archivo__item { display: flex; flex-direction: column; gap: .375rem; padding: .625rem .75rem; border: 1px solid var(--borde-fuerte); border-radius: var(--radio); background: var(--fondo); }
 .archivo__datos { display: flex; flex-direction: column; gap: .125rem; min-width: 0; }
 .archivo__nombre { font-weight: 600; color: var(--texto); overflow-wrap: anywhere; text-decoration: none; }
-a.archivo__nombre:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { a.archivo__nombre:hover { text-decoration: underline; } }
 .archivo__meta { font-size: var(--fs-chico); color: var(--texto-2); }
 .archivo__acciones { display: flex; flex-wrap: wrap; gap: .375rem; }
 .archivo__accion {
@@ -49,7 +49,7 @@ a.archivo__nombre:hover { text-decoration: underline; }
   font-size: var(--fs-chico);
   font-weight: 600;
 }
-.archivo__accion:hover { background: var(--borde-fuerte); }
+@media (hover: hover) and (pointer: fine) { .archivo__accion:hover { background: var(--borde-fuerte); } }
 .archivo__accion .icono { width: 14px; height: 14px; }
 .archivo__accion--peligro { color: var(--peligro); }
 .archivo__mas { display: block; width: 100%; margin-top: .75rem; }

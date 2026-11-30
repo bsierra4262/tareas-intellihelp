@@ -106,6 +106,10 @@ export default {
   aviso: {
     deshacer: 'Deshacer',
   },
+  pwa: {
+    versionNueva: 'Hay una versión nueva.',
+    recargar: 'Recargar',
+  },
   confirmar: {
     titulo: '¿Seguro?',
   },

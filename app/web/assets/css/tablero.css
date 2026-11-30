@@ -79,7 +79,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-button.tablero__nombre:hover { background: var(--tb-boton); }
+@media (hover: hover) and (pointer: fine) { button.tablero__nombre:hover { background: var(--tb-boton); } }
 .tablero__nombre--fijo { cursor: default; }
 .tablero__campo-nombre {
   width: min(60vw, 520px);
@@ -101,11 +101,11 @@ button.tablero__nombre:hover { background: var(--tb-boton); }
   white-space: nowrap;
   transition: background-color var(--dur) var(--curva);
 }
-.tablero__boton:hover { background: var(--tb-boton-hover); }
+@media (hover: hover) and (pointer: fine) { .tablero__boton:hover { background: var(--tb-boton-hover); } }
 .tablero__boton .icono { width: 16px; height: 16px; }
 .tablero__boton--icono { width: 36px; padding: 0; justify-content: center; }
 .tablero__boton[aria-disabled=true] { opacity: .6; cursor: not-allowed; }
-.tablero__boton[aria-disabled=true]:hover { background: var(--tb-boton); }
+@media (hover: hover) and (pointer: fine) { .tablero__boton[aria-disabled=true]:hover { background: var(--tb-boton); } }
 .tablero__estrella { width: 36px; padding: 0; justify-content: center; }
 .tablero__estrella[aria-pressed=true] { color: var(--acento-texto); }
 .tablero:not(.fondo-tablero--defecto) .tablero__estrella[aria-pressed=true] { color: var(--c-lima); }
@@ -132,7 +132,7 @@ button.tablero__nombre:hover { background: var(--tb-boton); }
   background: transparent;
   color: inherit;
 }
-.tablero__miembros:hover { background: var(--tb-boton); }
+@media (hover: hover) and (pointer: fine) { .tablero__miembros:hover { background: var(--tb-boton); } }
 .tablero__miembros .avatar { box-shadow: 0 0 0 2px var(--tb-anillo, var(--fondo)); }
 .tablero:not(.fondo-tablero--defecto) .tablero__miembros .avatar { --tb-anillo: var(--c-carbon); }
 .tablero__miembros .avatar + .avatar { margin-left: -6px; }
@@ -204,7 +204,7 @@ button.tablero__nombre:hover { background: var(--tb-boton); }
   overflow-wrap: anywhere;
 }
 button.lista__nombre { cursor: text; }
-button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
+@media (hover: hover) and (pointer: fine) { button.lista__nombre:hover { background: rgb(42 42 42 / .06); } }
 .lista__campo-nombre { font-family: var(--fuente-titulos); font-size: var(--fs-base); }
 .lista__cerrada, .lista__cuenta {
   display: inline-grid;
@@ -248,7 +248,7 @@ button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
   font-weight: 600;
   text-align: left;
 }
-.lista__agregar:hover { background: rgb(42 42 42 / .08); color: var(--texto); }
+@media (hover: hover) and (pointer: fine) { .lista__agregar:hover { background: rgb(42 42 42 / .08); color: var(--texto); } }
 .lista__agregar .icono { width: 16px; height: 16px; }
 
 /* ---------- Agregar lista ---------- */
@@ -268,7 +268,7 @@ button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
   text-align: left;
   transition: background-color var(--dur) var(--curva);
 }
-.agregar-lista__boton:hover { background: var(--tb-agregar-hover); }
+@media (hover: hover) and (pointer: fine) { .agregar-lista__boton:hover { background: var(--tb-agregar-hover); } }
 .agregar-lista__boton .icono { width: 16px; height: 16px; }
 .tablero:not(.fondo-tablero--defecto) .agregar-lista__boton:focus-visible { outline-color: var(--c-lima); }
 .composer--lista {
@@ -314,7 +314,7 @@ button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
   box-shadow: 0 1px 0 rgb(42 42 42 / .18);
   transition: box-shadow var(--dur) var(--curva), opacity var(--dur) var(--curva);
 }
-.tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(42 42 42 / .14); }
+@media (hover: hover) and (pointer: fine) { .tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(42 42 42 / .14); } }
 .tarjeta-mini--pendiente { opacity: .65; }
 /* Envejecimiento (displayCardAges): sólo opacidad; vuelve a 1 al apuntar o enfocar. */
 .tarjeta-mini.edad-1 { opacity: .85; }
@@ -369,7 +369,7 @@ button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
   background: var(--etq, var(--borde-fuerte));
   transition: filter var(--dur) var(--curva);
 }
-.tarjeta-mini__etiquetas:hover .etiqueta-t { filter: brightness(.9); }
+@media (hover: hover) and (pointer: fine) { .tarjeta-mini__etiquetas:hover .etiqueta-t { filter: brightness(.9); } }
 .etiqueta-t__nombre { display: none; }
 .tablero--etiquetas .etiqueta-t {
   width: auto;
@@ -471,12 +471,12 @@ button.lista__nombre:hover { background: rgb(42 42 42 / .06); }
 
 /* ---------- Oscuro: sombras y hover sobre carbón ---------- */
 [data-tema=oscuro] .tarjeta-mini { box-shadow: 0 0 0 1px var(--borde), 0 1px 0 rgb(0 0 0 / .5); }
-[data-tema=oscuro] .tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(0 0 0 / .5); }
-[data-tema=oscuro] button.lista__nombre:hover, [data-tema=oscuro] .lista__agregar:hover { background: rgb(255 255 255 / .08); }
+@media (hover: hover) and (pointer: fine) { [data-tema=oscuro] .tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(0 0 0 / .5); } }
+@media (hover: hover) and (pointer: fine) { [data-tema=oscuro] button.lista__nombre:hover, [data-tema=oscuro] .lista__agregar:hover { background: rgb(255 255 255 / .08); } }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema=claro], [data-tema=oscuro]) .tarjeta-mini { box-shadow: 0 0 0 1px var(--borde), 0 1px 0 rgb(0 0 0 / .5); }
-  :root:not([data-tema=claro], [data-tema=oscuro]) .tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(0 0 0 / .5); }
-  :root:not([data-tema=claro], [data-tema=oscuro]) :is(button.lista__nombre, .lista__agregar):hover { background: rgb(255 255 255 / .08); }
+  @media (hover: hover) and (pointer: fine) { :root:not([data-tema=claro], [data-tema=oscuro]) .tarjeta-mini:hover { box-shadow: 0 0 0 1px var(--borde-control), 0 2px 6px rgb(0 0 0 / .5); } }
+  @media (hover: hover) and (pointer: fine) { :root:not([data-tema=claro], [data-tema=oscuro]) :is(button.lista__nombre, .lista__agregar):hover { background: rgb(255 255 255 / .08); } }
 }
 
 /* ---------- Táctil y angosto ---------- */

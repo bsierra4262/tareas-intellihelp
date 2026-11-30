@@ -40,9 +40,10 @@ export function sacarAvisosDe(contenedor) {
 
 /**
  * Muestra `texto`. tipo: 'info' | 'error' | 'ok'. `deshacer()` agrega el botón Deshacer (cierra el aviso).
+ * `accion = {texto, alHacer}` agrega un botón con otro texto (p.ej. "Recargar"); también cierra el aviso.
  * Devuelve una función que cierra el aviso.
  */
-export function avisar(texto, { tipo = 'info', deshacer = null, ms = 5000 } = {}) {
+export function avisar(texto, { tipo = 'info', deshacer = null, accion = null, ms = 5000 } = {}) {
   let timer = null;
   const cerrar = () => {
     clearTimeout(timer);
@@ -63,6 +64,10 @@ export function avisar(texto, { tipo = 'info', deshacer = null, ms = 5000 } = {}
       type: 'button', class: 'aviso__accion',
       onClick: () => { cerrar(); try { deshacer(); } catch (e) { console.error(e); } },
     }, t('aviso.deshacer')),
+    accion && h('button', {
+      type: 'button', class: 'aviso__accion',
+      onClick: () => { cerrar(); try { accion.alHacer(); } catch (e) { console.error(e); } },
+    }, accion.texto),
     h('button', { type: 'button', class: 'aviso__cerrar boton-icono', 'aria-label': t('accion.cerrar'), onClick: cerrar },
       icono('x')),
   );

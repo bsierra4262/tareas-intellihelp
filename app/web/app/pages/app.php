@@ -17,6 +17,8 @@ require_once __DIR__ . '/../archivos.php';   // subida_limite_efectivo() para el
 const ASSETS_DIR = __DIR__ . '/../../assets';
 /** Hojas de estilo que van primero y en este orden; el resto de assets/css/*.css sigue alfabéticamente. */
 const CSS_PRIMERO = ['fuentes.css', 'tokens.css', 'colores.css', 'base.css'];
+/** Hojas que van al final: celular.css ajusta lo de las demás en pantallas angostas (a igual especificidad, gana). */
+const CSS_ULTIMO = ['celular.css'];
 
 /**
  * Huella de los assets: 10 hex de sha1(fecha de modificación más nueva + cantidad de archivos de app/web/assets/).
@@ -37,12 +39,13 @@ function assets_version(): string {
     return $v = substr(sha1($max . '|' . $n), 0, 10);
 }
 
-/** Nombres de los CSS bajo assets/css, en el orden de carga. */
+/** Nombres de los CSS bajo assets/css, en el orden de carga: CSS_PRIMERO, el resto alfabético, CSS_ULTIMO. */
 function assets_css(): array {
     $todos = array_map('basename', glob(ASSETS_DIR . '/css/*.css') ?: []);
     sort($todos);
     $primeros = array_values(array_filter(CSS_PRIMERO, fn($c) => in_array($c, $todos, true)));
-    return [...$primeros, ...array_values(array_diff($todos, $primeros))];
+    $ultimos = array_values(array_filter(CSS_ULTIMO, fn($c) => in_array($c, $todos, true)));
+    return [...$primeros, ...array_values(array_diff($todos, $primeros, $ultimos)), ...$ultimos];
 }
 
 /** Idioma de la interfaz según user.language de Planka: en-* -> en, cualquier otro caso (es-*, nulo) -> es. */
@@ -94,7 +97,7 @@ function html_app(array $arranque, string $version, string $idioma): string {
     $css = '';
     foreach (assets_css() as $c) { $css .= '<link rel="stylesheet" href="/assets/v/' . h($version) . '/css/' . h($c) . '">'; }
     return '<!doctype html><html lang="' . ($en ? 'en' : 'es') . '" data-tema="' . h((string)($arranque['tema'] ?? 'sistema')) . '"><head>'
-        . '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+        . '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">'
         . '<title>Tareas IntelliHelp</title>'
         . '<meta name="csrf-token" content="' . h((string)($arranque['csrf'] ?? '')) . '">'
         . '<meta name="theme-color" content="#663399">'

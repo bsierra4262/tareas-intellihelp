@@ -24,6 +24,7 @@ import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
 import { CLAVES_FILTRO } from './nucleo/filtros.js';
+import { registrarServiceWorker } from './pwa/registro.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -379,6 +380,8 @@ function iniciar() {
   // Fuera de un tablero la base se carga al tener el cursor de /changes (sondearPara); en un tablero, ya. Una tarjeta
   // (/cards/:id) va sobre su tablero, que se sabe recién después de pedirla: la base también se carga ya.
   if (claveSondeo || rutaActual().nombre === 'tarjeta') cargarBase();
+  // PWA: service worker de la versión de estos assets (caché del shell, página sin conexión, aviso de versión nueva).
+  registrarServiceWorker(sesion.version);
 }
 
 iniciar();

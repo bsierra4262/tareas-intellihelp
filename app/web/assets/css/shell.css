@@ -63,7 +63,8 @@
   color: var(--sobre-barra);
   font-weight: 600;
 }
-.barra__boton:hover, .barra__boton[aria-haspopup][aria-expanded=true] { background: rgb(255 255 255 / .1); }
+.barra__boton[aria-haspopup][aria-expanded=true] { background: rgb(255 255 255 / .1); }
+@media (hover: hover) and (pointer: fine) { .barra__boton:hover { background: rgb(255 255 255 / .1); } }
 .barra__boton .icono { width: 20px; height: 20px; }
 .barra__espacios { padding: 0 .625rem; }
 .barra__espacios .icono { width: 16px; height: 16px; opacity: .8; }
@@ -81,7 +82,7 @@
   color: var(--sobre-barra);
   text-decoration: none;
 }
-.barra__marca:hover { background: rgb(255 255 255 / .06); }
+@media (hover: hover) and (pointer: fine) { .barra__marca:hover { background: rgb(255 255 255 / .06); } }
 .barra__logo { width: 28px; height: 28px; border-radius: 6px; }
 .barra__nombre {
   font-family: var(--fuente-titulos);
@@ -139,7 +140,7 @@
 }
 .barra .barra__campo::placeholder { color: var(--barra-tenue); opacity: 1; }
 .barra .barra__campo::-webkit-search-cancel-button { display: none; }
-.barra .barra__campo:hover { background: rgb(255 255 255 / .11); }
+@media (hover: hover) and (pointer: fine) { .barra .barra__campo:hover { background: rgb(255 255 255 / .11); } }
 .barra .barra__campo:focus {
   border-color: var(--c-lima);
   background: var(--superficie);
@@ -195,7 +196,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lateral__espacio:hover { color: var(--acento-texto); }
+@media (hover: hover) and (pointer: fine) { .lateral__espacio:hover { color: var(--acento-texto); } }
 .lateral__espacio[aria-current=page] { color: var(--acento-texto); }
 
 .lateral__enlace {
@@ -209,7 +210,7 @@
   color: var(--texto-2);
   text-decoration: none;
 }
-.lateral__enlace:hover { background: var(--fondo); color: var(--texto); }
+@media (hover: hover) and (pointer: fine) { .lateral__enlace:hover { background: var(--fondo); color: var(--texto); } }
 .lateral__enlace:focus-visible { outline-offset: -2px; box-shadow: none; }
 .lateral__enlace[aria-current=page] {
   background: color-mix(in srgb, var(--acento) 11%, transparent);

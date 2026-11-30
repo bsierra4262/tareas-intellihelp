@@ -1,0 +1,143 @@
+/* Celular y táctil: lo que hace que la app se sienta instalada y no una página en el navegador.
+   Va al final de todas las hojas (CSS_ULTIMO en pages/app.php): a igual especificidad, gana.
+   Los :hover de las demás hojas están todos bajo @media (hover: hover) and (pointer: fine) (con el dedo se quedan pegados). */
+
+/* ---------- Base táctil (cualquier ancho) ---------- */
+html {
+  /* Sin el destello gris/azul al tocar: cada control tiene su propio :active / :focus-visible. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Click inmediato (sin la espera del doble toque para zoom). */
+a, button, summary, label, select, [role=button], [role=tab], [role^=menuitem], .tarjeta-mini {
+  touch-action: manipulation;
+}
+
+/* Un toque largo sobre un control no selecciona su texto ni abre el menú de iOS (el texto de contenido sí se copia).
+   En la tarjeta del tablero el toque largo es para arrastrar. */
+button, summary, [role=button], [role=tab], [role^=menuitem], .tarjeta-mini, .lista__cabecera {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.tablero--lector .tarjeta-mini { -webkit-user-select: auto; user-select: auto; }
+
+/* Respuesta al apoyar el dedo (no al soltarlo). */
+.boton-icono:active, .barra__boton:active, .menu__item:active, .lateral__enlace:active,
+.lista__agregar:active, .detalle__accion:active { background: var(--fondo); }
+.barra__boton:active { background: rgb(255 255 255 / .14); }
+.tarjeta-mini:active { box-shadow: 0 0 0 1px var(--borde-control); }
+
+/* Muesca y barra de gestos (viewport-fit=cover en html_app): la barra crece hacia arriba y se corre de los costados. */
+:root { --alto-barra: calc(48px + env(safe-area-inset-top, 0px)); }
+.barra {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(.5rem, env(safe-area-inset-right, 0px));
+}
+.contenido { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+
+@media (max-width: 800px) {
+  .barra { padding-left: max(.25rem, env(safe-area-inset-left, 0px)); padding-right: max(.25rem, env(safe-area-inset-right, 0px)); }
+}
+
+/* Los paneles con su propio scroll no arrastran a la página cuando llegan al final. */
+.lista__tarjetas, .popover, .modal__cuerpo, .lateral, .archivo { overscroll-behavior: contain; }
+
+/* ---------- Objetivos táctiles >= 40 px (con dedo o en pantallas angostas) ---------- */
+@media (pointer: coarse), (max-width: 800px) {
+  .grupo__enlace { display: inline-flex; align-items: center; min-height: 40px; }
+  .tablero__boton, .tablero__miembros { min-width: 40px; justify-content: center; }
+  button.tablero__nombre { min-height: 40px; }
+  .lateral__espacio { display: flex; align-items: center; min-height: 40px; }
+  button.detalle__nombre { min-height: 40px; }
+  a.archivo__nombre { display: inline-flex; align-items: center; min-height: 40px; }
+  .selector__campo { min-height: 40px; }
+  .barra .barra__campo { min-height: 40px; }
+  select:not([multiple]) { min-height: 40px; }
+  /* Las etiquetas de la tarjeta (mostrar/ocultar nombres): 24 px de alto sin mover el diseño. */
+  .tarjeta-mini__etiquetas { padding-block: 8px; margin-block: -8px; }
+}
+
+/* ---------- Celular (< 768 px) ---------- */
+@media (max-width: 767px) {
+  /* 16 px en todo campo: iOS no hace zoom al enfocar (y no se tapa el zoom del usuario). */
+  input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), select, textarea {
+    font-size: 16px;
+  }
+
+  .barra--buscando .barra__buscar { top: env(safe-area-inset-top, 0px); }
+
+  /* Cajón lateral: llega abajo de todo sin quedar bajo la barra de gestos. */
+  .lateral, .shell--plegado .lateral { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+  /* Tablero: una lista por pantalla, con imán; se ve un poco de la siguiente para que se note que hay más. */
+  .tablero__lienzo {
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: .75rem;
+    padding-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  .lista, .agregar-lista { width: 85vw; scroll-snap-align: start; scroll-snap-stop: always; }
+
+  /* Los paneles (selectores, filtros, notificaciones) quedan junto a su botón pero nunca más anchos que la pantalla. */
+  .popover { max-width: calc(100vw - 16px); }
+
+  /* Menús: hoja inferior a todo el ancho, con velo (la sombra) y lugar para la barra de gestos. */
+  .popover--menu {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 70dvh;
+    padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px));
+    border: 0;
+    border-radius: var(--radio-lg) var(--radio-lg) 0 0;
+    box-shadow: 0 0 0 100vmax rgb(20 20 20 / .55);
+    animation: hoja-entra calc(var(--dur) * 1.5) var(--curva);
+  }
+  .popover--menu .menu__item { min-height: 48px; padding-inline: .875rem; }
+
+  /* Detalle de tarjeta a pantalla completa: la cabecera queda fija arriba y sólo el cuerpo se desplaza. */
+  .modal--tarjeta .modal__cabecera {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--superficie);
+    border-bottom: 1px solid var(--borde);
+    padding-bottom: .5rem;
+  }
+  .modal--tarjeta .modal__cuerpo { padding-top: .75rem; }
+
+  /* Modales chicas: no tocan los bordes y respetan la barra de gestos. */
+  .modal:not(.modal--tarjeta, .modal--grande) { max-height: calc(100dvh - 32px - env(safe-area-inset-bottom, 0px)); }
+
+  /* Avisos arriba de la barra de gestos y a todo el ancho útil. */
+  .avisos { width: calc(100vw - 16px); }
+}
+@keyframes hoja-entra { from { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .popover--menu { animation: none; }
+}
+
+/* ---------- Página "Sin conexión" (la arma sw.js, sin scripts) ---------- */
+.sin-conexion {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: max(1.5rem, env(safe-area-inset-top, 0px)) 1.5rem max(1.5rem, env(safe-area-inset-bottom, 0px));
+  background: var(--fondo);
+}
+.sin-conexion__caja {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  max-width: 26rem;
+  text-align: center;
+}
+.sin-conexion__logo { width: 72px; height: 72px; border-radius: 16px; }
+.sin-conexion__texto { color: var(--texto-2); }
+.sin-conexion .boton { text-decoration: none; }

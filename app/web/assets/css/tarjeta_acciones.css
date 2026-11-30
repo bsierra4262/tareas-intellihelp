@@ -22,7 +22,7 @@
   background: var(--superficie);
   color: var(--texto);
 }
-.cronometro__boton:hover { background: var(--borde-fuerte); }
+@media (hover: hover) and (pointer: fine) { .cronometro__boton:hover { background: var(--borde-fuerte); } }
 .cronometro__boton .icono { width: 16px; height: 16px; }
 @media (pointer: coarse) { .cronometro__boton { width: 40px; height: 40px; } }
 

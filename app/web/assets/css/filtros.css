@@ -1,8 +1,8 @@
 /* Filtros del tablero y menú del tablero (Task 15). */
 
 /* Botón "Filtros" con un filtro puesto: acento lleno y la cantidad que coincide. */
-.tablero__boton.tablero__boton--activo,
-.tablero__boton.tablero__boton--activo:hover { background: var(--acento); color: var(--sobre-acento); }
+.tablero__boton.tablero__boton--activo { background: var(--acento); color: var(--sobre-acento); }
+@media (hover: hover) and (pointer: fine) { .tablero__boton.tablero__boton--activo:hover { background: var(--acento); color: var(--sobre-acento); } }
 .tablero__filtros-cuenta {
   min-width: 1.375rem;
   padding: 0 .375rem;
@@ -27,7 +27,7 @@
   border-radius: var(--radio-sm);
   cursor: pointer;
 }
-.filtros__opcion:hover { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .filtros__opcion:hover { background: var(--fondo); } }
 .filtros__opcion > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filtros__opcion .etiqueta { flex: 1; min-width: 0; }
 .filtros__icono { display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--texto-2); }
@@ -57,7 +57,7 @@
   font-weight: 600;
   text-align: start;
 }
-.menu-tablero__item:hover:not(:disabled) { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .menu-tablero__item:hover:not(:disabled) { background: var(--fondo); } }
 .menu-tablero__item:disabled { color: var(--texto-2); cursor: not-allowed; }
 .menu-tablero__item .icono { flex-shrink: 0; width: 18px; height: 18px; }
 .menu-tablero__item--peligro { color: var(--peligro); }

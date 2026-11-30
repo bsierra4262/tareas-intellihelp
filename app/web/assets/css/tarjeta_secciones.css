@@ -19,7 +19,7 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-button.checklist__nombre:hover { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { button.checklist__nombre:hover { background: var(--fondo); } }
 .checklist__nombre--fijo { cursor: default; }
 .checklist__campo-nombre { margin-left: -.375rem; font-family: var(--fuente-titulos); font-size: var(--fs-base); }
 .checklist__ocultar { flex: none; }
@@ -64,7 +64,8 @@ button.checklist__nombre:hover { background: var(--fondo); }
   padding: 2px 0;
   border-radius: var(--radio-sm);
 }
-.tarea:hover, .tarea:focus-within { background: var(--fondo); }
+.tarea:focus-within { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .tarea:hover { background: var(--fondo); } }
 .tarea__asa {
   display: inline-grid;
   place-items: center;
@@ -119,7 +120,7 @@ button.checklist__nombre:hover { background: var(--fondo); }
   text-align: left;
   overflow-wrap: anywhere;
 }
-button.tarea__texto:hover { background: var(--borde-fuerte); }
+@media (hover: hover) and (pointer: fine) { button.tarea__texto:hover { background: var(--borde-fuerte); } }
 .tarea__texto--fijo { cursor: default; }
 .tarea__texto--vinculada { color: var(--acento-texto); text-decoration: underline; text-underline-offset: 2px; }
 .tarea__texto--vinculada .icono { flex: none; width: 14px; height: 14px; }
@@ -147,11 +148,11 @@ button.tarea__texto:hover { background: var(--borde-fuerte); }
 }
 .tarea__vence[hidden], .tarea__responsable[hidden], .tarea__menu[hidden] { display: none; }
 .tarea__vence .icono, .tarea__responsable > .icono, .tarea__menu .icono { width: 16px; height: 16px; }
-button.tarea__vence:hover, button.tarea__responsable:hover, .tarea__menu:hover { background: var(--borde-fuerte); color: var(--texto); }
+@media (hover: hover) and (pointer: fine) { button.tarea__vence:hover, button.tarea__responsable:hover, .tarea__menu:hover { background: var(--borde-fuerte); color: var(--texto); } }
 .tarea__responsable { padding: 0 4px; }
 .tarea__vence--fijo, .tarea__responsable--fijo { cursor: default; }
 /* Sin fecha ni responsable, los botones se ven al pasar o al enfocar el ítem (siguen en el orden del Tab). */
-@media (hover: hover) and (min-width: 521px) {
+@media (hover: hover) and (pointer: fine) and (min-width: 521px) {
   .tarea:not(:hover):not(:focus-within) button.tarea__vence:not(.tarea__vence--con),
   .tarea:not(:hover):not(:focus-within) button.tarea__responsable:not(.tarea__responsable--con),
   .tarea:not(:hover):not(:focus-within) .tarea__menu { opacity: 0; }
@@ -160,10 +161,10 @@ button.tarea__vence:hover, button.tarea__responsable:hover, .tarea__menu:hover {
 .tarea__vence--hecho { background: var(--senal); color: var(--sobre-senal); }
 .tarea__vence--vencido { background: var(--peligro); color: var(--sobre-peligro); }
 .tarea__vence--pronto { background: var(--aviso); color: var(--fondo); }
-button.tarea__vence--con:hover { filter: brightness(.95); background-color: var(--columna); }
-button.tarea__vence--hecho:hover { background: var(--senal); color: var(--sobre-senal); }
-button.tarea__vence--vencido:hover { background: var(--peligro); color: var(--sobre-peligro); }
-button.tarea__vence--pronto:hover { background: var(--aviso); color: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { button.tarea__vence--con:hover { filter: brightness(.95); background-color: var(--columna); } }
+@media (hover: hover) and (pointer: fine) { button.tarea__vence--hecho:hover { background: var(--senal); color: var(--sobre-senal); } }
+@media (hover: hover) and (pointer: fine) { button.tarea__vence--vencido:hover { background: var(--peligro); color: var(--sobre-peligro); } }
+@media (hover: hover) and (pointer: fine) { button.tarea__vence--pronto:hover { background: var(--aviso); color: var(--fondo); } }
 
 .tarea.arrastre--copia { list-style: none; background: var(--superficie); }
 .checklist__ocultos { margin: 0; padding-left: 2rem; color: var(--texto-3); font-size: var(--fs-chico); }

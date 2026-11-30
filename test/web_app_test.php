@@ -95,6 +95,10 @@ ok(str_contains($html, '<script type="module" src="/assets/v/' . $v . '/js/main.
 ok(str_contains($html, 'lang="es"'), 'app: lang es');
 ok(str_contains($html, 'href="/assets/v/' . $v . '/css/tokens.css"') && str_contains($html, 'href="/manifest.webmanifest"')
     && str_contains($html, '<meta name="theme-color" content="#663399">') && str_contains($html, '<noscript>'), 'app: css, manifest, theme-color, noscript');
+$css = assets_css();
+igual(['fuentes.css', 'tokens.css', 'colores.css', 'base.css'], array_slice($css, 0, 4), 'assets_css: las de base primero');
+igual('celular.css', end($css), 'assets_css: celular.css al final (ajusta a las demás)');
+ok(str_contains($html, 'href="/assets/v/' . $v . '/css/celular.css"></head>'), 'app: celular.css es el último <link>');
 $csp = $r->headers['Content-Security-Policy'] ?? '';
 ok(str_contains($csp, "script-src 'self'") && !str_contains($csp, 'unsafe-inline') && str_contains($csp, "form-action 'self' " . WA_ISSUER)
     && str_contains($csp, "worker-src 'self'") && str_contains($csp, "frame-ancestors 'none'"), 'app: CSP estricta con el issuer en form-action');

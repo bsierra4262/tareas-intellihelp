@@ -22,7 +22,7 @@
   font-weight: 600;
   text-decoration: none;
 }
-.notif__ver-todas:hover { background: var(--fondo); text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .notif__ver-todas:hover { background: var(--fondo); text-decoration: underline; } }
 .notif__aviso { margin: 0; padding: .5rem .75rem; color: var(--texto-3); font-size: var(--fs-chico); }
 
 /* ---------- Lista y cada notificación ---------- */
@@ -37,7 +37,7 @@
   border-radius: var(--radio);
   background: var(--superficie);
 }
-.notif__lista--pagina .notif:hover { border-color: var(--borde-control); }
+@media (hover: hover) and (pointer: fine) { .notif__lista--pagina .notif:hover { border-color: var(--borde-control); } }
 .notif__enlace {
   display: flex;
   align-items: flex-start;
@@ -55,7 +55,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.notif__enlace:hover { background: var(--fondo); }
+@media (hover: hover) and (pointer: fine) { .notif__enlace:hover { background: var(--fondo); } }
 .notif__cuerpo { display: flex; flex-direction: column; flex: 1 1 auto; gap: .125rem; min-width: 0; }
 .notif__texto { overflow-wrap: anywhere; line-height: 1.35; }
 .notif__cuando { color: var(--texto-3); font-size: var(--fs-chico); }
@@ -77,7 +77,7 @@
   color: var(--texto-2);
   cursor: pointer;
 }
-.notif__marcar:hover { background: var(--fondo); color: var(--acento-texto); }
+@media (hover: hover) and (pointer: fine) { .notif__marcar:hover { background: var(--fondo); color: var(--acento-texto); } }
 .notif__marcar .icono { width: 18px; height: 18px; }
 .notif__enlace:focus-visible, .notif__marcar:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: -2px; }
 
