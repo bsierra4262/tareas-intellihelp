@@ -12,6 +12,7 @@ require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
 require_once __DIR__ . '/api/etiquetas.php';
+require_once __DIR__ . '/api/checklists.php';
 require_once __DIR__ . '/api/cambios.php';
 require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/api/fondos.php';
@@ -63,6 +64,15 @@ ruta('PATCH', '/api/labels/:id', 'api_etiqueta_actualizar');
 ruta('DELETE', '/api/labels/:id', 'api_etiqueta_borrar');
 ruta('POST', '/api/cards/:cardId/card-labels', 'api_card_label_crear');
 ruta('DELETE', '/api/cards/:cardId/card-labels/labelId::labelId', 'api_card_label_borrar');
+
+// Checklists
+ruta('POST', '/api/cards/:cardId/task-lists', 'api_lista_tareas_crear');
+ruta('GET', '/api/task-lists/:id', 'api_lista_tareas_ver');
+ruta('PATCH', '/api/task-lists/:id', 'api_lista_tareas_actualizar');
+ruta('DELETE', '/api/task-lists/:id', 'api_lista_tareas_borrar');
+ruta('POST', '/api/task-lists/:taskListId/tasks', 'api_tarea_crear');
+ruta('PATCH', '/api/tasks/:id', 'api_tarea_actualizar');
+ruta('DELETE', '/api/tasks/:id', 'api_tarea_borrar');
 
 // Usuarios
 ruta('GET', '/api/users', 'api_usuarios_index');
