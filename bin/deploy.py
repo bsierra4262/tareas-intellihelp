@@ -6,7 +6,9 @@ Todo comando necesita el destino, escrito a proposito: --pruebas (tareas-nuevo) 
 --produccion (tareas.intellihelp.tech). Con --produccion el config local es
 app/server-config/tareas-produccion.php (ignorado por git) y va a ~/tareas_config/tareas.php.
 
-    python bin/deploy.py app --pruebas        sube app/web/ al webroot (armado aparte,
+    python bin/deploy.py app --pruebas        sube app/web/ al webroot (armado aparte, sin lo
+                                              que el repo ya no tiene en app/ y assets/, con la
+                                              huella de los assets en app/version_assets,
                                               php -l, y recien ahi dos `mv`; las ultimas
                                               5 versiones quedan en ~/tareas_versiones/<destino>)
     python bin/deploy.py app --pruebas --volver
@@ -46,6 +48,7 @@ primera vez se acepta a mano con --aceptar-clave-nueva.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import posixpath
@@ -345,6 +348,59 @@ def arbol_local(origen: Path, prefijo: str = "") -> set[str]:
     return salida
 
 
+# Dentro del webroot, lo que viene del repo y se poda: lo que el repo ya no tiene se borra del armado (si no, un CSS
+# renombrado seguiria cargandose: pages/app.php enlaza todo assets/css/*.css). Lo de afuera (.well-known/ y demas)
+# no se toca.
+RAICES_PODA = ("app", "assets")
+# La huella de los assets que escribe `app` (la lee app/web/app/version.php; va en las URL /assets/v/<huella>/ y en
+# el header X-Tareas-Version).
+ARCHIVO_VERSION = "app/version_assets"
+
+
+def huella_assets(assets: Path) -> str:
+    """10 hex del contenido de assets/ (rutas y bytes): cambia si y solo si cambia algun asset."""
+    h = hashlib.sha1()
+    archivos = sorted(p for p in assets.rglob("*")
+                      if p.is_file() and not any(excluido(x) for x in p.relative_to(assets).parts))
+    for f in archivos:
+        h.update(f.relative_to(assets).as_posix().encode("utf-8") + b"\0")
+        h.update(hashlib.sha1(f.read_bytes()).digest())
+    return h.hexdigest()[:10]
+
+
+def sobrantes(local: set[str], remoto: set[str], raices: tuple = RAICES_PODA) -> list[str]:
+    """Rutas del armado (copia de la version activa) que el repo ya no tiene, dentro de `raices`. Nunca algo con
+    nombre excluido (configs y secretos no vienen del repo) ni la huella. Solo la ruta mas alta de cada subarbol."""
+    fuera = sorted(r for r in remoto - local
+                   if "/" in r and r.split("/")[0] in raices and r != ARCHIVO_VERSION
+                   and not any(excluido(p) for p in r.split("/")))
+    salida: list[str] = []
+    for r in fuera:
+        if not any(r.startswith(x + "/") for x in salida):
+            salida.append(r)
+    return salida
+
+
+def podar_armado(cli, sftp, armado: str) -> None:
+    """Borra del armado (nunca del webroot en uso) lo que el repo ya no tiene."""
+    remoto: set[str] = set()
+    for raiz in RAICES_PODA:
+        try:
+            remoto |= arbol_remoto(sftp, armado, raiz + "/")
+        except IOError:
+            pass
+    borrar = sobrantes(arbol_local(RAIZ / "app" / "web"), remoto)
+    if not borrar:
+        return
+    for r in borrar:
+        print(f"  x {r}")
+    rc, _ = ejecutar(cli, f"cd {shlex.quote(armado)} && rm -rf -- " + " ".join(shlex.quote(r) for r in borrar),
+                     silencioso=True)
+    if rc != 0:
+        sys.exit(f"No se pudo podar el armado: el sitio no se toco. Lo armado quedo en {armado}.")
+    print(f"{len(borrar)} rutas viejas quitadas del armado.")
+
+
 def arbol_remoto(sftp, raiz: str, prefijo: str = "") -> set[str]:
     """Rutas relativas de todo lo que hay bajo `raiz` en el servidor."""
     salida: set[str] = set()
@@ -397,6 +453,11 @@ def cmd_app(cli, opciones: set[str]) -> None:
     print(f"Armando la version en {armado}")
     n = subir_arbol(sftp, RAIZ / "app" / "web", armado)
     print(f"{n} archivos subidos.")
+    podar_armado(cli, sftp, armado)
+    huella = huella_assets(RAIZ / "app" / "web" / "assets")
+    with sftp.open(f"{armado}/{ARCHIVO_VERSION}", "w") as f:
+        f.write(huella + "\n")
+    print(f"Version de los assets: {huella}")
     sftp.close()
     _, errores = ejecutar(cli, f"find {shlex.quote(armado)} -name '*.php' -print0 | xargs -0 -n1 php -l "
                                f"| grep -v 'No syntax errors' || true", silencioso=True)

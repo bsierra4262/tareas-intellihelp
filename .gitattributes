@@ -1,2 +1,14 @@
 *.sh text eol=lf
 *.php text eol=lf
+# Binarios: sin conversión de fin de línea (un worktree con autocrlf no los rompe).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.zip binary
+*.gz binary

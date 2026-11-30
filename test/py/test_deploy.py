@@ -47,5 +47,36 @@ class DestinoProduccion(unittest.TestCase):
         self.assertIn("--pruebas o --produccion", str(e.exception))
 
 
+class PodaYHuella(unittest.TestCase):
+    def test_sobrantes_solo_en_app_y_assets(self):
+        local = {"app", "app/a.php", "assets", "assets/css", "assets/css/nuevo.css", "index.php"}
+        remoto = local | {"assets/css/viejo.css", "assets/js/viejo", "assets/js/viejo/x.js", "app/borrado.php",
+                          ".well-known", ".well-known/acme", "default.php"}
+        self.assertEqual(dp.sobrantes(local, remoto), ["app/borrado.php", "assets/css/viejo.css", "assets/js/viejo"])
+
+    def test_sobrantes_no_toca_configs_ni_la_huella(self):
+        remoto = {"app/config.php", "app/server-config/tareas-pruebas.php", "app/x.local.php", "app/.env",
+                  dp.ARCHIVO_VERSION}
+        self.assertEqual(dp.sobrantes(set(), remoto), [])
+
+    def test_huella_cambia_con_el_contenido(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            (raiz / "css").mkdir()
+            (raiz / "css" / "a.css").write_bytes(b"a{}")
+            h1 = dp.huella_assets(raiz)
+            self.assertRegex(h1, r"^[0-9a-f]{10}$")
+            self.assertEqual(h1, dp.huella_assets(raiz))
+            (raiz / "css" / "a.css").write_bytes(b"b{}")
+            h2 = dp.huella_assets(raiz)
+            self.assertNotEqual(h1, h2)
+            (raiz / "css" / "a.css").rename(raiz / "css" / "c.css")
+            h3 = dp.huella_assets(raiz)
+            self.assertNotEqual(h2, h3)
+            (raiz / "Thumbs.db").write_bytes(b"x")  # lo excluido no cuenta
+            self.assertEqual(h3, dp.huella_assets(raiz))
+
+
 if __name__ == "__main__":
     unittest.main()
