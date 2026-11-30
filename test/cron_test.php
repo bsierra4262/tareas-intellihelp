@@ -299,10 +299,30 @@ $sql = (string)file_get_contents('compress.zlib://' . "$dir/base.sql.gz");
 igual(2, preg_match_all('/^INSERT INTO `cambio` /m', $sql), 'test_backup_restaurable: el lote también se corta por tamaño (~1 MB)');
 q('DELETE FROM cambio');
 
+// --- un archivo que desaparece entre addFile y close() no tumba el backup ---
+$GLOBALS['_config_app'] = $cfg();
+file_put_contents($DATOS . '/efimero.txt', 'se va');
+$GLOBALS['_backup_antes_de_cerrar'] = function (array $rutas) use ($DATOS) { @unlink($DATOS . '/efimero.txt'); };
+try {
+    $dir = hacer_backup();
+    $zip = new ZipArchive();
+    $zip->open("$dir/archivos.zip");
+    $nombres = [];
+    for ($i = 0; $i < $zip->numFiles; $i++) { $nombres[] = $zip->getNameIndex($i); }
+    $zip->close();
+    ok(in_array('private/attachments/abc/f.txt', $nombres, true) && !in_array('efimero.txt', $nombres, true), 'test_backup_archivo_desaparece: el backup termina sin el archivo que se fue');
+    ok(!glob($BACKUPS . '/*.incompleto'), 'test_backup_archivo_desaparece: no queda marcado incompleto');
+} catch (Throwable $e) {
+    ok(false, 'test_backup_archivo_desaparece: tiró ' . $e->getMessage());
+}
+unset($GLOBALS['_backup_antes_de_cerrar']);
+
 // --- el backup no puede ir en el webroot ni en datos_dir ---
 borrar_arbol($BACKUPS);
 $webroot = dirname(__DIR__) . '/app/web';
-foreach (['dentro de datos_dir' => $DATOS . '/bk', 'dentro del webroot' => $webroot . '/bk_prueba_cron', 'el propio webroot' => $webroot] as $que => $malo) {
+foreach (['dentro de datos_dir' => $DATOS . '/bk', 'dentro del webroot' => $webroot . '/bk_prueba_cron', 'el propio webroot' => $webroot,
+    'datos_dir vía .. tras un tramo inexistente' => $BACKUPS . '/nada/../../' . basename($DATOS) . '/bk',
+    'datos_dir con .' => $DATOS . '/./a/../bk'] as $que => $malo) {
     $GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $malo, 'dias' => 14]]);
     try { hacer_backup(); ok(false, "test_backup_dir_prohibido: $que se rechaza"); }
     catch (RuntimeException $e) { ok(str_contains($e->getMessage(), 'no puede estar dentro'), "test_backup_dir_prohibido: $que se rechaza"); }

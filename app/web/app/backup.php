@@ -40,7 +40,14 @@ function backup_fecha(): string {
 
 /** Ruta absoluta y sin enlaces, aunque el último tramo todavía no exista (se resuelve el ancestro que sí existe). */
 function backup_ruta_real(string $ruta): string {
-    $ruta = rtrim(str_replace('\\', '/', $ruta), '/');
+    // Primero se quitan los tramos . y .. (un ".." después de un tramo que no existe no lo resuelve realpath).
+    $partes = [];
+    foreach (explode('/', str_replace('\\', '/', $ruta)) as $p) {
+        if ($p === '.' || ($p === '' && $partes !== [])) { continue; }
+        if ($p === '..') { if (count($partes) > 1 || (count($partes) === 1 && $partes[0] !== '')) { array_pop($partes); } continue; }
+        $partes[] = $p;
+    }
+    $ruta = rtrim(implode('/', $partes), '/');
     $resto = [];
     $real = false;
     while ($ruta !== '' && ($real = realpath($ruta)) === false) {
@@ -160,11 +167,11 @@ function backup_archivos(string $destino): void {
     $n = 0;
     $total = 0;
     $cerrar = function () use ($zip, $destino, &$lote): void {
-        if ($zip->close()) { $lote = []; return; }
-        // Un archivo que desapareció entre el listado y el cierre (un adjunto borrado justo ahora): se rehace el tramo sin él.
-        $zip->unchangeAll();
-        @$zip->close();
-        if ($zip->open($destino) !== true) { throw new RuntimeException("no puedo reabrir $destino"); }
+        if (isset($GLOBALS['_backup_antes_de_cerrar'])) { ($GLOBALS['_backup_antes_de_cerrar'])(array_values($lote)); }   // las pruebas borran un archivo acá
+        if (@$zip->close()) { $lote = []; return; }
+        // Un archivo que desapareció entre el listado y el cierre (un adjunto borrado justo ahora): tras un close() fallido el objeto
+        // queda sin inicializar, así que se reabre el zip (lo ya cerrado sigue en disco) y se rehace el tramo con lo que todavía existe.
+        if ($zip->open($destino, ZipArchive::CREATE) !== true) { throw new RuntimeException("no puedo reabrir $destino"); }
         foreach ($lote as $rel => $ruta) {
             if (is_file($ruta)) { $zip->addFile($ruta, $rel); }
         }
