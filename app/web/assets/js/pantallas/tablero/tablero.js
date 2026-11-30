@@ -161,6 +161,8 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     // Arrastre (Task 7): "Mover…" en cada mini y correr la lista sin arrastrar.
     decorarTarjeta: (li, d) => arrastre?.decorarTarjeta(li, d) ?? li,
     moverLista: (listId, delta) => arrastre?.moverLista(listId, delta),
+    // Filtros (Task 15): ¿el filtro vigente deja afuera a esta tarjeta?
+    ocultaPorFiltro: (card) => hayFiltro(filtro) && !cumpleFiltro(store.estado, card, filtro, new Date(), usuario.id),
   };
   let arrastre = null;
 

@@ -128,10 +128,14 @@ test('secuencias de dos teclas ("g i"): la primera espera, la segunda corre; otr
   manejarTecla(tecla('x'));
   assert.equal(manejarTecla(tecla('i')), false);
   assert.equal(n, 1);
-  // Si 'g' también es atajo suelto, gana la secuencia sólo cuando llega la segunda tecla a tiempo.
+  // Una tecla que empieza una secuencia sólo espera: un atajo suelto con la misma tecla ('g') nunca corre.
   registrarAtajo('g', () => g++, {});
-  manejarTecla(tecla('g'));
+  assert.equal(manejarTecla(tecla('g')), true);
+  assert.equal(g, 0);
   manejarTecla(tecla('i'));
   assert.equal(n, 2);
+  manejarTecla(tecla('g'));
+  manejarTecla(tecla('Escape'));
+  assert.equal(g, 0);
   assert.ok(listaDeAtajos().some((a) => a.tecla === 'g i'));
 });

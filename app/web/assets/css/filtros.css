@@ -40,7 +40,7 @@
 /* Menú del tablero: panel lateral con la misma caja que el Archivo (archivo.css). */
 .menu-tablero__titulo { display: flex; align-items: center; gap: .25rem; min-width: 0; }
 .menu-tablero__titulo .archivo__titulo:focus { outline: none; }
-.menu-tablero__titulo .archivo__titulo:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.menu-tablero__titulo .archivo__titulo:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; }
 .menu-tablero__cuerpo { padding-top: .5rem; }
 .menu-tablero__lista { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .menu-tablero__item {

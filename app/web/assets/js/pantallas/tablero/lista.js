@@ -410,6 +410,9 @@ export function crearColumna(listaInicial, ctx) {
         store.quitar('cards', tmp);
         store.aplicar(r, 'cards');
       });
+      // Con un filtro que la deja afuera, la tarjeta recién creada desaparece: se avisa (región aria-live).
+      const creada = r?.item ? store.estado.cards.get(String(r.item.id)) : null;
+      if (creada && ctx.ocultaPorFiltro?.(creada)) avisar(t('filtros.creadaOculta', { nombre: name }), { tipo: 'info' });
     } catch (e) {
       console.error(e);
       store.quitar('cards', tmp);

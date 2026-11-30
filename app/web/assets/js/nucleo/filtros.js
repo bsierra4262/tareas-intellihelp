@@ -7,11 +7,12 @@ import { mismoDia, inicioDeDia } from './fechas.js';
 export const CLAVES_FILTRO = ['texto', 'miembros', 'etiquetas', 'vence', 'modo'];
 export const VENCIMIENTOS = ['sin', 'vencidas', 'hoy', 'semana', 'mes', 'hechas', 'no_hechas'];
 const MAX_TEXTO = 128;
+const MAX_VALORES = 50; // por grupo (personas, etiquetas): una URL armada a mano no infla el filtro
 const DIA = 24 * 3600 * 1000;
 
 const valores = (estado, tipo) => (estado?.[tipo] ? [...estado[tipo].values()] : []);
 const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const lista = (v) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
+const lista = (v) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, MAX_VALORES);
 
 /** Filtro sin nada. */
 export function filtroVacio() {

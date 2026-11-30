@@ -868,6 +868,7 @@ export default {
     },
     nombreTarjeta: 'Card name',
     renombrarTarjeta: 'Rename card',
+    creadaOculta: '“{nombre}” was created, but the filters hide it.',
   },
   menuTablero: {
     vista: {

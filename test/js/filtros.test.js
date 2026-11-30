@@ -39,6 +39,11 @@ test('filtroDesdeQuery / filtroAQuery: ida y vuelta', () => {
   assert.equal(filtroAQuery(filtroVacio()), '');
   assert.equal(filtroAQuery(filtro({ etiquetas: ['L1'], modo: 'o' })), 'etiquetas=L1&modo=o');
   assert.ok(CLAVES_FILTRO.includes('miembros') && !CLAVES_FILTRO.includes('vista'));
+  // Personas y etiquetas: a lo sumo 50 valores cada una (una URL armada a mano no infla el filtro).
+  const muchos = Array.from({ length: 80 }, (_, i) => String(i + 1)).join(',');
+  const grande = filtroDesdeQuery(`miembros=${muchos}&etiquetas=${muchos}`);
+  assert.equal(grande.miembros.length, 50);
+  assert.equal(grande.etiquetas.length, 50);
 });
 
 test('hayFiltro', () => {
