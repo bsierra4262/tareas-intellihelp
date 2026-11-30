@@ -9,6 +9,7 @@ import { avatar } from '../componentes/avatar.js';
 import { abrirModal } from '../componentes/modal.js';
 import { confirmar } from '../componentes/confirmar.js';
 import { generarClave } from './perfil.js';
+import { EVENTOS_WEBHOOK } from '../nucleo/eventos_webhook.js';
 
 const enc = encodeURIComponent;
 const ROLES = ['admin', 'projectOwner', 'boardUser'];
@@ -43,12 +44,22 @@ export function textoEventos(eventos) {
   return typeof eventos === 'string' ? eventos : '';
 }
 
-/** Dos cajas de texto (eventos / excluidos) → los parámetros de la API; gana `eventos`, como en el servidor. */
-export function eventosAParametros(eventos, excluidos) {
-  const limpiar = (v) => String(v ?? '').split(',').map((e) => e.trim()).filter(Boolean).join(',');
-  const e = limpiar(eventos);
-  const x = limpiar(excluidos);
-  return { events: e || null, excludedEvents: e ? null : (x || null) };
+/** Cómo filtra un webhook: 'todos' (events y excludedEvents nulos), 'solo' (lista), 'menos' (excluidos) o 'ninguno' (lista vacía). */
+export function modoEventos(w) {
+  if (Array.isArray(w?.events)) return w.events.length ? 'solo' : 'ninguno';
+  if (Array.isArray(w?.excludedEvents) && w.excludedEvents.length) return 'menos';
+  return 'todos';
+}
+
+/**
+ * Modo + eventos tildados → parámetros de la API (listas separadas por coma), o null si no se puede guardar
+ * (un "sólo estos" sin ninguno nunca dispararía: el servidor guardaría una lista vacía).
+ */
+export function eventosAParametros(modo, elegidos) {
+  const lista = EVENTOS_WEBHOOK.filter((e) => elegidos.includes(e)).join(',');
+  if (modo === 'todos') return { events: null, excludedEvents: null };
+  if (!lista) return modo === 'menos' ? { events: null, excludedEvents: null } : null;
+  return modo === 'solo' ? { events: lista, excludedEvents: null } : { events: null, excludedEvents: lista };
 }
 
 function nombreDe(u) {
@@ -121,7 +132,7 @@ function seccionUsuarios(contexto) {
   }
 
   async function clave(u) {
-    const nuevo = await generarClave(u, { store, propio: String(u.id) === String(yo.id) });
+    const nuevo = await generarClave(u, { store });
     if (nuevo) { reemplazar(nuevo); pintar(); }
   }
 
@@ -173,11 +184,11 @@ function seccionUsuarios(contexto) {
 
 // ---------------------------------------------------------------------------------------------------- webhooks
 
-function textoAlcance(w) {
-  const e = textoEventos(w.events);
-  const x = textoEventos(w.excludedEvents);
-  if (e) return t('admin.webhookSolo', { lista: e });
-  if (x) return t('admin.webhookMenos', { lista: x });
+export function textoAlcance(w) {
+  const modo = modoEventos(w);
+  if (modo === 'ninguno') return t('admin.webhookNinguno');
+  if (modo === 'solo') return t('admin.webhookSolo', { lista: textoEventos(w.events) });
+  if (modo === 'menos') return t('admin.webhookMenos', { lista: textoEventos(w.excludedEvents) });
   return t('admin.webhookTodos');
 }
 
@@ -209,20 +220,44 @@ function seccionWebhooks() {
     const nombre = campo('wh-nombre', t('admin.webhookNombre'), w?.name, { maximo: 128 });
     const url = campo('wh-url', t('admin.webhookUrl'), w?.url, { tipo: 'url' });
     const token = campo('wh-token', t('admin.webhookToken'), w?.accessToken, { ayuda: t('admin.webhookTokenAyuda'), tipo: 'password', maximo: 512 });
-    const eventos = campo('wh-eventos', t('admin.webhookEventos'), textoEventos(w?.events), { ayuda: t('admin.webhookEventosAyuda') });
-    const excluidos = campo('wh-excluidos', t('admin.webhookExcluidos'), textoEventos(w?.excludedEvents), { ayuda: t('admin.webhookExcluidosAyuda') });
+    const modoInicial = modoEventos(w) === 'ninguno' ? 'solo' : modoEventos(w);
+    const inicial = new Set(modoEventos(w) === 'menos' ? w.excludedEvents : (w?.events ?? []));
+    const radios = new Map();
+    const casillas = new Map();
+    const lista = h('div', { class: 'wh-eventos__lista', role: 'group', 'aria-label': t('admin.webhookEventos') },
+      EVENTOS_WEBHOOK.map((nombreEvento) => {
+        const id = `wh-ev-${nombreEvento}`;
+        const c = h('input', { type: 'checkbox', id, class: 'campo__casilla', value: nombreEvento, checked: inicial.has(nombreEvento) });
+        casillas.set(nombreEvento, c);
+        return h('div', { class: 'wh-eventos__item' }, c, h('label', { htmlFor: id }, nombreEvento));
+      }));
+    const modos = h('fieldset', { class: 'wh-eventos' }, h('legend', {}, t('admin.webhookEventos')),
+      ...['todos', 'solo', 'menos'].map((m) => {
+        const id = `wh-modo-${m}`;
+        const r = h('input', {
+          type: 'radio', name: 'wh-modo', id, value: m, class: 'ajuste__radio', checked: m === modoInicial,
+          onChange: () => { lista.hidden = r.value === 'todos'; },
+        });
+        radios.set(m, r);
+        return h('div', { class: 'ajuste' }, r, h('label', { htmlFor: id, class: 'ajuste__texto' }, t(`admin.webhookModo_${m}`)));
+      }),
+      lista);
+    lista.hidden = modoInicial === 'todos';
+    const modoElegido = () => [...radios.values()].find((r) => r.checked)?.value ?? 'todos';
     const errorCaja = h('p', { class: 'campo__error', role: 'alert', hidden: true });
     const guardar = h('button', { type: 'submit', class: 'boton boton--primario' }, t('accion.guardar'));
     let modal = null;
     const formulario = h('form', { class: 'perfil__formulario', noValidate: true },
-      nombre.caja, url.caja, token.caja, eventos.caja, excluidos.caja, errorCaja,
+      nombre.caja, url.caja, token.caja, modos, errorCaja,
       h('div', { class: 'modal__acciones' }, h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')), guardar));
     formulario.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fallo = (texto) => { errorCaja.textContent = texto; errorCaja.hidden = false; };
       errorCaja.hidden = true;
       if (!nombre.input.value.trim() || !url.input.value.trim()) { fallo(t('admin.nombreRequerido')); return; }
-      const cuerpo = { name: nombre.input.value.trim(), url: url.input.value.trim(), ...eventosAParametros(eventos.input.value, excluidos.input.value) };
+      const filtro = eventosAParametros(modoElegido(), [...casillas.values()].filter((c) => c.checked).map((c) => c.value));
+      if (!filtro) { fallo(t('admin.webhookSinElegir')); return; }
+      const cuerpo = { name: nombre.input.value.trim(), url: url.input.value.trim(), ...filtro };
       const tk = token.input.value.trim();
       if (!w || tk !== (w.accessToken ?? '')) cuerpo.accessToken = tk || null;
       if (!w && cuerpo.accessToken === null) delete cuerpo.accessToken;

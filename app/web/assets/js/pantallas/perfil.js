@@ -47,6 +47,12 @@ export function pareceIthos(usuario) {
   return [usuario?.username, usuario?.name, usuario?.email].some((v) => /ithos/i.test(String(v ?? '')));
 }
 
+/** Formato de usuario que acepta el servidor (api/usuarios.php regla_username): 3 a 32, letras y números con un . o _ suelto en medio. */
+export function usernameValido(v) {
+  const x = String(v ?? '');
+  return x.length >= 3 && x.length <= 32 && /^[a-zA-Z0-9]+((_|\.)?[a-zA-Z0-9])*$/.test(x);
+}
+
 /** Mensaje para un error al guardar datos del usuario. `traducir` = t. */
 export function mensajeErrorUsuario(e, traducir = t) {
   const m = String(e?.message ?? '');
@@ -78,16 +84,20 @@ function mostrarClave(clave) {
   boton.addEventListener('click', async () => {
     campo.select();
     if (await copiar(clave)) {
+      copiada = true;
       boton.replaceChildren(icono('check'), t('clave.copiada'));
       avisar(t('clave.copiadaAviso'));
     } else {
       avisar(t('clave.errorCopiar'), { tipo: 'error' });
     }
   });
+  let copiada = false;
   const modal = abrirModal({
     titulo: t('clave.modalTitulo'),
     ancho: 'chico',
     enfocar: campo,
+    cerrarFuera: false, // un clic de más afuera no puede tirar la única vez que se ve la clave
+    antesDeCerrar: () => copiada || confirmar(t('clave.yaCopiaste'), { peligro: true, titulo: t('clave.modalTitulo'), aceptar: t('clave.cerrarIgual') }),
     contenido: [
       h('p', { class: 'clave__texto' }, t('clave.modalTexto')),
       h('div', { class: 'clave__fila' }, campo, boton),
@@ -102,7 +112,7 @@ function mostrarClave(clave) {
  * Genera (o regenera, con confirmación de peligro) la clave de API de `usuario` y la muestra una vez.
  * Sólo la puede pedir un administrador (el servidor da 404 al resto). Devuelve el usuario actualizado o null.
  */
-export async function generarClave(usuario, { store, propio = false } = {}) {
+export async function generarClave(usuario, { store } = {}) {
   const nombre = usuario.name || usuario.username || usuario.email || '';
   const tiene = !!usuario.apiKeyPrefix;
   if (tiene) {
@@ -126,11 +136,11 @@ export async function generarClave(usuario, { store, propio = false } = {}) {
 }
 
 /** Bloque "Clave de API" de `usuario` (para Perfil, y para el detalle de Administración). */
-export function bloqueClave(usuario, { store, propio }) {
+export function bloqueClave(usuario, { store }) {
   const estado = h('p', { class: 'clave__estado' });
   const boton = h('button', { type: 'button', class: 'boton', onClick: async () => {
     boton.disabled = true;
-    const nuevo = await generarClave(usuario, { store, propio });
+    const nuevo = await generarClave(usuario, { store }); // generarClave ya hizo store.upsert
     if (nuevo) {
       Object.assign(usuario, nuevo);
       pintar();
@@ -311,21 +321,29 @@ export function montar(contenedor, ruta, contexto) {
     if (org !== (actual.organization ?? null)) cambios.organization = org;
     const nuevoUsuario = nombreUsuario.input.value.trim().toLowerCase();
     const cambiaUsuario = !bloq.username && nuevoUsuario !== '' && nuevoUsuario !== String(actual.username ?? '').toLowerCase();
+    if (cambiaUsuario && !usernameValido(nuevoUsuario)) {
+      nombreUsuario.input.focus();
+      avisar(t('perfil.usuarioInvalido'), { tipo: 'error' });
+      return;
+    }
     const nuevoIdioma = selectIdioma.value;
     const cambiaIdioma = nuevoIdioma !== idioma;
     if (cambiaIdioma) cambios.language = codigoIdioma(nuevoIdioma);
     if (!Object.keys(cambios).length && !cambiaUsuario) { avisar(t('perfil.guardado')); return; }
 
     guardar.disabled = true;
+    let usuarioGuardado = false;
     try {
-      if (Object.keys(cambios).length) aplicarUsuario((await pedir('PATCH', url, cambios)).item);
+      // El usuario va primero: es lo que verifica la contraseña actual. Si falla, no se manda nada más.
       if (cambiaUsuario) {
         const cuerpo = { username: nuevoUsuario };
         if (clave.input.value) cuerpo.currentPassword = clave.input.value;
         aplicarUsuario((await pedir('PATCH', `${url}/username`, cuerpo)).item);
+        usuarioGuardado = true;
         clave.input.value = '';
         clave.caja.hidden = true;
       }
+      if (Object.keys(cambios).length) aplicarUsuario((await pedir('PATCH', url, cambios)).item);
       avisar(t('perfil.guardado'));
       if (cambiaIdioma) {
         // El idioma se lee al arrancar (lo manda el servidor): se recarga con el nuevo.
@@ -334,7 +352,8 @@ export function montar(contenedor, ruta, contexto) {
       }
     } catch (err) {
       console.error(err);
-      avisar(mensajeErrorUsuario(err), { tipo: 'error' });
+      // Se dice qué parte quedó guardada y cuál no.
+      avisar(`${mensajeErrorUsuario(err)} ${t(usuarioGuardado ? 'perfil.soloUsuario' : 'perfil.nadaGuardado')}`, { tipo: 'error' });
     } finally {
       guardar.disabled = false;
     }
@@ -367,7 +386,7 @@ export function montar(contenedor, ruta, contexto) {
     h('section', { class: 'perfil__bloque', 'aria-labelledby': 'perfil-apariencia' },
       h('h2', { class: 'perfil__subtitulo', id: 'perfil-apariencia' }, t('perfil.apariencia')), temas),
     h('div', { class: 'perfil__bloque' }, ajustes),
-    esAdmin ? bloqueClave(yo(), { store, propio: true }) : null));
+    esAdmin ? bloqueClave(yo(), { store }) : null));
 
   // Otro cambio del usuario (otra pestaña, otro admin): la foto se actualiza; los campos que se están editando no se tocan.
   let fotoVista = yo().avatar?.url ?? null;

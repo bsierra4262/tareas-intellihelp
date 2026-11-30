@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cuadradoCentral, camposBloqueados, aNuloSiVacio, codigoIdioma, pareceIthos, mensajeErrorUsuario }
+import { cuadradoCentral, camposBloqueados, aNuloSiVacio, codigoIdioma, pareceIthos, mensajeErrorUsuario, usernameValido }
   from '../../app/web/assets/js/pantallas/perfil.js';
-import { puedeCambiarEstado, textoEventos, eventosAParametros, ordenarUsuarios, usuarioParaTabla }
+import { puedeCambiarEstado, textoEventos, eventosAParametros, ordenarUsuarios, usuarioParaTabla, modoEventos, textoAlcance }
   from '../../app/web/assets/js/pantallas/admin.js';
 import { ErrorApi } from '../../app/web/assets/js/nucleo/api.js';
+import { EVENTOS_WEBHOOK } from '../../app/web/assets/js/nucleo/eventos_webhook.js';
+import { readFileSync } from 'node:fs';
+import { iniciarIdioma } from '../../app/web/assets/js/nucleo/i18n.js';
 import es from '../../app/web/assets/js/i18n/es.js';
 
 test('cuadradoCentral: recorta el lado menor, centrado, y limita el tamaño final', () => {
@@ -52,13 +55,37 @@ test('puedeCambiarEstado: no a uno mismo', () => {
   assert.equal(puedeCambiarEstado({ id: '2' }, { id: '1' }), true);
 });
 
-test('textoEventos / eventosAParametros: lista <-> texto separado por comas', () => {
+test('EVENTOS_WEBHOOK de la interfaz = EVENTOS_WEBHOOK de app/eventos.php (mismo orden)', () => {
+  const php = readFileSync(new URL('../../app/web/app/eventos.php', import.meta.url), 'utf8');
+  const bloque = /const EVENTOS_WEBHOOK = \[([\s\S]*?)\];/.exec(php)[1];
+  assert.deepEqual(EVENTOS_WEBHOOK, [...bloque.matchAll(/'(\w+)'/g)].map((m) => m[1]));
+});
+
+test('textoEventos: lista o texto a texto con comas', () => {
   assert.equal(textoEventos(['a', 'b']), 'a,b');
   assert.equal(textoEventos('a,b'), 'a,b');
   assert.equal(textoEventos(null), '');
-  assert.deepEqual(eventosAParametros(' cardCreate, cardUpdate ,', ''), { events: 'cardCreate,cardUpdate', excludedEvents: null });
-  assert.deepEqual(eventosAParametros('', 'x'), { events: null, excludedEvents: 'x' });
-  assert.deepEqual(eventosAParametros('', ''), { events: null, excludedEvents: null });
+});
+
+test('eventosAParametros: modo + elegidos; "solo" sin elegir no se puede guardar', () => {
+  assert.deepEqual(eventosAParametros('todos', ['cardCreate']), { events: null, excludedEvents: null });
+  assert.deepEqual(eventosAParametros('solo', ['cardUpdate', 'cardCreate', 'inventado']), { events: 'cardCreate,cardUpdate', excludedEvents: null });
+  assert.deepEqual(eventosAParametros('menos', ['boardUpdate']), { events: null, excludedEvents: 'boardUpdate' });
+  assert.equal(eventosAParametros('solo', []), null);
+});
+
+test('modoEventos y textoAlcance: lista vacía = "Sin eventos", no "Todos"', () => {
+  iniciarIdioma('es-AR');
+  assert.equal(modoEventos({ events: [], excludedEvents: null }), 'ninguno');
+  assert.equal(textoAlcance({ events: [], excludedEvents: null }), es.admin.webhookNinguno);
+  assert.equal(modoEventos({ events: null, excludedEvents: null }), 'todos');
+  assert.equal(modoEventos({ events: ['cardCreate'], excludedEvents: null }), 'solo');
+  assert.equal(modoEventos({ events: null, excludedEvents: ['x'] }), 'menos');
+});
+
+test('usernameValido: mismo formato que el servidor', () => {
+  for (const ok of ['abc', 'a.b_c', 'Ana123', 'a'.repeat(32)]) assert.ok(usernameValido(ok), ok);
+  for (const mal of ['ab', 'a'.repeat(33), 'a__b', '.ab', 'ab_', 'a b', 'añb', '']) assert.ok(!usernameValido(mal), mal);
 });
 
 test('ordenarUsuarios: activos primero, por nombre', () => {

@@ -20,3 +20,10 @@ Perfil: guardar nombre/telefono (PATCH correcto, barra muestra el nombre nuevo),
 - `GET /api/webhooks` entrega `accessToken`; se precarga en un campo password al editar y solo se reenvia si cambia.
 - `css/perfil.css` no esta en la lista PRECACHE de `sw.js` (lo edita otra tarea); sumarlo ahi.
 - `git diff` de `main.js`, `es.js`, `en.js` tenia hunks de otra tarea (PWA); se stagearon solo los mios.
+
+## Fix round 1
+- Webhooks: texto libre reemplazado por modo (todos / sólo los elegidos / todos menos los elegidos) + lista de casillas con los 63 eventos conocidos (`nucleo/eventos_webhook.js`, espejo de `EVENTOS_WEBHOOK` de `eventos.php`; test que compara ambos). "Sólo estos" sin ninguno no se guarda (aviso). `textoAlcance` muestra "Sin eventos (no se dispara nunca)" si `events` es `[]`.
+- Modal de la clave: `abrirModal` suma `cerrarFuera` y `antesDeCerrar`; el fondo no la cierra y Esc/X piden confirmar "¿Ya copiaste la clave?" (no pregunta si ya se copió); "Ya la guardé" cierra directo.
+- Perfil: el usuario se guarda primero (verifica la contraseña); si falla no se manda nada más ("No se guardó nada."); si falla lo demás tras guardar el usuario, "Se guardó el nombre de usuario, pero no los demás datos."; validación de formato (`usernameValido`, misma regex que el servidor) antes de enviar.
+- `bloqueClave`/`generarClave` sin el parámetro `propio` (la clave pasa por `store.upsert` dentro de `generarClave`).
+- Tests: `bash bin/test-js.sh` -> 273 pass, 0 fail. Se sumó `js/nucleo/eventos_webhook.js` al PRECACHE de `app/web/sw.js` (archivo sin commitear de la Task 19: debe commitearlo ella con esa línea; sin ella `sw.test.js` falla).
