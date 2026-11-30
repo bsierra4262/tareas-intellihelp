@@ -9,7 +9,9 @@ return [
         'scopes' => '', 'roles_attribute' => '',
         'admin_roles' => [], 'project_owner_roles' => [], 'board_user_roles' => [],
     ],
-    'correo' => ['remitente' => '', 'clave_app' => '', 'solo_a' => ''],
+    // SMTP de Google con clave de aplicación. clave_app vacía = correo apagado. solo_a: si tiene valor, todo el correo va a esa dirección (pruebas).
+    'correo' => ['host' => 'smtp.gmail.com', 'puerto' => 587, 'usuario' => '', 'remitente' => '', 'nombre_remitente' => 'Tareas IntelliHelp', 'clave_app' => '', 'solo_a' => ''],
+    'recordatorios' => ['horas_antes' => 24],
     'datos_dir' => '',
     'subidas' => ['max_bytes' => 26214400],   // 25 MB por archivo
 ];

@@ -196,3 +196,33 @@ function marco_correo(string $titulo, string $cuerpo): string {
         . '<div style="background:#663399;color:#fff;padding:14px 20px;border-bottom:4px solid #98CC32;font-weight:bold">Tareas IntelliHelp</div>'
         . '<div style="background:#fff;padding:20px">' . $cuerpo . '</div></div></body></html>';
 }
+
+const TEXTOS_RECORDATORIO = [
+    'es' => [
+        'antes.asunto' => 'Vence pronto: %s',
+        'antes.cuerpo' => 'La tarjeta %s del tablero %s vence el %s.',
+        'vencida.asunto' => 'Venció: %s',
+        'vencida.cuerpo' => 'La tarjeta %s del tablero %s venció el %s.',
+    ],
+    'en' => [
+        'antes.asunto' => 'Due soon: %s',
+        'antes.cuerpo' => 'The card %s on %s is due on %s.',
+        'vencida.asunto' => 'Overdue: %s',
+        'vencida.cuerpo' => 'The card %s on %s was due on %s.',
+    ],
+];
+
+/** Correo de recordatorio de vencimiento ($tipo: antes|vencida): {asunto, html, texto}. Los textos del usuario van escapados. */
+function correo_recordatorio(string $tipo, array $card, array $board, string $idioma): array {
+    $tipo = $tipo === 'vencida' ? 'vencida' : 'antes';
+    $t = TEXTOS_RECORDATORIO[idioma_textos($idioma)];
+    $fecha = gmdate('Y-m-d H:i', (int)strtotime((string)$card['due_date'] . ' UTC')) . ' UTC';
+    $asunto = sprintf($t["$tipo.asunto"], (string)$card['name']);
+    $linkCard = '<a href="' . h(enlace_tarjeta($card)) . '">' . h((string)$card['name']) . '</a>';
+    $linkBoard = '<a href="' . h(enlace_board($board)) . '">' . h((string)$board['name']) . '</a>';
+    return [
+        'asunto' => $asunto,
+        'html' => marco_correo($asunto, '<p>' . sprintf($t["$tipo.cuerpo"], $linkCard, $linkBoard, h($fecha)) . '</p>'),
+        'texto' => sprintf($t["$tipo.cuerpo"], (string)$card['name'], (string)$board['name'], $fecha) . "\n" . enlace_tarjeta($card),
+    ];
+}
