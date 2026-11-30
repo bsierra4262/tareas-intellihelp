@@ -134,6 +134,21 @@ function docs_resumenes(): array {
         'api_token_cerrar' => 'Cierra la sesión actual',
         'api_interno_config' => 'Actualiza la configuración desde el servidor (uso interno)',
         'api_docs_ver' => 'Devuelve este documento OpenAPI',
+        // Extensiones propias de la interfaz (/api/x/*)
+        'api_x_tablero_ver' => 'Devuelve las extensiones propias de un tablero (fondo, listas archivadas, fechas, campos)',
+        'api_x_tablero_actualizar' => 'Modifica el fondo, los votos o la marca de plantilla de un tablero',
+        'api_x_estrella_poner' => 'Marca un tablero con estrella para quien consulta',
+        'api_x_estrella_quitar' => 'Quita la estrella de un tablero',
+        'api_x_estrellas_index' => 'Lista los tableros con estrella de quien consulta',
+        'api_x_tarjeta_actualizar' => 'Modifica la fecha de inicio, el color de portada o la marca de plantilla de una tarjeta',
+        'api_x_tarea_actualizar' => 'Pone o quita el vencimiento de un ítem de checklist',
+        'api_x_lista_archivar' => 'Archiva una lista',
+        'api_x_lista_restaurar' => 'Restaura una lista archivada',
+        'api_x_campo_actualizar' => 'Cambia el tipo y las opciones de un campo personalizado',
+        'api_x_preferencias_ver' => 'Devuelve las preferencias de quien consulta (tema y correo)',
+        'api_x_preferencias_actualizar' => 'Modifica las preferencias de quien consulta',
+        'api_x_mis_tarjetas' => 'Lista las tarjetas donde quien consulta es miembro',
+        'api_x_invitar' => 'Invita a alguien por correo a un tablero (crea la cuenta si no existe)',
     ];
 }
 

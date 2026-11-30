@@ -25,6 +25,12 @@ require_once __DIR__ . '/api/busqueda.php';
 require_once __DIR__ . '/api/sistema.php';
 require_once __DIR__ . '/api/docs.php';
 require_once __DIR__ . '/archivos.php';
+require_once __DIR__ . '/x/interna.php';
+require_once __DIR__ . '/x/tableros.php';
+require_once __DIR__ . '/x/estrellas.php';
+require_once __DIR__ . '/x/preferencias.php';
+require_once __DIR__ . '/x/mis_tarjetas.php';
+require_once __DIR__ . '/x/invitaciones.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -176,3 +182,19 @@ ruta('PATCH', '/api/_internal/config', 'api_interno_config');
 // Documentación OpenAPI generada desde esta tabla (públicas)
 ruta('GET', '/swagger.json', 'api_docs_ver');
 ruta('GET', '/api/docs', 'api_docs_ver');
+
+// Extensiones propias de la interfaz (Plan 3): lo que Planka no guarda, en tablas x_*. La API de Planka no cambia.
+ruta('GET', '/api/x/boards/:id', 'api_x_tablero_ver');
+ruta('PATCH', '/api/x/boards/:id', 'api_x_tablero_actualizar');
+ruta('PUT', '/api/x/boards/:id/star', 'api_x_estrella_poner');
+ruta('DELETE', '/api/x/boards/:id/star', 'api_x_estrella_quitar');
+ruta('GET', '/api/x/stars', 'api_x_estrellas_index');
+ruta('PATCH', '/api/x/cards/:id', 'api_x_tarjeta_actualizar');
+ruta('PATCH', '/api/x/tasks/:id', 'api_x_tarea_actualizar');
+ruta('POST', '/api/x/lists/:id/archive', 'api_x_lista_archivar');
+ruta('POST', '/api/x/lists/:id/restore', 'api_x_lista_restaurar');
+ruta('PATCH', '/api/x/custom-fields/:id', 'api_x_campo_actualizar');
+ruta('GET', '/api/x/me/preferences', 'api_x_preferencias_ver');
+ruta('PATCH', '/api/x/me/preferences', 'api_x_preferencias_actualizar');
+ruta('GET', '/api/x/me/cards', 'api_x_mis_tarjetas');
+ruta('POST', '/api/x/invitations', 'api_x_invitar');

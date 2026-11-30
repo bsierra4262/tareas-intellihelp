@@ -1,0 +1,130 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/comun.php';
+require_once __DIR__ . '/extras.php';
+require_once __DIR__ . '/tarjetas.php';
+require_once __DIR__ . '/tareas.php';
+require_once __DIR__ . '/listas.php';
+require_once __DIR__ . '/campos.php';
+require_once __DIR__ . '/../api/proyectos.php';   // FONDOS_GRADIENTE
+
+// ============================================================
+//  xBoard: fondo propio del tablero (en Planka el fondo es del proyecto), votos, plantilla y dirección
+//  del correo a tablero. GET /api/x/boards/:id junta todas las extensiones de un tablero.
+// ============================================================
+
+/** Fondos de color con nombre (los mismos que FONDOS_COLOR de assets/js/nucleo/colores.js). */
+const X_FONDOS_COLOR = ['violeta', 'ciruela', 'carbon', 'grafito', 'lima', 'lavanda', 'oceano', 'cielo', 'bosque', 'ladrillo'];
+/** Tipo de fondo de la API => valor de x_tablero.fondo_tipo. */
+const X_TIPOS_FONDO = ['color' => 'color', 'gradient' => 'degradado', 'image' => 'imagen'];
+/** Votos de la API => valor de x_tablero.votos. */
+const X_VOTOS = ['disabled' => 'desactivados', 'members' => 'miembros'];
+
+/**
+ * Dirección del correo a tablero. La arma la Task 26 (buzón IMAP + "+t<token>"), que también suma `imap` a la config;
+ * hasta entonces no hay correo a tablero: siempre null.
+ */
+function x_direccion_correo(?string $token): ?string {
+    return null;
+}
+
+/** xBoard {id, boardId, background, voting, isTemplate, emailAddress} (sin fila: los valores por defecto). */
+function x_presentar_tablero(string $boardId, ?array $fila): array {
+    $fondo = null;
+    if (($fila['fondo_tipo'] ?? null) !== null) {
+        $fondo = [
+            'type' => array_search($fila['fondo_tipo'], X_TIPOS_FONDO, true),
+            'value' => $fila['fondo_valor'],
+            'imageId' => $fila['fondo_imagen_id'] === null ? null : (string)$fila['fondo_imagen_id'],
+        ];
+    }
+    return [
+        'id' => $boardId, 'boardId' => $boardId,
+        'background' => $fondo,
+        'voting' => array_search($fila['votos'] ?? 'desactivados', X_VOTOS, true),
+        'isTemplate' => (bool)($fila['es_plantilla'] ?? false),
+        'emailAddress' => x_direccion_correo($fila['correo_token'] ?? null),
+    ];
+}
+
+/** GET /api/x/boards/:id — {item: {boardId}, included: {xBoards, xLists, xCards, xTasks, xCustomFields, ...extras}} */
+function api_x_tablero_ver(array $params): never {
+    $u = usuario_api();
+    $id = x_id($params);
+    x_exigir_ver($u, $id);
+
+    $listIds = array_map('strval', q('SELECT id FROM list WHERE board_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN));
+    // Todas las tarjetas del board (también archive/trash: la interfaz las carga aparte y les hace falta su xCard).
+    $cardIds = array_map('strval', q('SELECT id FROM card WHERE board_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN));
+    $taskIds = $cardIds === [] ? [] : array_map('strval', q('SELECT t.id FROM task t JOIN task_list tl ON tl.id = t.task_list_id
+        WHERE tl.card_id IN (' . marcas(count($cardIds)) . ')', $cardIds)->fetchAll(PDO::FETCH_COLUMN));
+    $grupos = array_map('strval', q('SELECT g.id FROM custom_field_group g LEFT JOIN card c ON c.id = g.card_id
+        WHERE g.board_id = ? OR c.board_id = ?', [$id, $id])->fetchAll(PDO::FETCH_COLUMN));
+    $campoIds = ids_en('custom_field', 'custom_field_group_id', $grupos);
+
+    json(200, [
+        'item' => ['boardId' => $id],
+        'included' => [
+            'xBoards' => [x_presentar_tablero($id, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$id]))],
+            'xLists' => x_listas_de($listIds),
+            'xCards' => x_tarjetas_de($cardIds),
+            'xTasks' => x_tareas_de($taskIds),
+            'xCustomFields' => x_campos_de($campoIds),
+            ...x_extras_tablero($id, $u),
+        ],
+    ]);
+}
+
+/** ¿Fondo válido? null o {type, value?, imageId?} según el tipo (la imagen se valida contra el proyecto aparte). */
+function x_fondo_valido(mixed $v): bool {
+    if (!is_array($v) || array_is_list($v) || !isset($v['type']) || !is_string($v['type']) || !isset(X_TIPOS_FONDO[$v['type']])) { return false; }
+    return match ($v['type']) {
+        'color' => in_array($v['value'] ?? null, X_FONDOS_COLOR, true),
+        'gradient' => in_array($v['value'] ?? null, FONDOS_GRADIENTE, true),
+        'image' => is_string($v['imageId'] ?? null) || is_int($v['imageId'] ?? null) ? id_valido((string)$v['imageId']) : false,
+    };
+}
+
+/**
+ * PATCH /api/x/boards/:id {background?: {type, value?, imageId?}|null, voting?, isTemplate?}
+ * Editor del board; voting e isTemplate además manager del proyecto (403 si no).
+ */
+function api_x_tablero_actualizar(array $params): never {
+    $u = usuario_api();
+    $id = x_id($params);
+    x_exigir_editar($u, $id);
+    $in = leer_entrada([], [
+        'background' => ['tipo' => 'json', 'nulo' => true, 'custom' => 'x_fondo_valido'],
+        'voting' => ['en' => array_keys(X_VOTOS)],
+        'isTemplate' => ['tipo' => 'boolean'],
+    ]);
+    $proyectoId = (string)qv('SELECT project_id FROM board WHERE id = ?', [$id]);
+    if ((array_key_exists('voting', $in) || array_key_exists('isTemplate', $in)) && !es_manager((string)$u['id'], $proyectoId)) {
+        error_api(403, 'E_FORBIDDEN', 'Not enough rights');
+    }
+
+    $sets = [];
+    $valores = [];
+    if (array_key_exists('background', $in)) {
+        $f = $in['background'];
+        $imagen = null;
+        if ($f !== null && $f['type'] === 'image') {
+            $imagen = (string)$f['imageId'];
+            if (q1('SELECT id FROM background_image WHERE id = ? AND project_id = ?', [$imagen, $proyectoId]) === null) {
+                error_api(404, 'E_NOT_FOUND', 'Background image not found');
+            }
+        }
+        array_push($sets, 'fondo_tipo = ?', 'fondo_valor = ?', 'fondo_imagen_id = ?');
+        array_push($valores, $f === null ? null : X_TIPOS_FONDO[$f['type']], $f === null || $f['type'] === 'image' ? null : $f['value'], $imagen);
+    }
+    if (array_key_exists('voting', $in)) { $sets[] = 'votos = ?'; $valores[] = X_VOTOS[$in['voting']]; }
+    if (array_key_exists('isTemplate', $in)) { $sets[] = 'es_plantilla = ?'; $valores[] = (int)$in['isTemplate']; }
+    if ($sets !== []) {
+        q('INSERT IGNORE INTO x_tablero (board_id) VALUES (?)', [$id]);
+        q('UPDATE x_tablero SET ' . implode(', ', $sets) . ' WHERE board_id = ?', [...$valores, $id]);
+    }
+    $item = x_presentar_tablero($id, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$id]));
+    if ($sets !== []) { x_registrar_cambio($id, 'board', $id, $item); }
+    json(200, ['item' => $item]);
+}

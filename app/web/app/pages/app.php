@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../respuesta.php';
 require_once __DIR__ . '/../sesion.php';
 require_once __DIR__ . '/../presentar.php';
+require_once __DIR__ . '/../x/preferencias.php';
 
 // ============================================================
 //  Página de la app (SPA): un solo HTML con el arranque embebido en JSON y el módulo main.js.
@@ -48,9 +49,9 @@ function idioma_de_usuario(array $u): string {
     return str_starts_with(strtolower((string)($u['language'] ?? '')), 'en') ? 'en' : 'es';
 }
 
-/** Tema elegido por el usuario: 'sistema' | 'claro' | 'oscuro' (la preferencia x_preferencia llega con la Task 3). */
+/** Tema elegido por el usuario: 'sistema' | 'claro' | 'oscuro' (x_preferencia; sin preferencia, 'sistema'). */
 function tema_de_usuario(array $u): string {
-    return 'sistema';
+    return x_tema_de_usuario((string)$u['id']);
 }
 
 /** ¿Una URL de vuelta tras el login es segura? Sólo rutas propias de la app. */

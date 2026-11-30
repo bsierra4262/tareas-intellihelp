@@ -13,7 +13,9 @@ $planka = ['action','attachment','background_image','base_custom_field_group','b
     'user_account','webhook'];
 $propias = ['id_secuencia', 'api_falla', 'api_uso',
     // Migración 001 (servicios)
-    'esquema_version', 'cambio', 'webhook_envio', 'correo_cola', 'servicio_envio', 'recordatorio_enviado', 'cron_estado'];
+    'esquema_version', 'cambio', 'webhook_envio', 'correo_cola', 'servicio_envio', 'recordatorio_enviado', 'cron_estado',
+    // Migración 002 (extensiones de la interfaz, Plan 3)
+    'x_tarjeta', 'x_tarea', 'x_lista', 'x_tablero', 'x_estrella', 'x_preferencia', 'x_campo'];
 
 $hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
     ->fetchAll(PDO::FETCH_COLUMN);
