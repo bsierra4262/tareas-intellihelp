@@ -212,6 +212,10 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     ancho: 'tarjeta',
     enfocar: caps.editar ? titulo.querySelector('button') : null,
     alCerrar: () => alCerrarModal(),
+    // La tarjeta se movió (su mini se repintó) o se fue del tablero (archivada, papelera): el foco va a su mini si
+    // sigue, o al título del tablero, en vez de perderse en <body>.
+    respaldoFoco: () => document.querySelector(`.tarjeta-mini[data-card-id="${CSS.escape(String(cardId))}"] .tarjeta-mini__enlace`)
+      ?? document.querySelector('.tablero__titulo'),
   });
   modal.dialogo.prepend(portada);
   modal.dialogo.classList.add('modal--tarjeta');
