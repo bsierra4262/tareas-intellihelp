@@ -51,6 +51,13 @@ for (const [tema, v] of [['claro', claro], ['oscuro', oscuro]]) {
       assert.ok(c(a, b) >= 4.5, `${a}/${b} ${c(a, b).toFixed(2)}`);
     }
   });
+
+  test(`borde de controles >= 3 (${tema})`, () => {
+    for (const fondo of ['fondo', 'superficie', 'columna']) {
+      const r = contraste(v.get('borde-control'), v.get(fondo));
+      assert.ok(r >= 3, `borde-control/${fondo} ${r.toFixed(2)}`);
+    }
+  });
 }
 
 test('contraste WCAG: valores de referencia', () => {

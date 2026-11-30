@@ -1,0 +1,376 @@
+{
+  "item": {
+    "id": "10",
+    "createdAt": "2026-11-20T12:00:00.000Z",
+    "updatedAt": null,
+    "position": 65536,
+    "name": "Tablero de prueba",
+    "defaultView": "kanban",
+    "defaultCardType": "project",
+    "limitCardTypesToDefaultOne": false,
+    "alwaysDisplayCardCreator": false,
+    "displayCardAges": true,
+    "expandTaskListsByDefault": false,
+    "projectId": "5",
+    "isSubscribed": false
+  },
+  "included": {
+    "boardMemberships": [
+      {
+        "id": "60",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "role": "editor",
+        "canComment": null,
+        "projectId": "5",
+        "boardId": "10",
+        "userId": "1"
+      },
+      {
+        "id": "61",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "role": "viewer",
+        "canComment": false,
+        "projectId": "5",
+        "boardId": "10",
+        "userId": "2"
+      }
+    ],
+    "labels": [
+      {
+        "id": "40",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "position": 131072,
+        "name": "Urgente",
+        "color": "berry-red",
+        "boardId": "10"
+      },
+      {
+        "id": "41",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "position": 65536,
+        "name": "Cliente",
+        "color": "lagoon-blue",
+        "boardId": "10"
+      }
+    ],
+    "lists": [
+      {
+        "id": "20",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "active",
+        "position": 131072,
+        "name": "Por hacer",
+        "color": null,
+        "boardId": "10"
+      },
+      {
+        "id": "21",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "active",
+        "position": 65536,
+        "name": "Haciendo",
+        "color": null,
+        "boardId": "10"
+      },
+      {
+        "id": "22",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "closed",
+        "position": 196608,
+        "name": "Hecho",
+        "color": null,
+        "boardId": "10"
+      }
+    ],
+    "cards": [
+      {
+        "id": "30",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 65536,
+        "name": "Preparar presupuesto",
+        "description": null,
+        "dueDate": "2026-12-02T02:59:00.000Z",
+        "isDueCompleted": false,
+        "stopwatch": null,
+        "commentsTotal": 0,
+        "isClosed": false,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "20",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      },
+      {
+        "id": "31",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 131072,
+        "name": "Llamar al cliente",
+        "description": null,
+        "dueDate": null,
+        "isDueCompleted": null,
+        "stopwatch": null,
+        "commentsTotal": 0,
+        "isClosed": false,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "20",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      },
+      {
+        "id": "32",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 32768,
+        "name": "Revisar contrato",
+        "description": null,
+        "dueDate": null,
+        "isDueCompleted": null,
+        "stopwatch": null,
+        "commentsTotal": 0,
+        "isClosed": false,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "20",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      },
+      {
+        "id": "33",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 65536,
+        "name": "Migrar servidor",
+        "description": null,
+        "dueDate": null,
+        "isDueCompleted": null,
+        "stopwatch": null,
+        "commentsTotal": 2,
+        "isClosed": false,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "21",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      },
+      {
+        "id": "34",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 131072,
+        "name": "Actualizar documentación",
+        "description": null,
+        "dueDate": null,
+        "isDueCompleted": null,
+        "stopwatch": null,
+        "commentsTotal": 0,
+        "isClosed": false,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "21",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      },
+      {
+        "id": "35",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "type": "project",
+        "position": 65536,
+        "name": "Configurar correo",
+        "description": null,
+        "dueDate": "2026-11-25T15:00:00.000Z",
+        "isDueCompleted": true,
+        "stopwatch": null,
+        "commentsTotal": 0,
+        "isClosed": true,
+        "listChangedAt": "2026-11-20T12:00:00.000Z",
+        "boardId": "10",
+        "listId": "22",
+        "creatorUserId": "1",
+        "prevListId": null,
+        "coverAttachmentId": null
+      }
+    ],
+    "cardMemberships": [
+      {
+        "id": "70",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "30",
+        "userId": "1"
+      },
+      {
+        "id": "71",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "30",
+        "userId": "2"
+      },
+      {
+        "id": "72",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "33",
+        "userId": "1"
+      }
+    ],
+    "cardLabels": [
+      {
+        "id": "80",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "30",
+        "labelId": "40"
+      },
+      {
+        "id": "81",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "30",
+        "labelId": "41"
+      },
+      {
+        "id": "82",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "34",
+        "labelId": "41"
+      }
+    ],
+    "taskLists": [
+      {
+        "id": "90",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "cardId": "30",
+        "position": 65536,
+        "name": "Pasos",
+        "showOnFrontOfCard": true,
+        "hideCompletedTasks": false
+      }
+    ],
+    "tasks": [
+      {
+        "id": "91",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "taskListId": "90",
+        "linkedCardId": null,
+        "assigneeUserId": null,
+        "position": 65536,
+        "name": "Pedir cotización",
+        "isCompleted": true
+      },
+      {
+        "id": "92",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "taskListId": "90",
+        "linkedCardId": null,
+        "assigneeUserId": null,
+        "position": 131072,
+        "name": "Armar planilla",
+        "isCompleted": false
+      },
+      {
+        "id": "93",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "taskListId": "90",
+        "linkedCardId": null,
+        "assigneeUserId": null,
+        "position": 196608,
+        "name": "Enviar",
+        "isCompleted": false
+      }
+    ],
+    "customFieldGroups": [],
+    "customFields": [],
+    "customFieldValues": [],
+    "users": [
+      {
+        "id": "1",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "email": "ana@ejemplo.com",
+        "role": "boardUser",
+        "name": "Ana Pérez",
+        "username": null,
+        "phone": null,
+        "organization": null,
+        "language": "es-ES",
+        "subscribeToOwnCards": false,
+        "subscribeToCardWhenCommenting": true,
+        "turnOffRecentCardHighlighting": false,
+        "enableFavoritesByDefault": false,
+        "defaultEditorMode": "wysiwyg",
+        "defaultHomeView": "groupedProjects",
+        "defaultProjectsOrder": "byDefault",
+        "isSsoUser": true,
+        "isDeactivated": false,
+        "avatar": null,
+        "isDefaultAdmin": false,
+        "lockedFieldNames": []
+      },
+      {
+        "id": "2",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "email": "bruno@ejemplo.com",
+        "role": "boardUser",
+        "name": "Bruno Díaz",
+        "username": null,
+        "phone": null,
+        "organization": null,
+        "language": "es-ES",
+        "subscribeToOwnCards": false,
+        "subscribeToCardWhenCommenting": true,
+        "turnOffRecentCardHighlighting": false,
+        "enableFavoritesByDefault": false,
+        "defaultEditorMode": "wysiwyg",
+        "defaultHomeView": "groupedProjects",
+        "defaultProjectsOrder": "byDefault",
+        "isSsoUser": true,
+        "isDeactivated": false,
+        "avatar": null,
+        "isDefaultAdmin": false,
+        "lockedFieldNames": []
+      }
+    ],
+    "projects": [
+      {
+        "id": "5",
+        "createdAt": "2026-11-20T12:00:00.000Z",
+        "updatedAt": null,
+        "name": "IntelliHelp",
+        "description": null,
+        "backgroundType": null,
+        "backgroundGradient": null,
+        "isHidden": false,
+        "ownerProjectManagerId": "50",
+        "backgroundImageId": null
+      }
+    ],
+    "attachments": []
+  }
+}

@@ -44,6 +44,13 @@ button, input, select, textarea {
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 
+/* Bordes de controles con contraste >= 3:1 (--borde-control). Los botones con borde de componentes.css usan el mismo token. */
+input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), select, textarea {
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+}
+
 :focus-visible {
   outline: 2px solid var(--acento-texto);
   outline-offset: 2px;

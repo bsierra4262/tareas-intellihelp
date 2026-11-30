@@ -1,0 +1,52 @@
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { configurarApi, pedir, ErrorApi } from '../../app/web/assets/js/nucleo/api.js';
+
+let llamadas;
+let respuesta;
+let vencida;
+beforeEach(() => {
+  llamadas = [];
+  vencida = 0;
+  configurarApi({ csrf: 'tok123', alNoAutorizado: () => { vencida++; } });
+  globalThis.fetch = async (url, init) => {
+    llamadas.push({ url, init });
+    const { status, cuerpo } = respuesta;
+    return new Response(cuerpo === undefined ? null : JSON.stringify(cuerpo), { status });
+  };
+});
+
+test('GET sin CSRF, POST con CSRF y cuerpo JSON', async () => {
+  respuesta = { status: 200, cuerpo: { item: { id: '1' } } };
+  assert.deepEqual(await pedir('GET', '/api/boards/1'), { item: { id: '1' } });
+  assert.equal(llamadas[0].init.headers['X-CSRF-Token'], undefined);
+  assert.equal(llamadas[0].init.credentials, 'same-origin');
+  await pedir('POST', '/api/lists/1/cards', { name: 'x' });
+  assert.equal(llamadas[1].init.headers['X-CSRF-Token'], 'tok123');
+  assert.equal(llamadas[1].init.headers['Content-Type'], 'application/json');
+  assert.equal(llamadas[1].init.body, '{"name":"x"}');
+});
+
+test('error de la API es ErrorApi con status y code', async () => {
+  respuesta = { status: 400, cuerpo: { code: 'E_MISSING_OR_INVALID_PARAMS', message: 'Invalid name' } };
+  await assert.rejects(pedir('PATCH', '/api/cards/1', {}), (e) =>
+    e instanceof ErrorApi && e.status === 400 && e.code === 'E_MISSING_OR_INVALID_PARAMS' && e.message === 'Invalid name');
+  assert.equal(vencida, 0);
+});
+
+test('401 y 403 de CSRF avisan sesión vencida; otro 403 no', async () => {
+  respuesta = { status: 401, cuerpo: { code: 'E_UNAUTHORIZED', message: 'Access token is missing' } };
+  await assert.rejects(pedir('GET', '/api/projects'), ErrorApi);
+  assert.equal(vencida, 1);
+  respuesta = { status: 403, cuerpo: { code: 'E_FORBIDDEN', message: 'CSRF token missing or invalid' } };
+  await assert.rejects(pedir('POST', '/api/projects', {}), ErrorApi);
+  assert.equal(vencida, 2);
+  respuesta = { status: 403, cuerpo: { code: 'E_FORBIDDEN', message: 'Not enough rights' } };
+  await assert.rejects(pedir('POST', '/api/projects', {}), ErrorApi);
+  assert.equal(vencida, 2);
+});
+
+test('204 sin cuerpo da objeto vacío', async () => {
+  respuesta = { status: 204, cuerpo: undefined };
+  assert.deepEqual(await pedir('DELETE', '/api/x/stars/1'), {});
+});

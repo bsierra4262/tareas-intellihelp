@@ -1,5 +1,6 @@
 /* Tokens visuales IntelliHelp. Paleta y medidas fijas en :root; los colores semánticos cambian con el tema.
-   Tema: [data-tema=claro|oscuro] en <html>; sin atributo, sigue prefers-color-scheme. El lima nunca va como texto sobre fondo claro. */
+   Tema: [data-tema=claro|oscuro] en <html>; sin atributo, sigue prefers-color-scheme. El lima nunca va como texto sobre fondo claro.
+   --borde-control: borde de inputs y botones con borde (>= 3:1 sobre fondo, superficie y columna). */
 :root {
   --c-violeta: #663399;
   --c-violeta-700: #522980;
@@ -36,6 +37,7 @@
   --columna: #E6E2EA;
   --borde: #E6E2EA;
   --borde-fuerte: #CFC6D9;
+  --borde-control: #857C90;
   --texto: #2A2A2A;
   --texto-2: #444444;
   --texto-3: #5E5869;
@@ -64,6 +66,7 @@
   --columna: #222222;
   --borde: #444444;
   --borde-fuerte: #4A4A4A;
+  --borde-control: #8C8496;
   --texto: #FFFFFF;
   --texto-2: #F0EBF5;
   --texto-3: #C9C2D3;
@@ -93,6 +96,7 @@
     --columna: #222222;
     --borde: #444444;
     --borde-fuerte: #4A4A4A;
+    --borde-control: #8C8496;
     --texto: #FFFFFF;
     --texto-2: #F0EBF5;
     --texto-3: #C9C2D3;
