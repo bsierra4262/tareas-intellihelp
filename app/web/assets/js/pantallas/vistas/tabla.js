@@ -1,0 +1,337 @@
+// Vista Tabla (?vista=tabla): una fila por tarjeta con lista, tablero, etiquetas, miembros, inicio, vencimiento,
+// hecho y checklist. Se ordena tocando el encabezado de una columna (otra vez: al revés); las vacías quedan al
+// final en los dos sentidos. Quien edita cambia etiquetas, miembros y fechas desde la celda (los mismos selectores
+// del detalle) y marca "hecho" con la casilla; el nombre enlaza al detalle. En el tablero muestra sus tarjetas con
+// los filtros vigentes; en el espacio (/projects/:id?vista=tabla) junta las de todos sus tableros
+// (cargarTableros: GET /api/boards/:id de a 4).
+// Lo puro (filasTabla) se prueba en node.
+import { h, icono, reconciliar } from '../../nucleo/dom.js';
+import { t, plural } from '../../nucleo/i18n.js';
+import { listasVisibles, porPosicion, estadoVencimiento } from '../../nucleo/selectores.js';
+import { capacidades } from '../../nucleo/permisos.js';
+import { avatar } from '../../componentes/avatar.js';
+import { muestraEtiqueta, nombreColor } from '../../componentes/selector_etiquetas.js';
+import { abrirEtiquetas } from '../tarjeta/etiquetas.js';
+import { abrirMiembros } from '../tarjeta/miembros.js';
+import { abrirFechas, textoFecha } from '../tarjeta/fechas.js';
+import { cargarTablero } from '../tablero/tablero.js';
+import { esTemporal } from '../tablero/lista.js';
+import { ctxTarjeta } from './comun.js';
+
+const enc = encodeURIComponent;
+const CONCURRENCIA = 4;
+
+/** Columnas en orden. `tablero` sólo se muestra con más de un tablero. */
+export const COLUMNAS = ['tarjeta', 'lista', 'tablero', 'etiquetas', 'miembros', 'inicio', 'vencimiento', 'hecho', 'checklist'];
+
+const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
+const compararId = (a, b) => String(a).length - String(b).length || (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+const nombreDe = (u) => u?.name || u?.username || '';
+const tiempo = (iso) => {
+  if (!iso) return null;
+  const v = new Date(iso).getTime();
+  return Number.isNaN(v) ? null : v;
+};
+const texto = (a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
+
+function agregar(mapa, clave, valor) {
+  const lista = mapa.get(clave);
+  if (lista) lista.push(valor); else mapa.set(clave, [valor]);
+}
+
+/** Valor de la fila para ordenar por `campo`; null = vacío (va al final). */
+function valorOrden(f, campo) {
+  switch (campo) {
+    case 'tarjeta': return f.card.name ?? '';
+    case 'lista': return f.lista?.name ?? null;
+    case 'tablero': return f.tablero?.name ?? null;
+    case 'etiquetas': return f.etiquetas.length ? f.etiquetas.map((l) => l.name || nombreColor(l.color)).join(', ') : null;
+    case 'miembros': return f.miembros.length ? f.miembros.map(nombreDe).join(', ') : null;
+    case 'inicio': return tiempo(f.inicio);
+    case 'vencimiento': return tiempo(f.vencimiento);
+    case 'hecho': return f.hecho == null ? null : Number(f.hecho);
+    case 'checklist': return f.checklist.total ? f.checklist.hechas / f.checklist.total : null;
+    default: return null;
+  }
+}
+
+/**
+ * Filas de la tabla para las tarjetas de `boardIds` (listas visibles: sin archivo, papelera ni listas archivadas):
+ * `{card, lista, tablero, etiquetas, miembros, inicio, vencimiento, hecho, checklist: {hechas, total}}`.
+ * `hecho` es null sin vencimiento. `filtro(card)`: true si se muestra (null = todas). Sin `orden` (o con
+ * `campo` desconocido) quedan como en los tableros (tablero, lista y posición); con `orden = {campo, dir}`
+ * ('asc'|'desc') se ordenan por esa columna con las vacías al final. Pura.
+ */
+export function filasTabla(estado, boardIds, filtro = null, orden = null) {
+  const tableros = boardIds.map((id) => estado.boards?.get(String(id))).filter(Boolean).sort(porPosicion);
+  const listas = new Map(); // listId → {lista, tablero, i}
+  let i = 0;
+  for (const b of tableros) for (const l of listasVisibles(estado, b.id)) listas.set(l.id, { lista: l, tablero: b, i: i++ });
+
+  const etiquetas = new Map();
+  for (const cl of valores(estado, 'cardLabels')) {
+    const l = estado.labels?.get(cl.labelId);
+    if (l) agregar(etiquetas, cl.cardId, l);
+  }
+  const miembros = new Map();
+  for (const m of valores(estado, 'cardMemberships').sort((a, b) => compararId(a.id, b.id))) {
+    const u = estado.users?.get(m.userId);
+    if (u) agregar(miembros, m.cardId, u);
+  }
+  const tarjetaDeChecklist = new Map(valores(estado, 'taskLists').map((tl) => [tl.id, tl.cardId]));
+  const tareas = new Map();
+  for (const tarea of valores(estado, 'tasks')) {
+    const cardId = tarjetaDeChecklist.get(tarea.taskListId);
+    if (cardId == null) continue;
+    const p = tareas.get(cardId) ?? { hechas: 0, total: 0 };
+    p.total++;
+    if (tarea.isCompleted) p.hechas++;
+    tareas.set(cardId, p);
+  }
+
+  const filas = [];
+  for (const card of valores(estado, 'cards')) {
+    const donde = listas.get(card.listId);
+    if (!donde || donde.tablero.id !== card.boardId || (filtro && !filtro(card))) continue;
+    filas.push({
+      card,
+      lista: donde.lista,
+      tablero: donde.tablero,
+      etiquetas: (etiquetas.get(card.id) ?? []).sort(porPosicion),
+      miembros: miembros.get(card.id) ?? [],
+      inicio: estado.xCards?.get(card.id)?.startDate ?? null,
+      vencimiento: card.dueDate ?? null,
+      hecho: card.dueDate ? !!card.isDueCompleted : null,
+      checklist: tareas.get(card.id) ?? { hechas: 0, total: 0 },
+      orden: donde.i,
+    });
+  }
+  filas.sort((a, b) => (a.orden - b.orden) || porPosicion(a.card, b.card));
+  if (orden?.campo && COLUMNAS.includes(orden.campo)) {
+    const signo = orden.dir === 'desc' ? -1 : 1;
+    const claves = new Map(filas.map((f) => [f, valorOrden(f, orden.campo)]));
+    // Array#sort es estable: a igual valor queda el orden del tablero.
+    filas.sort((a, b) => {
+      const x = claves.get(a);
+      const y = claves.get(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      return signo * (typeof x === 'number' ? x - y : texto(x, y));
+    });
+  }
+  for (const f of filas) delete f.orden;
+  return filas;
+}
+
+/**
+ * Carga las tarjetas de varios tableros (cargarTablero, de a 4 en paralelo, sin anotarlos en Recientes).
+ * `alAvanzar()` corre después de cada uno. Devuelve los ids que fallaron.
+ */
+export async function cargarTableros(store, boardIds, { senal, alAvanzar = null } = {}) {
+  const pendientes = [...boardIds];
+  const fallidos = [];
+  async function trabajador() {
+    while (pendientes.length && !senal?.aborted) {
+      const id = pendientes.shift();
+      try {
+        await cargarTablero(id, store, { senal, anotar: false });
+      } catch (e) {
+        if (e?.name === 'AbortError' || senal?.aborted) return;
+        console.error(e);
+        fallidos.push(id);
+      }
+      alAvanzar?.();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, pendientes.length) }, trabajador));
+  return fallidos;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Navegador
+
+const nada = () => h('span', { class: 'tabla__nada' }, h('span', { 'aria-hidden': 'true' }, '—'), h('span', { class: 'solo-lectores' }, t('vistas.tabla.sinValor')));
+
+/**
+ * Crea la vista. ctx = {store, usuario, boardIds(): string[], conTablero: bool}.
+ * Devuelve {el, pintar(estado, comun), destruir()}; comun = {ahora, cumple, filtrando} (cumple: null o filtro).
+ */
+export function crearTabla(ctx) {
+  const { store, usuario } = ctx;
+  let orden = null; // {campo, dir}
+  let ultimo = null;
+  const columnas = COLUMNAS.filter((c) => c !== 'tablero' || ctx.conTablero);
+
+  const encabezados = new Map();
+  const filaEncabezado = h('tr', {}, columnas.map((c) => {
+    const boton = h('button', { type: 'button', class: 'tabla__orden', onClick: () => ordenar(c) },
+      h('span', {}, t(`vistas.tabla.columna.${c}`)), h('span', { class: 'tabla__flecha' }));
+    const th = h('th', { scope: 'col', class: `tabla__col tabla__col--${c}` }, boton);
+    encabezados.set(c, { th, boton });
+    return th;
+  }));
+  const cuerpo = h('tbody');
+  const leyenda = h('caption', { class: 'solo-lectores' });
+  const tabla = h('table', { class: 'tabla' }, leyenda, h('thead', {}, filaEncabezado), cuerpo);
+  const vacio = h('p', { class: 'tabla-vista__vacio', hidden: true });
+  const caja = h('div', { class: 'tabla-vista__caja', role: 'region', 'aria-label': t('vistas.tabla.region'), tabIndex: 0 }, tabla);
+  const el = h('section', { class: 'tabla-vista' }, caja, vacio);
+
+  function ordenar(campo) {
+    orden = orden?.campo === campo ? { campo, dir: orden.dir === 'asc' ? 'desc' : 'asc' } : { campo, dir: 'asc' };
+    if (ultimo) pintar(...ultimo);
+    encabezados.get(campo)?.boton.focus();
+  }
+
+  function pintarEncabezados() {
+    for (const [c, { th, boton }] of encabezados) {
+      const activo = orden?.campo === c;
+      if (activo) th.setAttribute('aria-sort', orden.dir === 'asc' ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+      boton.setAttribute('aria-label', t('vistas.tabla.ordenar', { columna: t(`vistas.tabla.columna.${c}`) }));
+      boton.querySelector('.tabla__flecha').replaceChildren(activo ? icono(orden.dir === 'asc' ? 'arrow-up' : 'arrow-down') : '');
+    }
+  }
+
+  // ---------- filas ----------
+  // Cada fila arma sus celdas una vez (los botones son las anclas de los selectores: no se reemplazan) y en cada
+  // pintada cambia sólo el contenido de las celdas que cambiaron.
+  const partes = new WeakMap(); // tr → {celdas: Map(col → {td, firma}), cardId}
+
+  function crearFila(f) {
+    const cardId = f.card.id;
+    const celdas = new Map();
+    const ctxDe = () => ctxTarjeta({ store, cardId, caps: () => capacidades(store.estado, store.estado.cards.get(cardId)?.boardId, usuario) });
+    const boton = (clase, accion) => h('button', { type: 'button', class: ['tabla__editar', clase], 'aria-haspopup': 'dialog',
+      'aria-expanded': 'false', onClick: (e) => accion(e.currentTarget, ctxDe()) });
+    const hijos = columnas.map((c) => {
+      const td = c === 'tarjeta' ? h('th', { scope: 'row', class: 'tabla__celda tabla__celda--tarjeta' }) : h('td', { class: `tabla__celda tabla__celda--${c}` });
+      const celda = { td, firma: null };
+      if (c === 'etiquetas') celda.boton = boton('tabla__editar--etiquetas', abrirEtiquetas);
+      if (c === 'miembros') celda.boton = boton('tabla__editar--miembros', abrirMiembros);
+      if (c === 'inicio' || c === 'vencimiento') celda.boton = boton('tabla__editar--fecha', abrirFechas);
+      if (c === 'hecho') {
+        celda.casilla = h('input', { type: 'checkbox', class: 'tabla__casilla', onChange: (e) => {
+          const casilla = e.currentTarget;
+          ctxDe().actualizar({ isDueCompleted: casilla.checked }).catch(() => { casilla.checked = !casilla.checked; });
+        } });
+      }
+      celdas.set(c, celda);
+      return td;
+    });
+    const tr = h('tr', { 'data-card-id': cardId }, hijos);
+    partes.set(tr, { celdas });
+    return tr;
+  }
+
+  function contenido(c, f, caps, ahora) {
+    const nombre = f.card.name ?? '';
+    switch (c) {
+      case 'tarjeta':
+        return [h('a', { class: 'tabla__tarjeta', href: `/cards/${enc(f.card.id)}` }, nombre)];
+      case 'lista':
+        return [f.lista?.name ? h('span', {}, f.lista.name) : nada()];
+      case 'tablero':
+        return [h('a', { class: 'tabla__tablero', href: `/boards/${enc(f.tablero.id)}` }, f.tablero.name ?? '')];
+      case 'etiquetas':
+        return f.etiquetas.length
+          ? [h('ul', { class: 'tabla__etiquetas', role: 'list' }, f.etiquetas.map((l) => h('li', { title: nombreColor(l.color) },
+            muestraEtiqueta(l, { clase: 'etiqueta' }), l.name ? null : h('span', { class: 'solo-lectores' }, nombreColor(l.color)))))]
+          : [nada()];
+      case 'miembros':
+        return f.miembros.length
+          ? [h('span', { class: 'tabla__avatares', role: 'img', 'aria-label': f.miembros.map(nombreDe).join(', ') },
+            f.miembros.slice(0, 4).map((u) => avatar(u, { tamano: 'chico' })),
+            f.miembros.length > 4 ? h('span', { class: 'tabla__resto', 'aria-hidden': 'true' }, `+${f.miembros.length - 4}`) : null)]
+          : [nada()];
+      case 'inicio':
+        return [f.inicio ? h('span', {}, textoFecha(f.inicio, ahora)) : nada()];
+      case 'vencimiento': {
+        if (!f.vencimiento) return [nada()];
+        const situacion = estadoVencimiento(f.card, ahora);
+        return [h('span', { class: ['tabla__vence', situacion && `tabla__vence--${situacion}`] }, textoFecha(f.vencimiento, ahora),
+          situacion && situacion !== 'futuro' ? h('span', { class: 'solo-lectores' }, ` (${t(`fechas.estado.${situacion}`)})`) : null)];
+      }
+      case 'hecho':
+        if (f.hecho == null) return [nada()];
+        return caps.editar ? [] : [f.hecho ? h('span', { class: 'tabla__hecho' }, icono('check'), h('span', { class: 'solo-lectores' }, t('vistas.calendario.hecha'))) : nada()];
+      case 'checklist':
+        return [f.checklist.total
+          ? h('span', { class: ['tabla__checklist', f.checklist.hechas === f.checklist.total && 'tabla__checklist--completa'] },
+            icono('list-checks'), `${f.checklist.hechas}/${f.checklist.total}`)
+          : nada()];
+      default:
+        return [];
+    }
+  }
+
+  function firmaCelda(c, f, caps, ahora) {
+    const base = [c, caps.editar];
+    switch (c) {
+      case 'tarjeta': return JSON.stringify([...base, f.card.name]);
+      case 'lista': return JSON.stringify([...base, f.lista?.name]);
+      case 'tablero': return JSON.stringify([...base, f.tablero?.id, f.tablero?.name]);
+      case 'etiquetas': return JSON.stringify([...base, f.etiquetas.map((l) => [l.id, l.name, l.color])]);
+      case 'miembros': return JSON.stringify([...base, f.miembros.map((u) => [u.id, u.name, u.username, u.avatar?.url])]);
+      case 'inicio': return JSON.stringify([...base, f.inicio, ahora.getFullYear()]);
+      case 'vencimiento': return JSON.stringify([...base, f.vencimiento, estadoVencimiento(f.card, ahora), ahora.getFullYear()]);
+      case 'hecho': return JSON.stringify([...base, f.hecho]);
+      case 'checklist': return JSON.stringify([...base, f.checklist]);
+      default: return c;
+    }
+  }
+
+  /** Lo que muestra una celda editable, en texto (para el nombre accesible del botón). */
+  function resumen(c, f, ahora) {
+    if (c === 'etiquetas') return f.etiquetas.map((l) => l.name || nombreColor(l.color)).join(', ');
+    if (c === 'miembros') return f.miembros.map(nombreDe).join(', ');
+    const fecha = c === 'inicio' ? f.inicio : f.vencimiento;
+    return fecha ? textoFecha(fecha, ahora) : '';
+  }
+
+  function pintarFila(tr, f, caps, ahora) {
+    const { celdas } = partes.get(tr);
+    const pendiente = esTemporal(f.card.id);
+    tr.classList.toggle('tabla__fila--pendiente', pendiente);
+    const editar = caps.editar && !pendiente;
+    for (const [c, celda] of celdas) {
+      const firma = firmaCelda(c, f, { editar }, ahora);
+      if (celda.casilla) {
+        celda.casilla.checked = !!f.hecho;
+        celda.casilla.setAttribute('aria-label', t('vistas.tabla.hechoDe', { nombre: f.card.name ?? '' }));
+      }
+      if (firma === celda.firma) continue;
+      celda.firma = firma;
+      const hijos = contenido(c, f, { editar }, ahora);
+      if (celda.casilla) {
+        celda.td.replaceChildren(...(editar && f.hecho != null ? [celda.casilla] : hijos));
+      } else if (celda.boton && editar) {
+        celda.boton.replaceChildren(...hijos);
+        const clave = c === 'etiquetas' ? 'etiquetasDe' : c === 'miembros' ? 'miembrosDe' : 'fechasDe';
+        celda.boton.setAttribute('aria-label', `${t(`vistas.tabla.${clave}`, { nombre: f.card.name ?? '' })}: ${resumen(c, f, ahora) || t('vistas.tabla.sinValor')}`);
+        if (celda.boton.parentElement !== celda.td) celda.td.replaceChildren(celda.boton);
+      } else {
+        celda.td.replaceChildren(...hijos);
+      }
+    }
+  }
+
+  function pintar(estado, comun) {
+    ultimo = [estado, comun];
+    const ahora = comun.ahora ?? new Date();
+    const ids = ctx.boardIds();
+    const caps = new Map(ids.map((id) => [id, capacidades(estado, id, usuario)]));
+    const filas = filasTabla(estado, ids, comun.cumple ?? null, orden);
+    pintarEncabezados();
+    reconciliar(cuerpo, filas, (f) => f.card.id, (f) => {
+      const tr = crearFila(f);
+      pintarFila(tr, f, caps.get(f.card.boardId) ?? {}, ahora);
+      return tr;
+    }, (tr, f) => pintarFila(tr, f, caps.get(f.card.boardId) ?? {}, ahora));
+    leyenda.textContent = plural('vistas.tabla.total', filas.length);
+    vacio.hidden = filas.length > 0;
+    vacio.textContent = comun.filtrando ? t('vistas.tabla.vaciaFiltro') : t('vistas.tabla.vacia');
+    caja.hidden = !filas.length;
+  }
+
+  return { el, pintar, destruir: () => {} };
+}

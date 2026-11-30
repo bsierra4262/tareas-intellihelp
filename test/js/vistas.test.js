@@ -1,0 +1,151 @@
+// Vistas Calendario y Tabla (Task 21): lo puro de pantallas/vistas/*.js. Fechas en la zona de bin/test-js.sh (UTC-3).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
+import { diasDelMes, diasDeSemana, tarjetasPorDia, nuevoVencimiento, sumarDias } from '../../app/web/assets/js/pantallas/vistas/calendario.js';
+import { filasTabla } from '../../app/web/assets/js/pantallas/vistas/tabla.js';
+import { claveDia, vistaDeQuery, VISTAS_TABLERO } from '../../app/web/assets/js/pantallas/vistas/comun.js';
+
+const local = (a, m, d, hh = 0, mm = 0) => new Date(a, m, d, hh, mm).toISOString();
+
+function estadoBase() {
+  const store = crearStore();
+  store.lote(() => {
+    store.upsert('projects', { id: 'p', name: 'Espacio' });
+    store.upsert('boards', { id: 'b', projectId: 'p', name: 'Tablero', position: 1 });
+    store.upsert('boards', { id: 'b2', projectId: 'p', name: 'Otro', position: 2 });
+    store.upsert('lists', { id: 'l1', boardId: 'b', type: 'active', position: 1, name: 'Entrada' });
+    store.upsert('lists', { id: 'l2', boardId: 'b', type: 'closed', position: 2, name: 'Hecho' });
+    store.upsert('lists', { id: 'arch', boardId: 'b', type: 'archive', position: null, name: null });
+    store.upsert('lists', { id: 'l3', boardId: 'b', type: 'active', position: 3, name: 'Vieja' });
+    store.upsert('xLists', { id: 'l3', listId: 'l3', archivedAt: '2026-11-01T00:00:00.000Z' });
+    store.upsert('lists', { id: 'm1', boardId: 'b2', type: 'active', position: 1, name: 'Cola' });
+    // Inicio 1/12 09:00 y vencimiento 3/12 18:00 (hora local).
+    store.upsert('cards', { id: 'c1', boardId: 'b', listId: 'l1', name: 'Barra', position: 1, dueDate: local(2026, 11, 3, 18) });
+    store.upsert('xCards', { id: 'c1', cardId: 'c1', startDate: local(2026, 11, 1, 9) });
+    store.upsert('cards', { id: 'c2', boardId: 'b', listId: 'l1', name: 'Sin fecha', position: 2, dueDate: null });
+    store.upsert('cards', { id: 'c3', boardId: 'b', listId: 'l2', name: 'Antes', position: 1, dueDate: local(2026, 11, 2, 10), isDueCompleted: true });
+    store.upsert('cards', { id: 'c4', boardId: 'b', listId: 'arch', name: 'Archivada', position: 1, dueDate: local(2026, 11, 2, 10) });
+    store.upsert('cards', { id: 'c5', boardId: 'b', listId: 'l3', name: 'En lista archivada', position: 1, dueDate: local(2026, 11, 2, 10) });
+    store.upsert('cards', { id: 'c6', boardId: 'b2', listId: 'm1', name: 'Del otro', position: 1, dueDate: local(2026, 11, 1, 8) });
+    store.upsert('labels', { id: 'L1', boardId: 'b', name: 'Urgente', color: 'berry-red', position: 1 });
+    store.upsert('cardLabels', { id: 'cl1', cardId: 'c1', labelId: 'L1' });
+    store.upsert('users', { id: 'u1', name: 'Ana' });
+    store.upsert('cardMemberships', { id: 'cm1', cardId: 'c3', userId: 'u1' });
+    store.upsert('taskLists', { id: 'tl1', cardId: 'c1', showOnFrontOfCard: false });
+    store.upsert('tasks', { id: 't1', taskListId: 'tl1', isCompleted: true });
+    store.upsert('tasks', { id: 't2', taskListId: 'tl1', isCompleted: false });
+  });
+  return store.estado;
+}
+
+test('diasDelMes: 42 días desde el lunes (es) o el domingo (en) de la semana del día 1', () => {
+  const dias = diasDelMes(2026, 11, 1);
+  assert.equal(dias.length, 42);
+  assert.equal(dias[0].getDay(), 1);
+  assert.equal(claveDia(dias[0]), '2026-11-30');
+  assert.equal(claveDia(dias[41]), '2027-01-10');
+  const domingo = diasDelMes(2026, 11, 0);
+  assert.equal(domingo[0].getDay(), 0);
+  assert.equal(claveDia(domingo[0]), '2026-11-29');
+  // Un mes que empieza el mismo día de la semana arranca en el 1 (febrero 2027 empieza lunes).
+  assert.equal(claveDia(diasDelMes(2027, 1, 1)[0]), '2027-02-01');
+  // Días seguidos, sin saltos ni repetidos (también al cambiar la hora, si la zona la cambiara).
+  for (let i = 1; i < dias.length; i++) assert.equal(claveDia(sumarDias(dias[i - 1], 1)), claveDia(dias[i]));
+});
+
+test('diasDeSemana: los 7 días de la semana de una fecha', () => {
+  const s = diasDeSemana(new Date(2026, 11, 3), 1).map(claveDia);
+  assert.deepEqual(s, ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+  assert.equal(claveDia(diasDeSemana(new Date(2026, 11, 6), 0)[0]), '2026-12-06');
+});
+
+test('tarjetasPorDia: por vencimiento; con inicio ocupa los días del medio, marcando inicio y fin', () => {
+  const estado = estadoBase();
+  const m = tarjetasPorDia(estado, 'b', new Date(2026, 10, 30), new Date(2026, 11, 6), null);
+  const dias = (id) => [...m].filter(([, xs]) => xs.some((x) => x.card.id === id)).map(([k]) => k);
+  assert.deepEqual(dias('c1'), ['2026-12-01', '2026-12-02', '2026-12-03']);
+  const tramo = (k) => m.get(k).find((x) => x.card.id === 'c1');
+  assert.deepEqual([tramo('2026-12-01').inicio, tramo('2026-12-01').fin], [true, false]);
+  assert.deepEqual([tramo('2026-12-02').inicio, tramo('2026-12-02').fin], [false, false]);
+  assert.deepEqual([tramo('2026-12-03').inicio, tramo('2026-12-03').fin], [false, true]);
+  assert.deepEqual(dias('c3'), ['2026-12-02']);
+  // Ni sin fecha, ni archivadas (lista de sistema o lista archivada), ni de otro tablero.
+  for (const id of ['c2', 'c4', 'c5', 'c6']) assert.deepEqual(dias(id), [], id);
+  // Las de varios días van primero.
+  assert.equal(m.get('2026-12-02')[0].card.id, 'c1');
+});
+
+test('tarjetasPorDia: recorta al rango y respeta el filtro', () => {
+  const estado = estadoBase();
+  const m = tarjetasPorDia(estado, 'b', new Date(2026, 11, 2), new Date(2026, 11, 2), null);
+  assert.deepEqual([...m.keys()], ['2026-12-02']);
+  const c1 = m.get('2026-12-02').find((x) => x.card.id === 'c1');
+  assert.deepEqual([c1.inicio, c1.fin], [false, false]); // sigue antes y después del rango
+  const filtrado = tarjetasPorDia(estado, 'b', new Date(2026, 10, 30), new Date(2026, 11, 6), (c) => c.id !== 'c1');
+  assert.ok(![...filtrado.values()].flat().some((x) => x.card.id === 'c1'));
+  assert.ok(filtrado.get('2026-12-02').some((x) => x.card.id === 'c3'));
+  // Inicio después del vencimiento (dato raro): sólo el día del vencimiento.
+  const store = crearStore();
+  store.lote(() => {
+    store.upsert('lists', { id: 'l', boardId: 'z', type: 'active', position: 1 });
+    store.upsert('cards', { id: 'r', boardId: 'z', listId: 'l', dueDate: local(2026, 11, 2, 10) });
+    store.upsert('xCards', { id: 'r', cardId: 'r', startDate: local(2026, 11, 5, 10) });
+  });
+  assert.deepEqual([...tarjetasPorDia(store.estado, 'z', new Date(2026, 10, 30), new Date(2026, 11, 6), null).keys()], ['2026-12-02']);
+});
+
+test('nuevoVencimiento: otro día con la misma hora; sin vencimiento, a las 12:00', () => {
+  assert.equal(nuevoVencimiento(local(2026, 11, 3, 18, 30), '2026-12-10'), local(2026, 11, 10, 18, 30));
+  assert.equal(nuevoVencimiento(null, '2026-12-10'), local(2026, 11, 10, 12, 0));
+  assert.equal(nuevoVencimiento(local(2026, 11, 3, 18, 30), 'cualquiera'), null);
+});
+
+test('filasTabla: columnas de cada tarjeta y orden por vencimiento con las sin fecha al final', () => {
+  const estado = estadoBase();
+  const filas = filasTabla(estado, ['b'], null, { campo: 'vencimiento', dir: 'asc' });
+  assert.deepEqual(filas.map((f) => f.card.id), ['c3', 'c1', 'c2']);
+  const desc = filasTabla(estado, ['b'], null, { campo: 'vencimiento', dir: 'desc' });
+  assert.deepEqual(desc.map((f) => f.card.id), ['c1', 'c3', 'c2']);
+  const c1 = filas.find((f) => f.card.id === 'c1');
+  assert.equal(c1.lista.name, 'Entrada');
+  assert.equal(c1.tablero.name, 'Tablero');
+  assert.deepEqual(c1.etiquetas.map((l) => l.id), ['L1']);
+  assert.deepEqual(c1.miembros, []);
+  assert.equal(c1.inicio, local(2026, 11, 1, 9));
+  assert.equal(c1.vencimiento, local(2026, 11, 3, 18));
+  assert.equal(c1.hecho, false);
+  assert.deepEqual(c1.checklist, { hechas: 1, total: 2 });
+  const c3 = filas.find((f) => f.card.id === 'c3');
+  assert.equal(c3.hecho, true);
+  assert.deepEqual(c3.miembros.map((u) => u.name), ['Ana']);
+});
+
+test('filasTabla: varios tableros, filtro, orden natural y por texto', () => {
+  const estado = estadoBase();
+  // Sin orden: tablero, lista y posición (como se ven en el tablero).
+  assert.deepEqual(filasTabla(estado, ['b2', 'b'], null, null).map((f) => f.card.id), ['c1', 'c2', 'c3', 'c6']);
+  assert.deepEqual(filasTabla(estado, ['b'], (c) => c.id !== 'c2', null).map((f) => f.card.id), ['c1', 'c3']);
+  assert.deepEqual(filasTabla(estado, ['b'], null, { campo: 'tarjeta', dir: 'asc' }).map((f) => f.card.name), ['Antes', 'Barra', 'Sin fecha']);
+  assert.deepEqual(filasTabla(estado, ['b'], null, { campo: 'tarjeta', dir: 'desc' }).map((f) => f.card.name), ['Sin fecha', 'Barra', 'Antes']);
+  // Inicio: las sin inicio al final también en descendente.
+  assert.deepEqual(filasTabla(estado, ['b'], null, { campo: 'inicio', dir: 'desc' }).map((f) => f.card.id)[0], 'c1');
+  assert.deepEqual(filasTabla(estado, ['b'], null, { campo: 'checklist', dir: 'desc' }).map((f) => f.card.id)[0], 'c1');
+});
+
+test('vistaDeQuery: la de la URL si existe; si no, la recordada; si no, tablero', () => {
+  assert.deepEqual(VISTAS_TABLERO.map((v) => v.id), ['kanban', 'calendario', 'tabla', 'panel', 'cronograma']);
+  assert.equal(vistaDeQuery({ vista: 'tabla' }, 'calendario'), 'tabla');
+  assert.equal(vistaDeQuery({}, 'calendario'), 'calendario');
+  assert.equal(vistaDeQuery({ vista: 'cualquiera' }, null), 'kanban');
+  // Las que todavía no existen (panel, cronograma) no se eligen.
+  assert.equal(vistaDeQuery({ vista: 'panel' }, null), 'kanban');
+  assert.equal(vistaDeQuery({}, 'cronograma'), 'kanban');
+});
+
+test('urlConVista: cambia la vista y deja los filtros', async () => {
+  const { urlConVista } = await import('../../app/web/assets/js/pantallas/tablero/tablero.js');
+  assert.equal(urlConVista('100', { miembros: 'yo,12', vista: 'tabla' }, 'calendario'), '/boards/100?miembros=yo,12&vista=calendario');
+  assert.equal(urlConVista('100', { vista: 'tabla', texto: 'a b' }, 'kanban'), '/boards/100?texto=a+b');
+  assert.equal(urlConVista('100', {}, 'kanban'), '/boards/100');
+});

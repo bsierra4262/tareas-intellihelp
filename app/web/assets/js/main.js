@@ -16,7 +16,7 @@ import { aplicarTema } from './nucleo/tema.js';
 import { crearStore } from './nucleo/store.js';
 import { alCambiarRuta, navegar, resolverRuta } from './nucleo/rutas.js';
 import { iniciarAtajos, activarAmbito, fijarCapacidades } from './nucleo/atajos.js';
-import { iniciarRecientes } from './nucleo/recientes.js';
+import { iniciarRecientes, vistaRecordada } from './nucleo/recientes.js';
 import { avisar } from './nucleo/avisos.js';
 import { montarShell } from './pantallas/shell.js';
 import { montarCampana, cargarNotificaciones } from './pantallas/notificaciones.js';
@@ -244,14 +244,35 @@ async function fondoDeTarjeta(ruta, mio) {
   return { nombre: 'tablero', params: { id: boardId }, query };
 }
 
+/**
+ * Un tablero sin `?vista=` se abre en la última vista elegida en él (Task 21). Si la ruta es la de la URL, la URL
+ * también la lleva (reemplazando: atrás no vuelve a la versión sin vista).
+ */
+function conVistaRecordada(fondo, esLaUrl) {
+  if (fondo.nombre !== 'tablero' || fondo.query.vista) return fondo;
+  const vista = vistaRecordada(fondo.params.id);
+  if (!vista || vista === 'kanban') return fondo;
+  if (esLaUrl) {
+    const p = new URLSearchParams(location.search);
+    p.set('vista', vista);
+    history.replaceState(history.state, '', `${location.pathname}?${p.toString().replace(/%2C/gi, ',')}`);
+  }
+  return { ...fondo, query: { ...fondo.query, vista } };
+}
+
 async function mostrar(ruta) {
   const mio = ++turno;
   const anterior = rutaAnterior;
-  rutaAnterior = ruta;
   let fondo = ruta;
   if (ruta.nombre === 'tarjeta') {
+    rutaAnterior = ruta;
     fondo = await fondoDeTarjeta(ruta, mio);
     if (!fondo) return;
+    fondo = conVistaRecordada(fondo, false);
+  } else {
+    ruta = conVistaRecordada(ruta, true);
+    fondo = ruta;
+    rutaAnterior = ruta;
   }
   const conTarjeta = ruta.nombre === 'tarjeta' && fondo.nombre === 'tablero';
   // Abrir o cerrar una tarjeta sobre el mismo tablero, o cambiar sus filtros, no lo vuelve a montar (quedan el

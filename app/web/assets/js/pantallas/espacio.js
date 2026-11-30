@@ -1,12 +1,14 @@
-// Espacio de trabajo (/projects/:id): nombre y descripción, pestañas Tableros, Miembros y Ajustes.
+// Espacio de trabajo (/projects/:id): nombre y descripción, pestañas Tableros, Miembros y Ajustes. Los tableros se
+// ven como mosaicos o, con ?vista=tabla (Task 21), como una tabla con las tarjetas de todos (vistas/tabla.js).
 // También los diálogos de crear tablero y crear espacio (los usan Inicio y el botón + de la barra).
 import { h, icono, vaciar } from '../nucleo/dom.js';
-import { t } from '../nucleo/i18n.js';
+import { t, plural } from '../nucleo/i18n.js';
 import { pedir, subir } from '../nucleo/api.js';
 import { avisar } from '../nucleo/avisos.js';
 import { navegar } from '../nucleo/rutas.js';
 import { capacidades } from '../nucleo/permisos.js';
 import { porPosicion } from '../nucleo/selectores.js';
+import { filtroDesdeQuery, hayFiltro, cumpleFiltro, indiceFiltro } from '../nucleo/filtros.js';
 import { POS_GAP, posicionEntre } from '../nucleo/posiciones.js';
 import { abrirModal } from '../componentes/modal.js';
 import { abrirMenu } from '../componentes/menu.js';
@@ -226,9 +228,10 @@ export function abrirCrearEspacio({ store }) {
 
 const PESTANAS = ['tableros', 'miembros', 'ajustes'];
 
-export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alCambiarCarga }) {
+export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alCambiarCarga, alResync }) {
   const id = ruta.params.id;
   const usuario = sesion.usuario;
+  const comoTabla = ruta.query.vista === 'tabla';
   let pestana = PESTANAS.includes(ruta.query.pestana) ? ruta.query.pestana : 'tableros';
   let firmaCabecera = '';
   let firmaPanel = '';
@@ -368,6 +371,71 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
     campo.select();
   }
 
+  // ----- Ver como mosaicos o como tabla (cambia la URL: vuelve a montar la pantalla) -----
+  const botonComo = (tabla) => h('button', { type: 'button', class: 'espacio__como', 'aria-pressed': String(tabla === comoTabla),
+    onClick: () => {
+      if (tabla === comoTabla) return;
+      const url = new URL(location.href);
+      if (tabla) url.searchParams.set('vista', 'tabla'); else url.searchParams.delete('vista');
+      navegar(url.pathname + url.search);
+    } }, icono(tabla ? 'layout-grid' : 'layout-dashboard'), t(tabla ? 'espacio.verTabla' : 'espacio.verMosaicos'));
+  const selectorComo = h('div', { class: 'espacio__vistas', role: 'group', 'aria-label': t('espacio.verComo') },
+    botonComo(false), botonComo(true));
+
+  // ----- Tabla de todos los tableros -----
+  let modTabla = null;
+  let tabla = null;
+  let cargaTabla = 'no'; // no | cargando | listo
+  let fallidosTabla = [];
+  const controlTabla = new AbortController();
+  const estadoTabla = h('div', { class: 'espacio__tabla-estado', role: 'status' });
+  const contenedorTabla = h('div', { class: 'espacio__tabla' }, estadoTabla);
+  const filtroTabla = filtroDesdeQuery(ruta.query);
+  if (comoTabla) {
+    import('./vistas/tabla.js').then((m) => { modTabla = m; pintar(); }, (e) => {
+      console.error(e);
+      avisar(t('error.generico'), { tipo: 'error' });
+    });
+  }
+
+  function cargarTabla(ids) {
+    cargaTabla = 'cargando';
+    modTabla.cargarTableros(store, ids, { senal: controlTabla.signal })
+      .then((fallidos) => { fallidosTabla = fallidos; }, (e) => console.error(e))
+      .finally(() => { if (!controlTabla.signal.aborted) { cargaTabla = 'listo'; pintar(); } });
+  }
+
+  function pintarTabla(estado) {
+    if (!panel.contains(contenedorTabla)) {
+      vaciar(panel).append(selectorComo, contenedorTabla);
+      firmaPanel = 'tabla';
+    }
+    if (!modTabla) return;
+    const ids = () => tablerosVisibles(store.estado).map((b) => b.id);
+    if (!tabla) {
+      tabla = modTabla.crearTabla({ store, usuario, boardIds: ids, conTablero: true });
+      contenedorTabla.append(tabla.el);
+    }
+    if (cargaTabla === 'no') cargarTabla(ids());
+    const ahora = new Date();
+    let cumple = null;
+    if (hayFiltro(filtroTabla)) {
+      const ix = indiceFiltro(estado);
+      cumple = (c) => cumpleFiltro(estado, c, filtroTabla, ahora, usuario.id, ix);
+    }
+    tabla.pintar(estado, { ahora, cumple, filtrando: !!cumple });
+    const nodos = [];
+    if (cargaTabla === 'cargando') nodos.push(h('p', { class: 'espacio__tabla-texto' }, t('vistas.tabla.cargando')));
+    else if (fallidosTabla.length) {
+      nodos.push(h('p', { class: 'espacio__tabla-texto espacio__tabla-texto--error' }, plural('vistas.tabla.fallaron', fallidosTabla.length),
+        h('button', { type: 'button', class: 'boton boton--chico', onClick: () => cargarTabla(fallidosTabla) }, t('accion.reintentar'))));
+    }
+    // Sólo se reemplaza si cambió (es una región aria-live).
+    const firma = `${cargaTabla}|${fallidosTabla.length}`;
+    if (estadoTabla.dataset.firma !== firma) { estadoTabla.dataset.firma = firma; estadoTabla.replaceChildren(...nodos); }
+    tabla.el.setAttribute('aria-busy', String(cargaTabla === 'cargando'));
+  }
+
   function panelTableros(estado, { esManager }) {
     const tableros = tablerosVisibles(estado);
     const mosaicos = tableros.map((b) => {
@@ -381,7 +449,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
     });
     if (esManager) mosaicos.push(mosaicoCrear(() => abrirCrearTablero({ store, sesion }, { proyectoId: id })));
     if (!mosaicos.length) return [h('div', { class: 'vacio' }, h('p', { class: 'vacio__texto' }, t('espacio.sinTableros')))];
-    return [h('ul', { class: 'mosaicos', role: 'list' }, mosaicos)];
+    return [selectorComo, h('ul', { class: 'mosaicos', role: 'list' }, mosaicos)];
   }
 
   function firmaTableros(estado, permisosAhora) {
@@ -578,7 +646,9 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
       if (enfocada) tabs.querySelector('[aria-selected=true]')?.focus();
       panel.setAttribute('aria-labelledby', `espacio-tab-${pestana}`);
     }
-    if (pestana === 'tableros') {
+    if (pestana === 'tableros' && comoTabla) {
+      pintarTabla(estado);
+    } else if (pestana === 'tableros') {
       const f = firmaTableros(estado, perm);
       if (f !== firmaPanel) { firmaPanel = f; pintarConFoco(panel, panelTableros(estado, perm)); }
     } else if (pestana === 'miembros') {
@@ -593,7 +663,9 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   const quitar = [store.suscribir(pintar), alCambiarCarga(pintar)];
+  // El feed general no trae las tarjetas de los tableros: si se perdieron cambios, la tabla se vuelve a cargar.
+  if (alResync) quitar.push(alResync(() => { if (tabla && cargaTabla === 'listo') { cargaTabla = 'no'; pintar(); } }));
   pintar();
-  return () => { for (const fn of quitar) fn(); };
+  return () => { controlTabla.abort(); for (const fn of quitar) fn(); };
 }
 

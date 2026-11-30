@@ -21,7 +21,7 @@ self.PRECACHE = [
   'css/archivo.css', 'css/arrastre.css', 'css/buscar.css', 'css/celular.css', 'css/componentes.css',
   'css/filtros.css', 'css/inicio.css', 'css/miembros.css', 'css/notificaciones.css', 'css/perfil.css', 'css/shell.css',
   'css/tablero.css', 'css/tarjeta.css', 'css/tarjeta_acciones.css', 'css/tarjeta_actividad.css',
-  'css/tarjeta_secciones.css',
+  'css/tarjeta_secciones.css', 'css/vistas.css',
   'js/main.js',
   'js/nucleo/api.js', 'js/nucleo/atajos.js', 'js/nucleo/avisos.js', 'js/nucleo/base.js', 'js/nucleo/borradores.js',
   'js/nucleo/busqueda.js', 'js/nucleo/cambios.js', 'js/nucleo/colores.js', 'js/nucleo/dom.js', 'js/nucleo/eventos_webhook.js',

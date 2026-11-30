@@ -1,0 +1,402 @@
+/* Vistas del tablero (Task 21): Calendario y Tabla (pantallas/vistas/*.js), y el "ver como" del espacio.
+   Van sobre una superficie propia (no sobre el fondo del tablero): el contraste no depende de la imagen elegida.
+   El color de la etiqueta de cada tarjeta del calendario llega en --cal-etiqueta (style.setProperty). */
+
+/* ---------- Contenedor dentro del tablero ---------- */
+.tablero__vista {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: .75rem 1rem 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- Calendario ---------- */
+.calendario {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  padding: .75rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: var(--sombra-sm);
+}
+.calendario__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+.calendario__navegar { display: flex; align-items: center; gap: .25rem; }
+.calendario__nav { width: 40px; padding: 0; justify-content: center; }
+.calendario__titulo {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-h2);
+}
+.calendario__modos {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+}
+.calendario__modo {
+  min-height: 36px;
+  padding: 0 .875rem;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font-weight: 600;
+}
+.calendario__modo + .calendario__modo { border-left: 1px solid var(--borde-control); }
+.calendario__modo[aria-pressed=true] { background: var(--acento); color: var(--sobre-acento); }
+@media (hover: hover) and (pointer: fine) { .calendario__modo[aria-pressed=false]:hover { background: var(--columna); } }
+
+.calendario__dias-semana,
+.calendario__celdas {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.calendario__dias-semana > span {
+  padding: .25rem .5rem;
+  color: var(--texto-3);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.calendario__celdas {
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--borde);
+  list-style: none;
+}
+
+.cal-dia {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 7.5rem;
+  padding: .25rem;
+  background: var(--superficie);
+}
+.calendario__celdas--semana .cal-dia { min-height: 20rem; }
+.cal-dia--fuera { background: var(--fondo); }
+.cal-dia--fuera .cal-dia__numero { color: var(--texto-3); }
+.cal-dia__cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
+  min-height: 28px;
+}
+.cal-dia__fecha {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  margin: 0;
+  font-family: var(--fuente-texto);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+}
+.cal-dia__numero {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 .25rem;
+  border-radius: var(--radio-pildora);
+}
+.cal-dia--hoy .cal-dia__numero { background: var(--acento); color: var(--sobre-acento); }
+.cal-dia__dia-semana { display: none; color: var(--texto-3); text-transform: capitalize; }
+.cal-dia__agregar {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto-2);
+  opacity: 0;
+  transition: opacity var(--dur) var(--curva);
+}
+.cal-dia__agregar .icono { width: 16px; height: 16px; }
+.cal-dia:is(:hover, :focus-within) .cal-dia__agregar { opacity: 1; }
+@media (hover: none) { .cal-dia__agregar { opacity: 1; } }
+@media (hover: hover) and (pointer: fine) { .cal-dia__agregar:hover { background: var(--columna); color: var(--texto); } }
+
+.cal-dia__tarjetas {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 1.75rem; /* un día vacío también recibe lo que se suelta */
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cal-dia__mas {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0 .375rem;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--acento-texto);
+  font-size: var(--fs-chico);
+  font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) { .cal-dia__mas:hover { background: var(--columna); } }
+
+/* Tarjeta: franja del color de su primera etiqueta; con inicio y vencimiento, una barra que sigue de un día al otro. */
+.cal-tarjeta {
+  position: relative;
+  min-width: 0;
+  border-left: 3px solid var(--cal-etiqueta, var(--borde-fuerte));
+  border-radius: var(--radio-sm);
+  background: var(--columna);
+  list-style: none;
+}
+.cal-tarjeta--barra { background: color-mix(in srgb, var(--acento) 16%, var(--superficie)); }
+.cal-tarjeta--sigue-antes {
+  margin-left: calc(-.25rem - 1px);
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.cal-tarjeta--sigue-despues {
+  margin-right: calc(-.25rem - 1px);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* En los bordes de la semana la barra no sale de la grilla. */
+.calendario__celdas > .cal-dia:nth-child(7n + 1) .cal-tarjeta--sigue-antes { margin-left: 0; }
+.calendario__celdas > .cal-dia:nth-child(7n) .cal-tarjeta--sigue-despues { margin-right: 0; }
+.cal-tarjeta__enlace {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 26px;
+  padding: .125rem .375rem;
+  border-radius: inherit;
+  color: var(--texto);
+  font-size: var(--fs-chico);
+  line-height: 1.25;
+  text-decoration: none;
+}
+.cal-tarjeta__enlace .icono { flex: none; width: 14px; height: 14px; }
+.cal-tarjeta__nombre {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calendario__celdas--semana .cal-tarjeta__nombre { white-space: normal; overflow-wrap: anywhere; }
+.cal-tarjeta__hora {
+  flex: none;
+  padding: 0 .25rem;
+  border-radius: 4px;
+  color: var(--texto-2);
+  font-variant-numeric: tabular-nums;
+}
+.cal-tarjeta--vencido .cal-tarjeta__hora { background: var(--peligro); color: var(--sobre-peligro); font-weight: 700; }
+.cal-tarjeta--pronto .cal-tarjeta__hora { background: var(--aviso-fondo); color: var(--aviso); font-weight: 700; }
+.cal-tarjeta--hecho .cal-tarjeta__hora { background: var(--senal); color: var(--sobre-senal); font-weight: 700; }
+.cal-tarjeta--hecho .cal-tarjeta__nombre { text-decoration: line-through; }
+.cal-tarjeta--pendiente { opacity: .6; }
+@media (hover: hover) and (pointer: fine) {
+  .calendario:not(.calendario--lector) .cal-tarjeta { cursor: grab; }
+  .cal-tarjeta__enlace:hover { background: color-mix(in srgb, var(--texto) 8%, transparent); }
+}
+.cal-tarjeta.arrastre--copia { width: 12rem; }
+
+.calendario__sin-fecha { padding-top: .5rem; border-top: 1px solid var(--borde); }
+.calendario__sin-fecha-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 40px;
+  padding: 0 .25rem;
+  border-radius: var(--radio-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.calendario__sin-fecha-titulo .icono { width: 16px; height: 16px; }
+.calendario__sin-fecha-ayuda { margin: .25rem 0 .5rem; color: var(--texto-3); font-size: var(--fs-chico); }
+.calendario__sin-fecha-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: .25rem;
+}
+
+/* ---------- Tabla ---------- */
+.tabla-vista__caja {
+  max-width: 100%;
+  overflow: auto;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  box-shadow: var(--sombra-sm);
+}
+.tablero__vista--tabla .tabla-vista__caja { max-height: 100%; }
+.tabla-vista__vacio {
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto-2);
+  text-align: center;
+}
+.tabla {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--texto);
+  font-size: var(--fs-chico);
+}
+.tabla thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  border-bottom: 1px solid var(--borde-fuerte);
+  background: var(--superficie);
+  text-align: left;
+  white-space: nowrap;
+}
+.tabla__orden {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 .625rem;
+  border: 0;
+  background: transparent;
+  color: var(--texto-2);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) { .tabla__orden:hover { background: var(--columna); color: var(--texto); } }
+.tabla__flecha { display: inline-flex; width: 14px; }
+.tabla__flecha .icono { width: 14px; height: 14px; }
+.tabla td,
+.tabla tbody th {
+  padding: .25rem .625rem;
+  border-bottom: 1px solid var(--borde);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: middle;
+}
+.tabla tbody tr:last-child > * { border-bottom: 0; }
+.tabla__celda--tarjeta { min-width: 14rem; max-width: 28rem; }
+.tabla__celda--lista, .tabla__celda--tablero { min-width: 8rem; }
+.tabla__celda--inicio, .tabla__celda--vencimiento { white-space: nowrap; }
+.tabla__tarjeta, .tabla__tablero {
+  color: var(--texto);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.tabla__tablero { font-weight: 400; }
+@media (hover: hover) and (pointer: fine) { .tabla__tarjeta:hover, .tabla__tablero:hover { text-decoration: underline; } }
+.tabla__editar {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  width: 100%;
+  min-height: 36px;
+  padding: .125rem .375rem;
+  border: 1px solid transparent;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) { .tabla__editar:hover { border-color: var(--borde-control); } }
+.tabla__editar[aria-expanded=true] { border-color: var(--acento-texto); }
+.tabla__etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tabla .etiqueta { min-width: 32px; min-height: 22px; padding: 0 .5rem; }
+.tabla .etiqueta--sin-nombre { width: 32px; padding: 0; }
+.tabla__avatares { display: inline-flex; align-items: center; }
+.tabla__avatares .avatar + .avatar { margin-left: -4px; }
+.tabla__resto { margin-left: .375rem; font-weight: 700; }
+.tabla__nada { color: var(--texto-3); }
+.tabla__vence { padding: 0 .25rem; border-radius: 4px; }
+.tabla__vence--vencido { background: var(--peligro); color: var(--sobre-peligro); font-weight: 700; }
+.tabla__vence--pronto { background: var(--aviso-fondo); color: var(--aviso); font-weight: 700; }
+.tabla__vence--hecho { background: var(--senal); color: var(--sobre-senal); font-weight: 700; }
+.tabla__casilla { width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
+.tabla__hecho { display: inline-flex; color: var(--texto); }
+.tabla__hecho .icono, .tabla__checklist .icono { width: 14px; height: 14px; }
+.tabla__checklist { display: inline-flex; align-items: center; gap: .25rem; font-variant-numeric: tabular-nums; }
+.tabla__checklist--completa { padding: 0 .25rem; border-radius: 4px; background: var(--senal); color: var(--sobre-senal); font-weight: 700; }
+.tabla__fila--pendiente { opacity: .6; }
+
+/* ---------- Espacio: ver los tableros como mosaicos o tabla ---------- */
+.espacio__vistas {
+  display: inline-flex;
+  margin-bottom: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+}
+.espacio__como {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 36px;
+  padding: 0 .875rem;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font-weight: 600;
+}
+.espacio__como + .espacio__como { border-left: 1px solid var(--borde-control); }
+.espacio__como .icono { width: 16px; height: 16px; }
+.espacio__como[aria-pressed=true] { background: var(--acento); color: var(--sobre-acento); }
+@media (hover: hover) and (pointer: fine) { .espacio__como[aria-pressed=false]:hover { background: var(--columna); } }
+.espacio__tabla .tabla-vista__caja { max-height: calc(100dvh - 18rem); }
+.espacio__tabla-texto { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .75rem; color: var(--texto-2); }
+.espacio__tabla-texto--error { color: var(--peligro); font-weight: 600; }
+
+/* ---------- Celular ---------- */
+@media (pointer: coarse) {
+  .cal-dia__agregar, .calendario__nav { width: 40px; height: 40px; }
+  .calendario__modo, .espacio__como { min-height: 40px; }
+  .cal-tarjeta__enlace { min-height: 40px; }
+  .cal-dia__mas { min-height: 40px; }
+  .tabla__editar { min-height: 40px; }
+}
+@media (max-width: 640px) {
+  .tablero__vista { padding: .5rem; }
+  .calendario { padding: .5rem; }
+  /* Un día por renglón: en 360 px no entran siete columnas legibles. */
+  .calendario__dias-semana { display: none; }
+  .calendario__celdas { grid-template-columns: minmax(0, 1fr); }
+  .cal-dia, .calendario__celdas--semana .cal-dia { min-height: 0; }
+  .calendario__celdas--mes .cal-dia--fuera { display: none; }
+  .cal-dia__dia-semana { display: inline; }
+  .cal-tarjeta--sigue-antes, .cal-tarjeta--sigue-despues { margin-left: 0; margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal-dia__agregar { transition: none; }
+}

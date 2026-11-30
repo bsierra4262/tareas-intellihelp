@@ -1,5 +1,6 @@
 // Pantalla de tablero (/boards/:id): encabezado (nombre editable, estrella, vista, filtros, miembros, menú) y las
-// listas en fila con desplazamiento horizontal. Los filtros (Task 15) viven en la URL: las tarjetas que no pasan no
+// listas en fila con desplazamiento horizontal, o la vista elegida en `?vista=` (Task 21: calendario y tabla, de
+// pantallas/vistas/, cargadas sólo al usarlas; cambiar de vista vuelve a montar la pantalla). Los filtros (Task 15) viven en la URL: las tarjetas que no pasan no
 // se pintan (así el arrastre, que cuenta las del DOM, calcula bien las posiciones) y cambiar el filtro no vuelve a
 // montar la pantalla (main.js la considera la misma). Carga con cargarTablero(): GET /api/boards/:id y /api/x/boards/:id
 // en paralelo. Los permisos (permisos.js) necesitan los projectManagers de GET /api/projects (cargarBase): la
@@ -11,7 +12,7 @@ import { avisar } from '../../nucleo/avisos.js';
 import { capacidades } from '../../nucleo/permisos.js';
 import { listasVisibles } from '../../nucleo/selectores.js';
 import { POS_GAP } from '../../nucleo/posiciones.js';
-import { anotarReciente } from '../../nucleo/recientes.js';
+import { anotarReciente, recordarVista } from '../../nucleo/recientes.js';
 import { navegar, alCambiarRuta } from '../../nucleo/rutas.js';
 import { activarAmbito, fijarCapacidades, registrarAtajo } from '../../nucleo/atajos.js';
 import { filtroDesdeQuery, filtroVacio, hayFiltro, cumpleFiltro, indiceFiltro, conFiltro } from '../../nucleo/filtros.js';
@@ -28,18 +29,24 @@ import { abrirArchivo, cerrarArchivo } from './archivo.js';
 import { abrirCompartir } from './miembros.js';
 import { abrirFiltros } from './filtros_ui.js';
 import { abrirMenuTablero, cerrarMenuTablero } from './menu_tablero.js';
+import { VISTAS_TABLERO, vistaDeQuery } from '../vistas/comun.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
 
-/** Vistas del tablero (`?vista=`). Las que todavía no existen se muestran deshabilitadas en el selector. */
-const VISTAS = [
-  { id: 'kanban', icono: 'kanban', lista: true },
-  { id: 'calendario', icono: 'calendar', lista: false },
-  { id: 'tabla', icono: 'layout-grid', lista: false },
-  { id: 'panel', icono: 'layout-dashboard', lista: false },
-  { id: 'cronograma', icono: 'chart-column', lista: false },
-];
+/** Módulo de cada vista que no es el tablero (se importa sólo al abrirla). */
+const MODULOS_VISTA = {
+  calendario: () => import('../vistas/calendario.js'),
+  tabla: () => import('../vistas/tabla.js'),
+};
+
+/** URL del tablero con la vista `vista` (y el resto de la query, filtros incluidos). Exportada para los tests. */
+export function urlConVista(boardId, query, vista) {
+  const p = new URLSearchParams(Object.entries(query ?? {}).filter(([k, v]) => k !== 'vista' && typeof v === 'string'));
+  if (vista !== 'kanban') p.set('vista', vista);
+  const q = p.toString().replace(/%2C/gi, ',');
+  return `/boards/${enc(boardId)}${q ? `?${q}` : ''}`;
+}
 
 /** Hijos de una tarjeta que trae GET /api/boards/:id (para descartar los que ya no existen al recargar). */
 const HIJOS_DE_TARJETA = ['cardMemberships', 'cardLabels', 'taskLists', 'attachments', 'customFieldValues'];
@@ -84,9 +91,9 @@ export function purgarTablero(store, boardId, respuesta) {
 
 /**
  * Trae el tablero (GET /api/boards/:id y GET /api/x/boards/:id en paralelo), lo pone en el store en un solo lote
- * (descartando lo que se borró) y lo anota en Recientes. Falla con el ErrorApi del primero que falle.
+ * (descartando lo que se borró) y, si `anotar`, lo anota en Recientes. Falla con el ErrorApi del primero que falle.
  */
-export async function cargarTablero(boardId, store, { senal } = {}) {
+export async function cargarTablero(boardId, store, { senal, anotar = true } = {}) {
   const id = String(boardId);
   const [tablero, extras] = await Promise.all([
     pedir('GET', `/api/boards/${enc(id)}`, undefined, { senal }),
@@ -97,14 +104,18 @@ export async function cargarTablero(boardId, store, { senal } = {}) {
     store.aplicar(tablero, 'boards');
     store.aplicar(extras);
   });
-  anotarReciente(id);
+  if (anotar) anotarReciente(id);
 }
 
 export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga, cursorListo, alResync }) {
   const boardId = String(ruta.params.id);
   const usuario = sesion.usuario;
-  const vista = VISTAS.find((v) => v.id === ruta.query.vista && v.lista) ?? VISTAS[0];
+  // Sin `vista` en la URL, main.js ya puso la recordada (si había).
+  const vista = VISTAS_TABLERO.find((v) => v.id === vistaDeQuery(ruta.query));
+  recordarVista(boardId, vista.id);
   const control = new AbortController();
+  let vistaUI = null; // la vista que no es el tablero (calendario, tabla), ya creada
+  const contenedorVista = h('div', { class: `tablero__vista tablero__vista--${vista.id}` });
   let estadoCarga = 'cargando'; // cargando | listo | noEncontrado | error
   let caps = { ver: false, editar: false, comentar: false, administrar: false };
   let indice = null;
@@ -205,11 +216,18 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
 
   // ---------- vistas, miembros y menú ----------
   function menuVistas() {
-    abrirMenu(botonVista, VISTAS.map((v) => ({
+    abrirMenu(botonVista, VISTAS_TABLERO.map((v) => ({
       tipo: 'radio', marcado: v.id === vista.id, deshabilitado: !v.lista,
       texto: v.lista ? t(`tablero.vistas.${v.id}`) : `${t(`tablero.vistas.${v.id}`)} · ${t('tablero.pronto')}`,
-      accion: () => {},
+      accion: () => cambiarVista(v.id),
     })), { etiqueta: t('tablero.vista') });
+  }
+
+  /** Otra vista: entrada nueva en el historial (atrás vuelve a la anterior), con los mismos filtros. */
+  function cambiarVista(id) {
+    if (id === vista.id) return;
+    recordarVista(boardId, id);
+    navegar(urlConVista(boardId, Object.fromEntries(new URLSearchParams(location.search)), id));
   }
 
   function membresias(estado) {
@@ -415,8 +433,12 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
       // Al navegar, el marco enfocó el título provisorio: el foco pasa al título real.
       enfocarTitulo = raiz.contains(document.activeElement);
       raiz.removeAttribute('aria-busy');
-      vaciar(raiz).append(cabecera, lienzo);
-      arrastre ??= activarArrastre(lienzo, { store, boardId, puedeEditar: () => caps.editar, alTerminar: () => pintar() });
+      if (vistaUI) {
+        vaciar(raiz).append(cabecera, contenedorVista);
+      } else {
+        vaciar(raiz).append(cabecera, lienzo);
+        arrastre ??= activarArrastre(lienzo, { store, boardId, puedeEditar: () => caps.editar, alTerminar: () => pintar() });
+      }
     }
     caps = capacidades(estado, boardId, usuario);
     fijarCapacidades(caps);
@@ -441,6 +463,10 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
       coincidencias.n = coincidencias.total;
     }
     pintarFiltros();
+    if (vistaUI) {
+      vistaUI.pintar(estado, { indice, ahora, caps, cumple, filtrando: hayFiltro(filtro) });
+      return;
+    }
     const comun = { indice, ahora, caps, edades: !!board.displayCardAges, cumple };
     reconciliar(listasEl, listas, (l) => l.id, (l) => {
       const col = crearColumna(l, ctxLista);
@@ -479,7 +505,10 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     try {
       // El cursor de /changes se pide antes del GET completo (refresco en vivo): así no se pierde nada en el medio.
       const tablero = (cursorListo?.() ?? Promise.resolve()).then(() => cargarTablero(boardId, store, { senal: control.signal }));
-      await Promise.all([tablero, esperarBase()]);
+      // El módulo de la vista se pide en paralelo (si falló antes, Reintentar lo vuelve a pedir).
+      const modulo = vistaUI ? null : (MODULOS_VISTA[vista.id]?.() ?? null);
+      await Promise.all([tablero, esperarBase(), modulo]);
+      if (modulo && !control.signal.aborted) crearVista(await modulo);
     } catch (e) {
       if (e?.name === 'AbortError' || control.signal.aborted) return;
       console.error(e);
@@ -497,6 +526,14 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
         performance.measure('tablero:primer-pintado', `tablero:cargar:${boardId}`);
       } catch { /* sin la marca (otra navegación): no se mide */ }
     });
+  }
+
+  /** Crea la vista elegida (calendario o tabla) con lo que necesita del tablero. */
+  function crearVista(modulo) {
+    vistaUI = vista.id === 'calendario'
+      ? modulo.crearCalendario({ store, boardId, caps: () => caps, ocultaPorFiltro: ctxLista.ocultaPorFiltro })
+      : modulo.crearTabla({ store, usuario, boardIds: () => [boardId], conTablero: false });
+    contenedorVista.append(vistaUI.el);
   }
 
   quitar.push(store.suscribir(pintar));
@@ -660,10 +697,12 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   atajo('f', () => verFiltros(), 'atajos.filtros');
   atajo('q', () => soloMias(), 'atajos.soloMias');
   atajo('x', () => { if (hayFiltro(filtro)) cambiarFiltro(filtroVacio()); }, 'atajos.limpiar');
-  atajo('n', () => nuevaTarjeta(), 'atajos.nueva', true);
-  atajo('e', () => editarTitulo(), 'atajos.editarTitulo', true);
-  atajo('j', () => recorrer({ paso: 1 }), 'atajos.siguiente');
-  atajo('k', () => recorrer({ paso: -1 }), 'atajos.anterior');
+  if (vista.id === 'kanban') {
+    atajo('n', () => nuevaTarjeta(), 'atajos.nueva', true);
+    atajo('e', () => editarTitulo(), 'atajos.editarTitulo', true);
+    atajo('j', () => recorrer({ paso: 1 }), 'atajos.siguiente');
+    atajo('k', () => recorrer({ paso: -1 }), 'atajos.anterior');
+  }
 
   cargar();
 
@@ -673,6 +712,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     cerrarMenuTablero();
     cerrarArchivo();
     arrastre?.destruir();
+    vistaUI?.destruir();
     for (const fn of quitar) fn();
   };
 }
