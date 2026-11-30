@@ -375,6 +375,7 @@ export default {
     listaMovida: 'List {nombre}: position {posicion} of {total}.',
     sinLista: 'There’s no other list that way.',
     sinLugar: 'It’s already at the edge.',
+    sinCambio: 'It stayed in the same place.',
     moverListaIzquierda: 'Move list left',
     moverListaDerecha: 'Move list right',
   },

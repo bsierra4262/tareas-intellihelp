@@ -326,6 +326,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     && a.every((xs, i) => xs.length === b[i].length && xs.every((x, j) => x === b[i][j]));
 
   function pintarLateral(forzar = false) {
+    if (modArrastre?.hayArrastre()) return; // rearmar destruiría Sortables y cortaría el arrastre: se pinta al soltar
     const estado = store.estado;
     const actuales = porcionesActuales(estado);
     if (!forzar && mismasPorciones(porciones, actuales)) return;
@@ -397,12 +398,17 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
   // Arrastre de tableros (Task 7): Sortable se carga recién cuando hay un espacio que el usuario administra.
   let quitarOrden = null;
   let pedidoOrden = 0;
+  let modArrastre = null;
   function ordenarLateral(pares) {
     quitarOrden?.();
     quitarOrden = null;
     const n = ++pedidoOrden;
     if (!pares.length) return;
     import('./tablero/arrastre.js').then((m) => {
+      if (!modArrastre) {
+        modArrastre = m;
+        limpiar.push(m.alTerminarArrastre(() => pintarLateral(true)));
+      }
       if (n === pedidoOrden) quitarOrden = m.ordenarTableros(store, pares);
     }).catch((e) => console.error(e));
   }

@@ -375,6 +375,7 @@ export default {
     listaMovida: 'Lista {nombre}: posición {posicion} de {total}.',
     sinLista: 'No hay otra lista para ese lado.',
     sinLugar: 'Ya está en el borde.',
+    sinCambio: 'Quedó en el mismo lugar.',
     moverListaIzquierda: 'Mover la lista a la izquierda',
     moverListaDerecha: 'Mover la lista a la derecha',
   },

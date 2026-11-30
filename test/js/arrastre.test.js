@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { calcularMovimiento, destinoTeclado } from '../../app/web/assets/js/pantallas/tablero/arrastre.js';
+import { calcularMovimiento, destinoTeclado, aplicarMovimiento } from '../../app/web/assets/js/pantallas/tablero/arrastre.js';
 
 // Tablero 1 con tres listas: L1 [A 65536, B 131072], L2 vacía, L3 [C 65536]; X es la tarjeta que se mueve.
-function estado() {
+function crear() {
   const s = crearStore();
   s.lote(() => {
     s.upsert('boards', { id: '1', projectId: '9', position: 65536, name: 'T' });
@@ -18,8 +18,9 @@ function estado() {
     s.upsert('cards', { id: 'C', boardId: '1', listId: 'L3', position: 65536 });
     s.upsert('cards', { id: 'X', boardId: '1', listId: 'L3', position: 131072 });
   });
-  return s.estado;
+  return s;
 }
+const estado = () => crear().estado;
 
 const tarjeta = (e, destinoId, indice, visibles) =>
   calcularMovimiento({ estado: e, tipo: 'tarjeta', id: 'X', destinoId, indice, visibles });
@@ -98,4 +99,51 @@ test('destinoTeclado + calcularMovimiento: a la derecha queda al final de la lis
   const d2 = destinoTeclado({ estado: e, listas: ['L1', 'L3'], cardId: 'B', direccion: 'derecha' });
   assert.deepEqual(d2, { listId: 'L3', indice: 2 });
   assert.equal(calcularMovimiento({ estado: e, tipo: 'tarjeta', id: 'B', destinoId: 'L3', indice: d2.indice }).cuerpo.position, 196608);
+});
+
+test('aplicarMovimiento: optimista, PATCH con la posición y el item del servidor queda en el store', async () => {
+  const s = crear();
+  const llamadas = [];
+  const avisos = [];
+  const deps = {
+    pedir: async (metodo, ruta, cuerpo) => {
+      llamadas.push([metodo, ruta, cuerpo]);
+      return { item: { id: 'X', listId: 'L1', position: 32768.5 } }; // el servidor renumeró
+    },
+    avisar: (texto) => avisos.push(texto),
+  };
+  const promesa = aplicarMovimiento(s, 'tarjeta', 'X', 'L1', 0, null, deps);
+  assert.deepEqual([s.estado.cards.get('X').listId, s.estado.cards.get('X').position], ['L1', 32768]); // ya, antes de responder
+  assert.equal(await promesa, true);
+  assert.deepEqual(llamadas, [['PATCH', '/api/cards/X', { listId: 'L1', position: 32768 }]]);
+  assert.equal(s.estado.cards.get('X').position, 32768.5);
+  assert.equal(s.esPendiente('cards', 'X'), false);
+  assert.deepEqual(avisos, []);
+});
+
+test('aplicarMovimiento: si el PATCH falla, vuelve a su lugar y avisa', async () => {
+  const s = crear();
+  const avisos = [];
+  const deps = {
+    pedir: async () => { throw Object.assign(new Error('Network error'), { status: 0 }); },
+    avisar: (texto, op) => avisos.push(op.tipo),
+  };
+  const errorConsola = console.error;
+  console.error = () => {};
+  try {
+    const promesa = aplicarMovimiento(s, 'tarjeta', 'X', 'L2', 0, null, deps);
+    assert.equal(s.estado.cards.get('X').listId, 'L2');
+    assert.equal(await promesa, false);
+  } finally {
+    console.error = errorConsola;
+  }
+  assert.deepEqual([s.estado.cards.get('X').listId, s.estado.cards.get('X').position], ['L3', 131072]);
+  assert.deepEqual(avisos, ['error']);
+});
+
+test('aplicarMovimiento: sin cambios no pide nada y devuelve null', () => {
+  const s = crear();
+  const deps = { pedir: () => { throw new Error('no debería pedir'); }, avisar: () => {} };
+  // X ya está última en L3 (después de C)
+  assert.equal(aplicarMovimiento(s, 'tarjeta', 'X', 'L3', 1, null, deps), null);
 });

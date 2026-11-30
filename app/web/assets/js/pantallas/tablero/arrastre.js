@@ -96,6 +96,35 @@ export function destinoTeclado({ estado, listas, cardId, direccion, visibles = n
 // ---------------------------------------------------------------------------------------------------------------
 // Navegador
 
+// Un solo arrastre a la vez en toda la página. Ojo: Sortable#destroy() llama a _onDrop() y corta el arrastre que
+// esté en curso, aunque sea de OTRO Sortable; por eso nadie rearma (ni destruye Sortables) mientras `enArrastre`:
+// el tablero, el lateral e Inicio postergan su pintada y la hacen al soltar (alTerminarArrastre).
+let enArrastre = false;
+const alSoltar = new Set();
+
+/** ¿Hay un arrastre en curso (tarjeta, lista o tablero)? */
+export const hayArrastre = () => enArrastre;
+
+/** `fn()` corre al terminar cada arrastre (para la pintada que se postergó). Devuelve cómo quitarlo. */
+export function alTerminarArrastre(fn) {
+  alSoltar.add(fn);
+  return () => { alSoltar.delete(fn); };
+}
+
+function empezarArrastre() {
+  enArrastre = true;
+  document.documentElement.classList.add('arrastrando');
+}
+
+/** Fuera del onEnd de Sortable (microtarea): el movimiento ya está en el store; avisa a quienes postergaron. */
+function terminarArrastre() {
+  enArrastre = false;
+  document.documentElement.classList.remove('arrastrando');
+  for (const fn of [...alSoltar]) {
+    try { fn(); } catch (e) { console.error(e); }
+  }
+}
+
 const sinMovimiento = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 /** Opciones comunes de Sortable (toque largo en táctil, mismo comportamiento con mouse y dedo). */
@@ -119,21 +148,22 @@ function opcionesBase(extra) {
 
 /**
  * Aplica el PATCH de `calcularMovimiento` como escritura optimista. Si falla, el store vuelve atrás y se avisa.
- * Devuelve la promesa (true si quedó). Si no cambia nada, no pide y devuelve null.
+ * Devuelve la promesa (true si quedó, false si volvió atrás). Si no cambia nada, no pide y devuelve null.
+ * `deps` ({pedir, avisar}) se reemplaza en los tests.
  */
-function aplicarMovimiento(store, tipo, id, destinoId, indice, visibles = null) {
+export function aplicarMovimiento(store, tipo, id, destinoId, indice, visibles = null, deps = { pedir, avisar }) {
   const def = TIPOS[tipo];
   const mov = calcularMovimiento({ estado: store.estado, tipo, id, destinoId, indice, visibles });
   const actual = store.estado[def.store].get(String(id));
   if (actual && Object.entries(mov.cuerpo).every(([k, v]) => actual[k] === v)) return null;
-  return store.optimista(def.store, id, mov.cuerpo, pedir('PATCH', mov.ruta, mov.cuerpo))
+  return store.optimista(def.store, id, mov.cuerpo, deps.pedir('PATCH', mov.ruta, mov.cuerpo))
     .then((r) => {
       if (r?.item) store.upsert(def.store, { ...store.estado[def.store].get(String(id)), ...r.item });
       return true;
     })
     .catch((e) => {
       console.error(e);
-      avisar(t('error.mover'), { tipo: 'error' });
+      deps.avisar(t('error.mover'), { tipo: 'error' });
       return false;
     });
 }
@@ -178,7 +208,6 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
   const lienzo = contenedorTablero;
   const listasEl = lienzo.querySelector('.tablero__listas');
   const sortables = new Map(); // elemento → Sortable
-  let arrastrando = false;
   const anuncio = h('div', { class: 'solo-lectores', 'aria-live': 'polite', 'aria-atomic': 'true' });
   lienzo.append(anuncio);
 
@@ -188,13 +217,15 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     requestAnimationFrame(() => { anuncio.textContent = texto; });
   }
 
-  const empezar = () => { arrastrando = true; document.documentElement.classList.add('arrastrando'); };
   const clics = sinClicAlSoltar(lienzo);
-  function terminar() {
+  const quitarAlSoltar = alTerminarArrastre(() => alTerminar?.());
+  /** Al soltar: el movimiento se aplica fuera del onEnd de Sortable (así nada se destruye adentro de él). */
+  function soltar(aplicar) {
     clics.soltar();
-    arrastrando = false;
-    document.documentElement.classList.remove('arrastrando');
-    try { alTerminar?.(); } catch (e) { console.error(e); }
+    queueMicrotask(() => {
+      try { aplicar(); } catch (e) { console.error(e); }
+      terminarArrastre();
+    });
   }
 
   const listaDe = (el) => el.closest('[data-list-id]')?.dataset.listId ?? null;
@@ -208,23 +239,27 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
   function soltarTarjeta(evt) {
     const li = evt.item;
     const ul = li.parentElement;
-    const listId = listaDe(ul);
-    if (listId && !(evt.from === evt.to && evt.oldIndex === evt.newIndex)) {
-      const hermanos = [...ul.children].filter((x) => x.dataset.cardId);
-      aplicarMovimiento(store, 'tarjeta', li.dataset.cardId, listId, hermanos.indexOf(li),
-        hermanos.filter((x) => x !== li).map((x) => x.dataset.cardId));
-    }
-    terminar();
+    const listId = ul ? listaDe(ul) : null;
+    const hermanos = ul ? [...ul.children].filter((x) => x.dataset.cardId) : [];
+    const cambio = listId && !(evt.from === evt.to && evt.oldIndex === evt.newIndex);
+    soltar(() => {
+      if (cambio) {
+        aplicarMovimiento(store, 'tarjeta', li.dataset.cardId, listId, hermanos.indexOf(li),
+          hermanos.filter((x) => x !== li).map((x) => x.dataset.cardId));
+      }
+    });
   }
 
   function soltarLista(evt) {
     const el = evt.item;
-    if (evt.oldIndex !== evt.newIndex) {
-      const hermanas = [...listasEl.children].filter((x) => x.dataset.listId);
-      aplicarMovimiento(store, 'lista', el.dataset.listId, boardId, hermanas.indexOf(el),
-        hermanas.filter((x) => x !== el).map((x) => x.dataset.listId));
-    }
-    terminar();
+    const hermanas = [...listasEl.children].filter((x) => x.dataset.listId && !x.classList.contains('lista--pendiente'));
+    const cambio = evt.oldIndex !== evt.newIndex;
+    soltar(() => {
+      if (cambio) {
+        aplicarMovimiento(store, 'lista', el.dataset.listId, boardId, hermanas.indexOf(el),
+          hermanas.filter((x) => x !== el).map((x) => x.dataset.listId));
+      }
+    });
   }
 
   function crearSortable(el) {
@@ -235,7 +270,7 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
         handle: '.lista__cabecera',
         filter: '.lista--pendiente, .editar-lugar',
         direction: 'horizontal',
-        onStart: empezar,
+        onStart: empezarArrastre,
         onEnd: soltarLista,
       }));
     }
@@ -245,7 +280,7 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
       filter: '.tarjeta-mini--pendiente',
       // Una lista que se está creando todavía no tiene id: no recibe tarjetas.
       onMove: (evt) => !evt.to.closest('.lista--pendiente'),
-      onStart: empezar,
+      onStart: empezarArrastre,
       onEnd: soltarTarjeta,
     }));
   }
@@ -292,11 +327,11 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     const enfocado = document.activeElement?.closest?.('.tarjeta-mini') ? document.activeElement.className : '';
     const promesa = aplicarMovimiento(store, 'tarjeta', cardId, d.listId, d.indice,
       visiblesDe(d.listId).filter((x) => x !== cardId));
-    if (!promesa) return false;
+    if (!promesa) { anunciar(t('arrastre.sinCambio')); return false; }
     const selector = `.tarjeta-mini[data-card-id="${CSS.escape(cardId)}"] ${enfocado.includes('tarjeta-mini__mover') ? '.tarjeta-mini__mover' : '.tarjeta-mini__enlace'}`;
     reenfocar(selector);
-    anunciarTarjeta(cardId);
-    promesa.then((ok) => { if (!ok) reenfocar(selector); });
+    // Se anuncia cuando el servidor confirma; si vuelve atrás, el aviso de error (aria-live) lo dice.
+    promesa.then((ok) => { if (ok) anunciarTarjeta(cardId); else reenfocar(selector); });
     return true;
   }
 
@@ -312,14 +347,16 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
       return false;
     }
     const promesa = aplicarMovimiento(store, 'lista', listId, boardId, nuevo, ids.filter((x) => x !== listId));
-    if (!promesa) return false;
+    if (!promesa) { anunciar(t('arrastre.sinCambio')); return false; }
     const selector = `.lista[data-list-id="${CSS.escape(listId)}"] ${enfocar}`;
     reenfocar(selector);
-    requestAnimationFrame(() => {
-      const orden = listasEnOrden();
-      anunciar(t('arrastre.listaMovida', { nombre: nombreLista(listId), posicion: orden.indexOf(listId) + 1, total: orden.length }));
+    promesa.then((ok) => {
+      if (!ok) { reenfocar(selector); return; }
+      requestAnimationFrame(() => {
+        const orden = listasEnOrden();
+        anunciar(t('arrastre.listaMovida', { nombre: nombreLista(listId), posicion: orden.indexOf(listId) + 1, total: orden.length }));
+      });
     });
-    promesa.then((ok) => { if (!ok) reenfocar(selector); });
     return true;
   }
 
@@ -348,7 +385,8 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
       const promesa = aplicarMovimiento(store, 'tarjeta', card.id, listId, Number(selPos.value));
       movida = !!promesa;
       modal.cerrar();
-      if (promesa) anunciarTarjeta(card.id);
+      if (!promesa) anunciar(t('arrastre.sinCambio'));
+      else promesa.then((ok) => { if (ok) anunciarTarjeta(card.id); });
     } },
     h('div', { class: 'campo' }, h('label', { htmlFor: selLista.id }, t('arrastre.lista')), selLista),
     h('div', { class: 'campo' }, h('label', { htmlFor: selPos.id }, t('arrastre.posicion')), selPos),
@@ -405,7 +443,7 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
 
   const instancia = {
     sincronizar,
-    ocupado: () => arrastrando,
+    ocupado: hayArrastre,
     moverConTeclado: moverTarjeta,
     moverLista,
     decorarTarjeta,
@@ -415,8 +453,8 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
       for (const fn of quitarAtajos) fn();
       lienzo.removeEventListener('keydown', alTeclado);
       clics.quitar();
+      quitarAlSoltar();
       anuncio.remove();
-      if (arrastrando) document.documentElement.classList.remove('arrastrando');
       if (activo === instancia) activo = null;
     },
   };
@@ -434,7 +472,9 @@ function idTablero(li) {
 
 /**
  * Tableros reordenables en el lateral y en Inicio: `pares` = [[ul, projectId], ...] de los espacios que el usuario
- * administra (sólo el manager cambia la posición de un tablero). Devuelve la función que los quita (antes de rearmar).
+ * administra (sólo el manager cambia la posición de un tablero). Devuelve la función que los quita (antes de
+ * rearmar; nunca mientras hayArrastre()). Al soltar, ya fuera del onEnd de Sortable, aplica el movimiento y avisa a
+ * los de alTerminarArrastre() (la pintada que se postergó, o corregir el DOM si el movimiento no cambió nada).
  */
 export function ordenarTableros(store, pares) {
   const clics = [];
@@ -446,21 +486,26 @@ export function ordenarTableros(store, pares) {
       draggable: 'li',
       filter: '.mosaico--crear, .mosaico--cargando',
       onMove: (evt) => !evt.related?.classList.contains('mosaico--crear') || evt.willInsertAfter === false,
-      onStart: () => document.documentElement.classList.add('arrastrando'),
+      onStart: empezarArrastre,
       onEnd: (evt) => {
         c.soltar();
-        document.documentElement.classList.remove('arrastrando');
-        if (evt.oldIndex === evt.newIndex) return;
         const hermanos = [...ul.children].filter((x) => idTablero(x));
         const id = idTablero(evt.item);
-        if (!id) return;
-        aplicarMovimiento(store, 'tablero', id, projectId, hermanos.indexOf(evt.item),
-          hermanos.filter((x) => x !== evt.item).map(idTablero));
+        const indice = hermanos.indexOf(evt.item);
+        const visibles = hermanos.filter((x) => x !== evt.item).map(idTablero);
+        const cambio = id && evt.oldIndex !== evt.newIndex;
+        queueMicrotask(() => {
+          if (cambio) {
+            try { aplicarMovimiento(store, 'tablero', id, projectId, indice, visibles); } catch (e) { console.error(e); }
+          }
+          terminarArrastre();
+        });
       },
     }));
   });
-  return () => {
+  const quitar = () => {
     for (const s of creados) s.destroy();
     for (const c of clics) c.quitar();
   };
+  return quitar;
 }

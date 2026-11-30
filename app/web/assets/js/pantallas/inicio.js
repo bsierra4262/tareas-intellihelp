@@ -10,7 +10,7 @@ import { POS_GAP } from '../nucleo/posiciones.js';
 import { recientes as idsRecientes } from '../nucleo/recientes.js';
 import { datosLateral } from './shell.js';
 import { estiloFondo, aplicarFondo } from './tablero/fondos.js';
-import { ordenarTableros } from './tablero/arrastre.js';
+import { ordenarTableros, hayArrastre, alTerminarArrastre } from './tablero/arrastre.js';
 
 /**
  * Datos de Inicio (puro). Sólo tableros que el usuario ve (permisos.js), por `position`; espacios favoritos de
@@ -157,6 +157,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   let firma = '';
 
   function pintar() {
+    if (hayArrastre()) return; // rearmar destruiría Sortables y cortaría el arrastre: se pinta al soltar
     const estado = store.estado;
     const estadoCarga = carga();
     const d = datosInicio(estado, usuario.id, idsRecientes());
@@ -230,7 +231,8 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   let quitarOrden = null;
-  const quitar = [store.suscribir(pintar), alCambiarCarga(pintar), () => quitarOrden?.()];
+  const quitar = [store.suscribir(pintar), alCambiarCarga(pintar), () => quitarOrden?.(),
+    alTerminarArrastre(() => { firma = ''; pintar(); })];
   pintar();
   return () => { for (const fn of quitar) fn(); };
 }
