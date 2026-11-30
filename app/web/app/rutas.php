@@ -21,6 +21,7 @@ require_once __DIR__ . '/api/comentarios.php';
 require_once __DIR__ . '/api/campos.php';
 require_once __DIR__ . '/api/notificaciones.php';
 require_once __DIR__ . '/api/webhooks.php';
+require_once __DIR__ . '/api/busqueda.php';
 require_once __DIR__ . '/api/sistema.php';
 require_once __DIR__ . '/archivos.php';
 
@@ -133,6 +134,9 @@ ruta('DELETE', '/api/notification-services/:id', 'api_servicio_borrar');
 // Refresco cada 4 s (propias: reemplazan el socket de Planka)
 ruta('GET', '/api/boards/:id/changes', 'api_cambios_board');
 ruta('GET', '/api/changes', 'api_cambios');
+
+// Búsqueda global (propia)
+ruta('GET', '/api/search', 'api_busqueda');
 
 // Archivos públicos (con sesión, API key o Bearer; la carpeta está fuera del webroot)
 ruta('GET', '/user-avatars/:archivoId/:nombre', 'api_avatar_servir');
