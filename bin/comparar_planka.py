@@ -4,11 +4,16 @@ Compara Planka vivo con lo migrado a tareas-intellihelp y (con --aplicar) pasa l
 
     python bin/comparar_planka.py --planka https://tareas.intellihelp.tech [--planka-ip IP] \\
         --nuevo https://tareas-nuevo.intellihelp.tech [--nuevo-ip IP] \\
-        --exportado-el 2026-11-30T03:39:00Z [--aplicar] [--informe ensayo.json]
+        --exportado-el 2026-11-30T03:39:00Z [--aplicar] [--informe ensayo.json] [--estado ids.json]
 
 A Planka solo se le hacen GET (el cliente se crea con solo_lectura=True: cualquier otro método
 tira PermissionError antes de abrir la conexión). Con --aplicar se escribe únicamente en la app
-nueva, y solo si no hay decisiones pendientes.
+nueva, y solo si no hay decisiones pendientes; se niega (código 2) si --nuevo podría ser Planka
+(mismo nombre sin IPs explícitas y distintas, una IP de Planka, o tareas.intellihelp.tech sin --nuevo-ip).
+
+Volver a correr es seguro: las tarjetas creadas se anotan en el archivo de --estado (por defecto
+comparar_planka-ids.json junto al informe) apenas se crean, y no se vuelven a crear; los
+comentarios ya copiados se reconocen por su texto.
 
 --planka-ip / --nuevo-ip abren la conexión a esa IP pero validan el certificado y mandan el
 nombre de la URL (SNI y Host): sirve cuando el DNS ya apunta a otro lado o no resuelve.
@@ -209,9 +214,33 @@ def _nombre(obj: dict) -> str:
     return f"{obj['id']} «{obj.get('name')}»"
 
 
-def planificar(planka: dict, nuevo: dict, corte: datetime, ithos_user: str) -> Plan:
+def _con_alias(nuevo: dict, planka: dict, creadas: dict[str, str]) -> tuple[dict, set[str]]:
+    """La app nueva vista con los IDs de Planka para las tarjetas que este script ya creó.
+
+    Devuelve (estado, IDs de Planka con alias). Una tarjeta creada por el script sigue a Planka:
+    sus diferencias se pasan como si solo hubiera cambiado Planka."""
+    if not creadas:
+        return nuevo, set()
+    nuevo = {**nuevo, "cards": dict(nuevo["cards"]), "cardMemberships": dict(nuevo["cardMemberships"])}
+    alias: set[str] = set()
+    for pid, nid in creadas.items():
+        if pid in planka["cards"] and pid not in nuevo["cards"] and nid in nuevo["cards"]:
+            nuevo["cards"][pid] = {**nuevo["cards"].pop(nid), "id": pid}
+            for k in [k for k, m in nuevo["cardMemberships"].items() if m["cardId"] == nid]:
+                m = nuevo["cardMemberships"].pop(k)
+                nuevo["cardMemberships"][f"{pid}:{m['userId']}"] = {**m, "cardId": pid}
+            alias.add(pid)
+    return nuevo, alias
+
+
+def planificar(planka: dict, nuevo: dict, corte: datetime, ithos_user: str,
+               creadas: dict[str, str] | None = None) -> Plan:
+    """`creadas`: {id de Planka: id nuevo} de las tarjetas que este script ya creó en la app nueva
+    (sale del archivo de estado): no se vuelven a crear."""
     plan = Plan()
     ithos_user = str(ithos_user)
+    creadas = creadas or {}
+    nuevo, alias = _con_alias(nuevo, planka, creadas)
     pasos_listas: list[Paso] = []
     pasos_crear: list[Paso] = []
     pasos_tarjetas: list[Paso] = []
@@ -263,7 +292,7 @@ def planificar(planka: dict, nuevo: dict, corte: datetime, ithos_user: str) -> P
             dif = _distintos(pl, nu, CAMPOS_TARJETA)
             if not dif:
                 continue
-            cp_, cn = _cambio(pl, corte), _cambio(nu, corte)
+            cp_, cn = _cambio(pl, corte), _cambio(nu, corte) and cid not in alias
             if cp_ and cn:
                 plan.decisiones.append(f"Tarjeta {_nombre(pl)}: conflicto, cambió en los dos después del corte "
                                        f"({', '.join(dif)}).")
@@ -280,6 +309,9 @@ def planificar(planka: dict, nuevo: dict, corte: datetime, ithos_user: str) -> P
             if not es_posterior(pl.get("createdAt"), corte):
                 plan.decisiones.append(f"Tarjeta {_nombre(pl)} está solo en Planka y es anterior al corte: "
                                        "debería estar migrada.")
+            elif cid in creadas:
+                plan.avisos.append(f"Tarjeta {_nombre(pl)} ya se creó en la app nueva como {creadas[cid]} y ahí "
+                                   "no está (¿se borró o archivó?): no se vuelve a crear.")
             elif str(pl.get("creatorUserId")) == ithos_user:
                 plan.decisiones.append(f"Tarjeta {_nombre(pl)} la creó ITHOS después del corte: ITHOS guarda ese ID "
                                        "(crearla por API le da otro).")
@@ -357,43 +389,107 @@ def _fecha_local(s: str) -> str:
     return fecha(s).astimezone().strftime("%d/%m/%Y %H:%M")
 
 
-def _copiar_comentarios(planka, nuevo, paso: Paso, ruta_nueva: str, corte: datetime, usuarios: dict) -> int:
-    """Copia los comentarios de Planka posteriores al corte. Devuelve cuántos copió."""
-    nombres = dict(usuarios)
-    posteriores = []
+MAX_PAGINAS_COMENTARIOS = 200  # 50 por página: 10.000 comentarios por tarjeta como mucho
+ERRORES = (ErrorApi, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _leer_comentarios(cli, ruta: str, corte: datetime | None = None) -> tuple[list[dict], dict]:
+    """Comentarios de una tarjeta (paginados con beforeId, del más nuevo al más viejo).
+
+    Con `corte`, solo los posteriores (y deja de paginar al primero anterior). Devuelve
+    (comentarios, {userId: nombre})."""
+    todos: list[dict] = []
+    nombres: dict = {}
     antes_de = None
-    while True:
-        r = planka.pedir("GET", paso.ruta + (f"?beforeId={antes_de}" if antes_de else ""))
+    for _ in range(MAX_PAGINAS_COMENTARIOS):
+        r = cli.pedir("GET", ruta + (f"?beforeId={antes_de}" if antes_de else ""))
         items = r.get("items") or []
         for u in (r.get("included") or {}).get("users") or []:
             nombres[str(u["id"])] = u.get("name")
-        nuevos = [c for c in items if es_posterior(c.get("createdAt"), corte)]
-        posteriores += nuevos
-        # Vienen del más nuevo al más viejo: si la página trajo uno anterior al corte, no hace falta seguir.
-        if not items or len(nuevos) < len(items):
-            break
+        utiles = [c for c in items if corte is None or es_posterior(c.get("createdAt"), corte)]
+        todos += utiles
+        if not items or len(utiles) < len(items):
+            return todos, nombres
         antes_de = items[-1]["id"]
+    raise ValueError(f"{ruta}: más de {MAX_PAGINAS_COMENTARIOS} páginas de comentarios")
+
+
+def _texto_copiado(c: dict, autor: str) -> str:
+    return f"(De Planka · {autor} · {_fecha_local(c['createdAt'])}) {c.get('text', '')}"
+
+
+def _copiar_comentarios(planka, nuevo, paso: Paso, ruta_nueva: str, corte: datetime, usuarios: dict) -> int:
+    """Copia los comentarios de Planka posteriores al corte que la app nueva todavía no tiene.
+
+    Uno ya copiado se reconoce por el texto completo «(De Planka · autor · fecha) texto» entre los
+    comentarios de la app nueva (no por la cantidad: alguien pudo comentar ahí también).
+    Devuelve cuántos copió."""
+    posteriores, nombres = _leer_comentarios(planka, paso.ruta, corte)
+    nombres = {**usuarios, **nombres}
+    ya, _ = _leer_comentarios(nuevo, ruta_nueva)
+    copiados = {c.get("text") for c in ya if str(c.get("text", "")).startswith("(De Planka · ")}
     posteriores.sort(key=lambda c: (fecha(c["createdAt"]), str(c["id"])))
+    n = 0
     for c in posteriores:
-        autor = nombres.get(str(c.get("userId")), str(c.get("userId")))
-        texto = f"(De Planka · {autor} · {_fecha_local(c['createdAt'])}) {c.get('text', '')}"
+        texto = _texto_copiado(c, nombres.get(str(c.get("userId")), str(c.get("userId"))))
+        if texto in copiados:
+            continue
         nuevo.pedir("POST", ruta_nueva, {"text": texto})
-    return len(posteriores)
+        copiados.add(texto)
+        n += 1
+    return n
 
 
-def ejecutar(planka, nuevo, corte: datetime, ithos_user: str, aplicar: bool, informe: Path | None) -> int:
+# ---------------------------------------------------------------- archivo de estado (IDs creados)
+
+def leer_creadas(ruta: Path | None, base_nuevo: str) -> dict[str, str]:
+    """{id de Planka: id nuevo} de las tarjetas ya creadas en la app nueva `base_nuevo`."""
+    if not ruta or not ruta.exists():
+        return {}
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    return {str(k): str(v) for k, v in (datos.get(base_nuevo) or {}).items()}
+
+
+def guardar_creadas(ruta: Path | None, base_nuevo: str, creadas: dict[str, str]) -> None:
+    """Reescribe el archivo de estado (por un temporal + replace: un corte no lo deja a medias)."""
+    if not ruta:
+        return
+    datos = json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
+    datos[base_nuevo] = creadas
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_name(ruta.name + ".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def ejecutar(planka, nuevo, corte: datetime, ithos_user: str, aplicar: bool, informe: Path | None,
+             estado: Path | None = None) -> int:
+    """`estado`: archivo JSON con los IDs de las tarjetas ya creadas por --aplicar (por URL de la
+    app nueva). Se lee antes de planificar y se reescribe después de cada tarjeta creada."""
+    base_nuevo = getattr(nuevo, "base", "")
+    try:
+        creadas = leer_creadas(estado, base_nuevo)
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"[XX] No pude leer el archivo de estado {estado}: {type(e).__name__}: {e}. No se escribió nada.")
+        return 1
     estados = {}
     for nombre, cli in (("Planka", planka), ("App nueva", nuevo)):
         try:
             estados[nombre] = leer_estado(cli)
-        except (ErrorApi, OSError, http.client.HTTPException, ValueError, KeyError) as e:
+        except ERRORES as e:
             print(f"[XX] No pude leer {nombre}: {type(e).__name__}: {e}. No se escribió nada.")
             return 1
     ep, en = estados["Planka"], estados["App nueva"]
-    plan = planificar(ep, en, corte, ithos_user)
+    try:
+        plan = planificar(ep, en, corte, ithos_user, creadas)
+    except ERRORES as e:
+        print(f"[XX] Datos inesperados al comparar: {type(e).__name__}: {e}. No se escribió nada.")
+        return 1
 
     print(_resumen("Planka   ", ep))
     print(_resumen("App nueva", en))
+    if creadas:
+        print(f"Tarjetas ya creadas por una corrida anterior: {len(creadas)} (de {estado})")
     print(f"\n{len(plan.pasos)} pasos · {len(plan.decisiones)} decisiones · {len(plan.avisos)} avisos")
     for p in plan.pasos:
         cuerpo = f" {json.dumps(p.cuerpo, ensure_ascii=False)}" if p.cuerpo is not None else ""
@@ -422,7 +518,7 @@ def ejecutar(planka, nuevo, corte: datetime, ithos_user: str, aplicar: bool, inf
         return 0
 
     print("\nAplicando en la app nueva…")
-    ids: dict[str, str] = {}
+    ids = dict(creadas)
     for i, p in enumerate(plan.pasos, 1):
         ruta = _con_ids_nuevos(p.ruta, ids)
         try:
@@ -437,16 +533,39 @@ def ejecutar(planka, nuevo, corte: datetime, ithos_user: str, aplicar: bool, inf
                     print(f"  [XX] {i}/{len(plan.pasos)} {p.metodo} {ruta}: la respuesta no trae el ID nuevo.")
                     return 1
                 ids[p.crea_tarjeta_de] = nid
+                guardar_creadas(estado, base_nuevo, ids)
                 print(f"  [OK] {i}/{len(plan.pasos)} {p.metodo} {ruta} → tarjeta {p.crea_tarjeta_de} es ahora {nid}")
             else:
                 print(f"  [OK] {i}/{len(plan.pasos)} {p.metodo} {ruta}")
-        except (ErrorApi, OSError, http.client.HTTPException, ValueError) as e:
-            print(f"  [XX] {i}/{len(plan.pasos)} {p.metodo} {ruta}: {type(e).__name__}: {e}. Se corta acá.")
+        except ERRORES as e:
+            print(f"  [XX] {i}/{len(plan.pasos)} {p.metodo} {ruta}: {type(e).__name__}: {e}. Se corta acá "
+                  "(volver a correr: lo ya hecho no se repite).")
             return 1
     return 0
 
 
 # ---------------------------------------------------------------- CLI
+
+PLANKA_VIVO = "tareas.intellihelp.tech"
+IPS_PLANKA = {"152.171.145.3", "100.64.0.3"}  # la pública de la oficina y la de la VPN
+
+
+def destino_inseguro(planka_url: str, planka_ip: str | None, nuevo_url: str, nuevo_ip: str | None) -> str | None:
+    """Motivo para no escribir (con --aplicar) en `nuevo`, o None si está claro que no es Planka."""
+    hp, hn = urlsplit(planka_url).hostname, urlsplit(nuevo_url).hostname
+    if nuevo_ip in IPS_PLANKA:
+        return f"--nuevo-ip {nuevo_ip} es una IP de Planka."
+    if hn == hp:
+        if not (planka_ip and nuevo_ip):
+            return ("--planka y --nuevo tienen el mismo nombre: hacen falta --planka-ip y --nuevo-ip "
+                    "explícitas para saber a qué servidor va cada uno.")
+        if planka_ip == nuevo_ip:
+            return "--planka y --nuevo apuntan al mismo nombre y a la misma IP."
+    if hn == PLANKA_VIVO and not nuevo_ip:
+        return (f"--nuevo es {PLANKA_VIVO} sin --nuevo-ip: según el DNS podría ser Planka. "
+                "Pasar --nuevo-ip con la IP de Hostinger.")
+    return None
+
 
 def _datos_ithos() -> dict:
     carpeta = Path(os.getenv("ITHOS_DIR", r"C:\Users\bsierra\Pictures\jarvis-cloud\ITHOS"))
@@ -463,6 +582,9 @@ def main() -> None:
     ap.add_argument("--exportado-el", required=True, help="momento del export, ISO con zona (2026-11-30T03:39:00Z)")
     ap.add_argument("--aplicar", action="store_true", help="escribe los pasos en la app nueva (nunca en Planka)")
     ap.add_argument("--informe", type=Path)
+    ap.add_argument("--estado", type=Path,
+                    help="IDs de las tarjetas ya creadas por --aplicar (por defecto comparar_planka-ids.json "
+                         "en la carpeta del informe, o en la carpeta actual)")
     a = ap.parse_args()
 
     for opcion, valor in (("--planka", a.planka), ("--nuevo", a.nuevo)):
@@ -472,6 +594,12 @@ def main() -> None:
         corte = fecha(a.exportado_el)
     except ValueError:
         ap.error("--exportado-el tiene que ser ISO 8601 con zona (por ejemplo 2026-11-30T03:39:00Z).")
+
+    if a.aplicar:
+        motivo = destino_inseguro(a.planka, a.planka_ip, a.nuevo, a.nuevo_ip)
+        if motivo:
+            ap.error(f"no aplico: {motivo}")
+    estado = a.estado or (a.informe.parent if a.informe else Path(".")) / "comparar_planka-ids.json"
 
     try:
         cfg = _datos_ithos()
@@ -485,7 +613,7 @@ def main() -> None:
     print(f"Planka: {a.planka}{' por ' + a.planka_ip if a.planka_ip else ''} (solo lectura)")
     print(f"Nuevo : {a.nuevo}{' por ' + a.nuevo_ip if a.nuevo_ip else ''}{' (APLICA)' if a.aplicar else ''}")
     print(f"Corte : {corte.isoformat()}\n")
-    sys.exit(ejecutar(planka, nuevo, corte, ithos_user, a.aplicar, a.informe))
+    sys.exit(ejecutar(planka, nuevo, corte, ithos_user, a.aplicar, a.informe, estado))
 
 
 if __name__ == "__main__":

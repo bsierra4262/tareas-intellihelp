@@ -214,8 +214,10 @@ class Falso:
         self.llamadas.append((metodo, ruta, cuerpo))
         if ruta == self.falla_en:
             raise cp.ErrorApi(500, ruta)
+        if metodo == "GET" and "?beforeId=" in ruta:
+            return {"items": [], "included": {}}  # una sola página de comentarios
         if metodo == "GET":
-            return self.resp.get(ruta.split("?")[0], {"items": [], "included": {}})
+            return self.resp.get(ruta, {"items": [], "included": {}})
         return self.crea.get(ruta, {"item": {}})
 
     def escrituras(self):
@@ -288,6 +290,194 @@ class Ejecutar(unittest.TestCase):
     def test_iguales_da_0(self):
         self.assertEqual(cp.ejecutar(Falso(respuestas(estado())), Falso(respuestas(estado())), CORTE, ITHOS,
                                      aplicar=False, informe=None), 0)
+
+
+class AppNueva:
+    """App nueva falsa con estado: las escrituras cambian lo que devuelven los GET siguientes.
+
+    `falla` = (método, prefijo de ruta): la primera llamada que coincide tira ErrorApi(500) sin hacer nada."""
+    AHORA = "2026-12-06T10:00:00.000Z"
+
+    def __init__(self, e: dict, falla: tuple[str, str] | None = None):
+        self.e = copy.deepcopy(e)
+        self.e["cardMemberships"] = dict(self.e["cardMemberships"])
+        self.comentarios: dict[str, list[dict]] = {}
+        self.falla = falla
+        self.llamadas: list[tuple[str, str, dict | None]] = []
+        self._n = 0
+
+    def escrituras(self):
+        return [x for x in self.llamadas if x[0] != "GET"]
+
+    def pedir(self, metodo, ruta, cuerpo=None):
+        self.llamadas.append((metodo, ruta, cuerpo))
+        if self.falla and metodo == self.falla[0] and ruta.startswith(self.falla[1]):
+            self.falla = None
+            raise cp.ErrorApi(500, ruta)
+        p = ruta.split("?")[0].strip("/").split("/")  # ["api", ...]
+        if metodo == "GET" and p[1:2] == ["cards"] and p[-1] == "comments":
+            if "?beforeId=" in ruta:
+                return {"items": [], "included": {}}  # una sola página
+            return {"items": list(reversed(self.comentarios.get(p[2], []))), "included": {"users": []}}
+        if metodo == "GET":
+            return respuestas(self.e).get(ruta, {"items": [], "included": {}})
+        if metodo == "POST" and p[1] == "lists":
+            self._n += 1
+            nid = f"N{self._n}"
+            self.e["cards"][nid] = tarjeta(nid, listId=p[2], boardId=self.e["lists"][p[2]]["boardId"],
+                                           name=cuerpo["name"], position=cuerpo["position"],
+                                           description=cuerpo["description"], dueDate=cuerpo["dueDate"],
+                                           creatorUserId=ITHOS, createdAt=self.AHORA)
+            return {"item": self.e["cards"][nid]}
+        if metodo == "POST" and p[-1] == "card-memberships":
+            self.e["cardMemberships"][f"{p[2]}:{cuerpo['userId']}"] = {
+                "cardId": p[2], "userId": cuerpo["userId"], "createdAt": self.AHORA}
+            return {"item": {}}
+        if metodo == "DELETE" and p[3] == "card-memberships":
+            del self.e["cardMemberships"][f"{p[2]}:{p[4].split(':')[1]}"]
+            return {"item": {}}
+        if metodo == "PATCH" and p[1] == "cards":
+            self.e["cards"][p[2]].update(cuerpo, updatedAt=self.AHORA)
+            return {"item": self.e["cards"][p[2]]}
+        if metodo == "POST" and p[-1] == "comments":
+            self.comentarios.setdefault(p[2], []).append({"id": f"K{len(self.llamadas)}", "text": cuerpo["text"],
+                                                          "createdAt": self.AHORA})
+            self.e["cards"][p[2]]["commentsTotal"] = (self.e["cards"][p[2]]["commentsTotal"] or 0) + 1
+            self.e["cards"][p[2]]["updatedAt"] = self.AHORA
+            return {"item": {}}
+        raise AssertionError(f"ruta no prevista en el falso: {metodo} {ruta}")
+
+
+class Reintentos(unittest.TestCase):
+    """Volver a correr --aplicar (entero o después de un corte) no duplica nada."""
+
+    def setUp(self):
+        import contextlib
+        import io
+        import tempfile
+        self._salida = contextlib.redirect_stdout(io.StringIO())
+        self._salida.__enter__()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.estado_ids = Path(self._tmp.name) / "ids.json"
+
+    def tearDown(self):
+        self._salida.__exit__(None, None, None)
+        self._tmp.cleanup()
+
+    def planka_con_novedades(self):
+        """Planka: C9 nueva (con un miembro y un comentario posteriores) y C1 movida."""
+        e = estado(cards={"C1": tarjeta(position=131072, updatedAt=DESPUES),
+                          "C9": tarjeta("C9", name="Nueva", createdAt=DESPUES, commentsTotal=1)},
+                   cardMemberships={"C9:7": {"cardId": "C9", "userId": "7", "createdAt": DESPUES}})
+        r = respuestas(e)
+        r["/api/cards/C9/comments"] = {
+            "items": [{"id": "M1", "cardId": "C9", "userId": "7", "text": "hola", "createdAt": DESPUES}],
+            "included": {"users": [{"id": "7", "name": "Ana"}]}}
+        return Falso(r)
+
+    def correr(self, planka, nuevo, aplicar=True):
+        return cp.ejecutar(planka, nuevo, CORTE, ITHOS, aplicar=aplicar, informe=None, estado=self.estado_ids)
+
+    def test_aplicar_y_volver_a_planificar_da_0(self):
+        planka, nuevo = self.planka_con_novedades(), AppNueva(estado())
+        self.assertEqual(self.correr(planka, nuevo), 0)
+        self.assertEqual(sum(1 for m, r, _ in nuevo.escrituras() if r == "/api/lists/L1/cards"), 1)
+        self.assertEqual(cp.leer_creadas(self.estado_ids, ""), {"C9": "N1"})
+        antes = len(nuevo.escrituras())
+        self.assertEqual(self.correr(planka, nuevo, aplicar=False), 0)  # plan vacío
+        self.assertEqual(self.correr(planka, nuevo), 0)
+        self.assertEqual(len(nuevo.escrituras()), antes)
+        self.assertEqual(planka.escrituras(), [])
+
+    def test_corte_y_reintento_no_duplica(self):
+        planka = self.planka_con_novedades()
+        nuevo = AppNueva(estado(), falla=("POST", "/api/cards/N1/card-memberships"))
+        self.assertEqual(self.correr(planka, nuevo), 1)
+        self.assertEqual(cp.leer_creadas(self.estado_ids, ""), {"C9": "N1"})  # anotada antes del corte
+        self.assertEqual(self.correr(planka, nuevo), 0)
+        crear = [r for m, r, _ in nuevo.escrituras() if r == "/api/lists/L1/cards"]
+        self.assertEqual(len(crear), 1)
+        self.assertEqual(set(nuevo.e["cards"]), {"C1", "N1"})
+        self.assertIn("N1:7", nuevo.e["cardMemberships"])
+        self.assertEqual(len(nuevo.comentarios["N1"]), 1)
+        self.assertEqual(self.correr(planka, nuevo, aplicar=False), 0)
+
+    def test_estado_es_por_app_nueva(self):
+        cp.guardar_creadas(self.estado_ids, "https://otra.test", {"C9": "X1"})
+        self.assertEqual(cp.leer_creadas(self.estado_ids, ""), {})
+        cp.guardar_creadas(self.estado_ids, "", {"C9": "N1"})
+        self.assertEqual(cp.leer_creadas(self.estado_ids, "https://otra.test"), {"C9": "X1"})
+
+    def test_comentarios_ya_copiados_no_se_repiten(self):
+        # La app nueva ya tiene el comentario copiado y además uno propio: commentsTotal 2 vs Planka 3.
+        planka_e = estado(cards={"C1": tarjeta(commentsTotal=3)})
+        r = respuestas(planka_e)
+        r["/api/cards/C1/comments"] = {"items": [
+            {"id": "M3", "userId": "7", "text": "tercero", "createdAt": "2026-12-05T11:00:00Z"},
+            {"id": "M2", "userId": "7", "text": "segundo", "createdAt": DESPUES},
+            {"id": "M1", "userId": "8", "text": "viejo", "createdAt": ANTES}],
+            "included": {"users": [{"id": "7", "name": "Ana"}, {"id": "8", "name": "Beto"}]}}
+        planka = Falso(r)
+        nuevo = AppNueva(estado(cards={"C1": tarjeta(commentsTotal=0)}))
+        nuevo.comentarios["C1"] = [
+            {"id": "K1", "text": "viejo", "createdAt": ANTES},
+            {"id": "K2", "text": cp._texto_copiado({"createdAt": DESPUES, "text": "segundo"}, "Ana"),
+             "createdAt": "2026-12-06T09:00:00Z"}]
+        nuevo.e["cards"]["C1"]["commentsTotal"] = 2
+        self.assertEqual(self.correr(planka, nuevo), 0)
+        posts = [c["text"] for m, ruta, c in nuevo.escrituras()]
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0].endswith(") tercero"), posts)
+
+    def test_paginacion_de_comentarios_tiene_tope(self):
+        class SinFin:
+            def pedir(self, metodo, ruta, cuerpo=None):
+                return {"items": [{"id": "X", "createdAt": DESPUES, "text": "t"}]}
+        with self.assertRaises(ValueError):
+            cp._leer_comentarios(SinFin(), "/api/cards/C1/comments", CORTE)
+
+    def test_datos_raros_salen_con_1(self):
+        class Roto:
+            def pedir(self, metodo, ruta, cuerpo=None):
+                return {"items": [{"id": "P1"}], "included": {"boards": [{"id": "B1"}]}} \
+                    if ruta == "/api/projects" else {"item": None, "included": {"cards": [None]}}
+        self.assertEqual(cp.ejecutar(Roto(), Roto(), CORTE, ITHOS, aplicar=True, informe=None), 1)
+
+
+class Destino(unittest.TestCase):
+    def test_mismo_nombre_sin_ips_se_niega(self):
+        u = "https://tareas.intellihelp.tech"
+        self.assertIsNotNone(cp.destino_inseguro(u, "152.171.145.3", u, None))
+        self.assertIsNotNone(cp.destino_inseguro(u, None, u, "91.108.127.212"))
+        self.assertIsNotNone(cp.destino_inseguro(u, "91.108.127.212", u, "91.108.127.212"))
+        self.assertIsNone(cp.destino_inseguro(u, "152.171.145.3", u, "91.108.127.212"))
+
+    def test_ip_de_planka_o_nombre_vivo_sin_ip(self):
+        self.assertIsNotNone(cp.destino_inseguro("https://a.test", None, "https://b.test", "100.64.0.3"))
+        self.assertIsNotNone(cp.destino_inseguro("https://a.test", None, "https://tareas.intellihelp.tech", None))
+        self.assertIsNone(cp.destino_inseguro("https://tareas.intellihelp.tech", None,
+                                              "https://tareas-nuevo.intellihelp.tech", "91.108.127.212"))
+
+
+class ConexionIP(unittest.TestCase):
+    def test_conecta_a_la_ip_con_sni_y_host_del_nombre(self):
+        from unittest import mock
+        visto = {}
+
+        class Contexto:
+            def wrap_socket(self, sock, server_hostname=None):
+                visto["sni"] = server_hostname
+                return sock
+
+        con = cp._ConexionIP("tareas.example", "192.0.2.5", port=443, timeout=5)
+        con._context = Contexto()
+        with mock.patch.object(cp.socket, "create_connection", return_value=object()) as cc:
+            con.connect()
+        self.assertEqual(cc.call_args[0][0], ("192.0.2.5", 443))
+        self.assertEqual(visto["sni"], "tareas.example")
+        con.putrequest("GET", "/api/projects")
+        self.assertIn(b"Host: tareas.example", b"\r\n".join(con._buffer))
+        con.sock = None
 
 
 if __name__ == "__main__":
