@@ -76,6 +76,12 @@ function migrar_planka(PDO $pdo, string $rutaSql, array $opc = []): array {
         if ($tablaAbierta !== null) { $pdo->commit(); }
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        // Con --forzar las tablas anteriores ya quedaron commiteadas: avisar que la base quedó a medias.
+        $hechas = array_diff(array_keys($conteos), [$tablaAbierta]);
+        if (!empty($opc['forzar']) && $hechas) {
+            fwrite(STDERR, 'ADVERTENCIA: la importación falló en `' . $tablaAbierta . '`; ya quedaron commiteadas: ' . implode(', ', $hechas) . ". Revisá la base antes de reintentar.
+");
+        }
         throw $e;
     } finally {
         $pdo->exec('SET FOREIGN_KEY_CHECKS=1');

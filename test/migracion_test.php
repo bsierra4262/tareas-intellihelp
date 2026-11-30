@@ -42,6 +42,23 @@ igual(null, $filas[0]['fila']['b'], 'copy: \\N es null');
 igual('1.5', $filas[0]['fila']['position'], 'copy: valor normal');
 unlink($ruta);
 
+// Escapes menos comunes: \N literal (no es NULL), hex, octal, \v \b \f.
+$bloque2 = <<<'COPYSQL'
+COPY public.t (a, b, c, d, e, f) FROM stdin;
+\\N	\x41	\101	\v	\b	\f
+\.
+
+COPYSQL;
+$ruta = mig_tmp($bloque2);
+$f2 = iterator_to_array(leer_copys($ruta), false)[0]['fila'];
+igual('\N', $f2['a'], 'copy: \\N es el texto \N, no NULL');
+igual('A', $f2['b'], 'copy: \x41 -> A');
+igual('A', $f2['c'], 'copy: \101 (octal) -> A');
+igual("\v", $f2['d'], 'copy: \v');
+igual("\x08", $f2['e'], 'copy: \b');
+igual("\f", $f2['f'], 'copy: \f');
+unlink($ruta);
+
 // ---- test_tipos ----
 igual(1, convertir_valor('boolean', 't'), 'tipos: t -> 1');
 igual(0, convertir_valor('boolean', 'f'), 'tipos: f -> 0');
@@ -126,5 +143,20 @@ if ($real !== false && $real !== '') {
         igual($n, (int)$pdo->query("SELECT COUNT(*) FROM `$t`")->fetchColumn(), "real (brief): $t = $n");
     }
     igual([], verificar_conteos($pdo, $esperados), 'real: verificar_conteos sin diferencias');
+    // Contenido de las columnas de texto largo: largo y MD5 en MariaDB vs. lo que sale del dump (sin imprimir contenido).
+    foreach (['card' => 'description', 'project' => 'description', 'comment' => 'text'] as $t => $col) {
+        $st = $pdo->prepare("SELECT CHAR_LENGTH(`$col`), MD5(`$col`) FROM `$t` WHERE id = ?");
+        $revisadas = 0; $malas = 0; $maxLen = 0;
+        foreach (leer_copys($real) as $r) {
+            if ($r['tabla'] !== $t || ($r['fila'][$col] ?? null) === null) { continue; }
+            $v = $r['fila'][$col];
+            $st->execute([$r['fila']['id']]);
+            $db = $st->fetch(PDO::FETCH_NUM);
+            $revisadas++;
+            $maxLen = max($maxLen, mb_strlen($v, 'UTF-8'));
+            if ($db === false || (int)$db[0] !== mb_strlen($v, 'UTF-8') || $db[1] !== md5($v)) { $malas++; }
+        }
+        igual(0, $malas, "real: $t.$col idéntico en largo y MD5 ($revisadas filas con valor, máx $maxLen caracteres)");
+    }
 }
 db_usar(null);
