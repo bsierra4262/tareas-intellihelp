@@ -47,6 +47,18 @@ export function fijarCapacidades(caps) {
   capacidades = caps ?? null;
 }
 
+/**
+ * Capas abiertas: con un popover (menú, selector) no corre ningún atajo; con una modal (o con el foco adentro de
+ * un <dialog>) sólo los del ámbito activo que no es 'global' (p. ej. 'tarjeta', si el detalle es una modal).
+ * Devuelve 'popover' | 'modal' | null.
+ */
+function capaAbierta(evento) {
+  const doc = globalThis.document;
+  if (doc?.querySelector?.('.popover')) return 'popover';
+  if (doc?.querySelector?.('dialog[open]') || evento.target?.closest?.('dialog')) return 'modal';
+  return null;
+}
+
 const vigentes = () => [
   ...registrados.filter((a) => a.ambito === ambitoActivo && ambitoActivo !== 'global'),
   ...registrados.filter((a) => a.ambito === 'global'),
@@ -55,7 +67,9 @@ const vigentes = () => [
 /** Corre el atajo que corresponda. Devuelve true si corrió uno (y le hizo preventDefault al evento). */
 export function manejarTecla(evento) {
   if (evento.defaultPrevented || debeIgnorar(evento)) return false;
-  const atajo = vigentes().find((a) => a.tecla === evento.key);
+  const capa = capaAbierta(evento);
+  if (capa === 'popover') return false;
+  const atajo = vigentes().find((a) => a.tecla === evento.key && (capa === null || a.ambito !== 'global'));
   if (!atajo) return false;
   if (atajo.escribe && capacidades?.editar !== true) return false;
   evento.preventDefault();

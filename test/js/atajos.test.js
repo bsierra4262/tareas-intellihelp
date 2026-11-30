@@ -62,3 +62,43 @@ test('registrarAtajo devuelve cómo quitarlo', () => {
   assert.equal(manejarTecla(tecla('[')), false);
   assert.equal(veces, 0);
 });
+
+/** Inyecta un `document` falso que dice si hay una modal o un popover abiertos. */
+function conDocumento(ctx, { modal = false, popover = false }) {
+  const previo = globalThis.document;
+  globalThis.document = {
+    querySelector: (sel) => ((sel.includes('dialog[open]') && modal) || (sel.includes('.popover') && popover) ? {} : null),
+  };
+  ctx.after(() => { globalThis.document = previo; });
+}
+
+test('con una modal abierta no corren los globales; los del ámbito activo sí', (ctx) => {
+  conDocumento(ctx, { modal: true });
+  const corridos = [];
+  registrarAtajo('/', () => corridos.push('buscar'), { descripcion: 'Buscar' });
+  registrarAtajo('m', () => corridos.push('miembros'), { ambito: 'tarjeta', descripcion: 'Miembros' });
+  activarAmbito('tarjeta');
+  assert.equal(manejarTecla(tecla('/')), false);
+  const enModal = { tagName: 'BUTTON', closest: (sel) => (sel === 'dialog' ? {} : null) };
+  assert.equal(manejarTecla(tecla('m', enModal)), true);
+  assert.deepEqual(corridos, ['miembros']);
+});
+
+test('dentro de un diálogo, aunque no haya document, los globales no corren', () => {
+  let veces = 0;
+  registrarAtajo('?', () => { veces++; }, { descripcion: 'Ayuda' });
+  const enModal = { tagName: 'DIV', closest: (sel) => (sel === 'dialog' ? {} : null) };
+  assert.equal(manejarTecla(tecla('?', enModal)), false);
+  assert.equal(veces, 0);
+});
+
+test('con un popover abierto no corre ningún atajo', (ctx) => {
+  conDocumento(ctx, { popover: true });
+  let veces = 0;
+  registrarAtajo('/', () => { veces++; }, { descripcion: 'Buscar' });
+  registrarAtajo('m', () => { veces++; }, { ambito: 'tarjeta', descripcion: 'Miembros' });
+  activarAmbito('tarjeta');
+  assert.equal(manejarTecla(tecla('/')), false);
+  assert.equal(manejarTecla(tecla('m')), false);
+  assert.equal(veces, 0);
+});

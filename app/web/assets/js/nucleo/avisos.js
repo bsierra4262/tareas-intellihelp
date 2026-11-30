@@ -12,7 +12,7 @@ function laRegion() {
     if (typeof region.showPopover === 'function') region.popover = 'manual';
   }
   // Con una modal abierta, lo de afuera queda inerte: la región se muda adentro de la modal de más arriba
-  // (si esa modal se cierra, se va con ella y el próximo aviso arma una nueva en <body>).
+  // (al cerrarse, modal.js la devuelve a <body> con sacarAvisosDe).
   const abiertas = document.querySelectorAll('dialog[open]');
   const destino = abiertas[abiertas.length - 1] ?? document.body;
   const usaPopover = typeof region.showPopover === 'function';
@@ -22,6 +22,20 @@ function laRegion() {
   }
   if (usaPopover && !region.matches(':popover-open')) region.showPopover();
   return region;
+}
+
+/**
+ * Si la región de avisos está adentro de `contenedor` (una modal que se cierra), la muda a la modal abierta que
+ * queda más arriba o a <body>, así los avisos siguen a la vista.
+ */
+export function sacarAvisosDe(contenedor) {
+  if (!region || !contenedor.contains(region)) return;
+  const abiertas = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== contenedor);
+  const destino = abiertas[abiertas.length - 1] ?? document.body;
+  const usaPopover = typeof region.showPopover === 'function';
+  if (usaPopover && region.matches(':popover-open')) region.hidePopover();
+  destino.append(region);
+  if (usaPopover) region.showPopover();
 }
 
 /**

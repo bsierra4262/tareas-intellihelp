@@ -106,3 +106,23 @@ test('los nombres coinciden con los que valida el servidor (P11)', () => {
   assert.deepEqual(Object.keys(COLORES_LISTA).sort(), constantePhp('listas.php', 'COLORES_LISTA').sort());
   assert.deepEqual([...DEGRADADOS].sort(), constantePhp('proyectos.php', 'FONDOS_GRADIENTE').sort());
 });
+
+for (const [tema, v] of [['claro', claro], ['oscuro', oscuro]]) {
+  test(`marco: barra, avisos y peligro legibles (${tema})`, () => {
+    const c = (a, b) => contraste(v.get(a), v.get(b));
+    assert.ok(c('barra-control', 'barra') >= 3, `barra-control/barra ${c('barra-control', 'barra').toFixed(2)}`);
+    for (const [a, b] of [['barra-tenue', 'barra'], ['sobre-peligro', 'peligro'], ['sobre-aviso-caja', 'aviso-caja'],
+      ['sobre-aviso-caja', 'aviso-caja-error']]) {
+      assert.ok(c(a, b) >= 4.5, `${a}/${b} ${c(a, b).toFixed(2)}`);
+    }
+  });
+}
+
+test('avatares: iniciales legibles', () => {
+  for (let i = 0; i < 8; i++) {
+    const fondo = fijas.get(`avatar-${i}`);
+    assert.ok(fondo, `falta --avatar-${i}`);
+    const texto = i === 2 ? fijas.get('c-carbon') : fijas.get('c-blanco');
+    assert.ok(contraste(texto, fondo) >= 4.5, `avatar-${i} ${contraste(texto, fondo).toFixed(2)}`);
+  }
+});

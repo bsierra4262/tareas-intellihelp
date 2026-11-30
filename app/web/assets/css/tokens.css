@@ -13,6 +13,16 @@
   --c-gris: #E6E2EA;
   --c-blanco: #FFFFFF;
 
+  /* Avatares con iniciales: blanco encima (>= 4,5:1), salvo el lima, que lleva carbón. */
+  --avatar-0: #663399;
+  --avatar-1: #1C6E7B;
+  --avatar-2: #98CC32;
+  --avatar-3: #A4361F;
+  --avatar-4: #23395D;
+  --avatar-5: #4B5D3A;
+  --avatar-6: #8E3A6A;
+  --avatar-7: #555555;
+
   --fuente-titulos: 'Saira Variable', system-ui, sans-serif;
   --fuente-texto: 'Source Sans 3 Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fs-base: .9375rem;
@@ -50,6 +60,12 @@
   --barra: #333333;
   --sobre-barra: #FFFFFF;
   --barra-borde: #4A4A4A;
+  --barra-control: #8A8A8A;
+  --barra-tenue: #C9C2D3;
+  --sobre-peligro: #FFFFFF;
+  --aviso-caja: #2A2A2A;
+  --aviso-caja-error: #8E2A1F;
+  --sobre-aviso-caja: #FFFFFF;
   --peligro: #C0392B;
   --peligro-fondo: #FCEDEB;
   --aviso: #6E5A00;
@@ -79,6 +95,12 @@
   --barra: #1F1F1F;
   --sobre-barra: #FFFFFF;
   --barra-borde: #444444;
+  --barra-control: #8A8A8A;
+  --barra-tenue: #C9C2D3;
+  --sobre-peligro: #2A2A2A;
+  --aviso-caja: #444444;
+  --aviso-caja-error: #8E2A1F;
+  --sobre-aviso-caja: #FFFFFF;
   --peligro: #FF8A7A;
   --peligro-fondo: #4A2622;
   --aviso: #F2D46B;
@@ -109,6 +131,12 @@
     --barra: #1F1F1F;
     --sobre-barra: #FFFFFF;
     --barra-borde: #444444;
+    --barra-control: #8A8A8A;
+    --barra-tenue: #C9C2D3;
+    --sobre-peligro: #2A2A2A;
+    --aviso-caja: #444444;
+    --aviso-caja-error: #8E2A1F;
+    --sobre-aviso-caja: #FFFFFF;
     --peligro: #FF8A7A;
     --peligro-fondo: #4A2622;
     --aviso: #F2D46B;

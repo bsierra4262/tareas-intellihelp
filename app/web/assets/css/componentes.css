@@ -21,15 +21,11 @@
 .boton:active { transform: translateY(1px); }
 .boton--primario { border-color: var(--acento); background: var(--acento); color: var(--sobre-acento); }
 .boton--primario:hover { border-color: var(--acento-hover); background: var(--acento-hover); }
-.boton--peligro { border-color: var(--peligro); background: var(--peligro); color: var(--c-blanco); }
+.boton--peligro { border-color: var(--peligro); background: var(--peligro); color: var(--sobre-peligro); }
 .boton--peligro:hover { filter: brightness(.92); background: var(--peligro); }
 .boton--chico { min-height: 32px; padding: 0 .625rem; font-size: var(--fs-chico); }
 .boton .icono { width: 16px; height: 16px; }
 
-[data-tema=oscuro] .boton--peligro { color: var(--c-carbon); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-tema=claro], [data-tema=oscuro]) .boton--peligro { color: var(--c-carbon); }
-}
 
 .boton-icono {
   display: inline-grid;
@@ -84,15 +80,15 @@ kbd {
 .avatar--mediano { width: 32px; height: 32px; font-size: .75rem; }
 .avatar--grande { width: 64px; height: 64px; font-size: 1.375rem; }
 .avatar__foto { width: 100%; height: 100%; object-fit: cover; }
-/* Colores de iniciales: blanco sobre fondos con contraste >= 4,5:1 (y carbón sobre el lima). */
-.avatar--c0 { --avatar-fondo: #663399; }
-.avatar--c1 { --avatar-fondo: #1C6E7B; }
-.avatar--c2 { --avatar-fondo: #98CC32; --avatar-texto: #2A2A2A; }
-.avatar--c3 { --avatar-fondo: #A4361F; }
-.avatar--c4 { --avatar-fondo: #23395D; }
-.avatar--c5 { --avatar-fondo: #4B5D3A; }
-.avatar--c6 { --avatar-fondo: #8E3A6A; }
-.avatar--c7 { --avatar-fondo: #555555; }
+/* Colores de iniciales (tokens --avatar-N): blanco encima, carbón sobre el lima. */
+.avatar--c0 { --avatar-fondo: var(--avatar-0); }
+.avatar--c1 { --avatar-fondo: var(--avatar-1); }
+.avatar--c2 { --avatar-fondo: var(--avatar-2); --avatar-texto: var(--c-carbon); }
+.avatar--c3 { --avatar-fondo: var(--avatar-3); }
+.avatar--c4 { --avatar-fondo: var(--avatar-4); }
+.avatar--c5 { --avatar-fondo: var(--avatar-5); }
+.avatar--c6 { --avatar-fondo: var(--avatar-6); }
+.avatar--c7 { --avatar-fondo: var(--avatar-7); }
 
 /* ---------- Popover y menú ---------- */
 .popover {
@@ -257,8 +253,8 @@ kbd {
   min-height: 48px;
   padding: .375rem .375rem .375rem .875rem;
   border-radius: var(--radio);
-  background: var(--c-carbon);
-  color: var(--c-blanco);
+  background: var(--aviso-caja);
+  color: var(--sobre-aviso-caja);
   box-shadow: var(--sombra);
   pointer-events: auto;
   animation: aviso-entra calc(var(--dur) * 1.5) var(--curva);
@@ -268,8 +264,8 @@ kbd {
 @keyframes aviso-sale { to { opacity: 0; transform: translateY(4px); } }
 .aviso__icono { display: inline-grid; color: var(--c-lavanda); }
 .aviso--ok .aviso__icono { color: var(--c-lima); }
-.aviso--error { background: #8E2A1F; }
-.aviso--error .aviso__icono { color: var(--c-blanco); }
+.aviso--error { background: var(--aviso-caja-error); }
+.aviso--error .aviso__icono { color: var(--sobre-aviso-caja); }
 .aviso__texto { flex: 1; min-width: 0; }
 .aviso__accion {
   min-height: 36px;
@@ -280,12 +276,16 @@ kbd {
   color: var(--c-lima);
   font-weight: 700;
 }
-.aviso--error .aviso__accion { color: var(--c-blanco); text-decoration: underline; }
+.aviso--error .aviso__accion { color: var(--sobre-aviso-caja); text-decoration: underline; }
 .aviso__accion:hover { background: rgb(255 255 255 / .1); }
 .aviso .boton-icono { color: var(--c-lavanda); }
-.aviso .boton-icono:hover { background: rgb(255 255 255 / .1); color: var(--c-blanco); }
+.aviso .boton-icono:hover { background: rgb(255 255 255 / .1); color: var(--sobre-aviso-caja); }
 .aviso :focus-visible { outline-color: var(--c-lima); }
-[data-tema=oscuro] .aviso:not(.aviso--error) { background: #444444; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-tema=claro], [data-tema=oscuro]) .aviso:not(.aviso--error) { background: #444444; }
+
+/* ---------- Objetivos táctiles: >= 40 px con dedo o en pantallas angostas ---------- */
+@media (pointer: coarse), (max-width: 800px) {
+  .boton, .boton--chico { min-height: 40px; }
+  .boton-icono { width: 40px; height: 40px; }
+  .menu__item { min-height: 40px; }
+  .aviso__accion { min-height: 40px; }
 }

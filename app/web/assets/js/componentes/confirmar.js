@@ -19,7 +19,7 @@ export function confirmar(texto, { peligro = false, titulo = null, aceptar = nul
       contenido: [h('p', { class: 'confirmar__texto' }, texto), h('div', { class: 'modal__acciones' }, cancelar, si)],
       ancho: 'chico',
       alCerrar: () => resolver(respuesta),
+      enfocar: peligro ? cancelar : si,
     });
-    (peligro ? cancelar : si).focus();
   });
 }

@@ -115,7 +115,7 @@
   position: absolute;
   left: .625rem;
   display: inline-grid;
-  color: var(--c-gris);
+  color: var(--barra-tenue);
   pointer-events: none;
 }
 .barra__lupa .icono { width: 16px; height: 16px; }
@@ -123,13 +123,13 @@
   width: 100%;
   height: 34px;
   padding: 0 2.25rem 0 2.125rem;
-  border: 1px solid #8A8A8A; /* >= 3:1 sobre la barra en los dos temas */
+  border: 1px solid var(--barra-control);
   border-radius: var(--radio);
   background: rgb(255 255 255 / .07);
   color: var(--sobre-barra);
   transition: background-color var(--dur) var(--curva);
 }
-.barra .barra__campo::placeholder { color: #C9C2D3; opacity: 1; }
+.barra .barra__campo::placeholder { color: var(--barra-tenue); opacity: 1; }
 .barra .barra__campo::-webkit-search-cancel-button { display: none; }
 .barra .barra__campo:hover { background: rgb(255 255 255 / .11); }
 .barra .barra__campo:focus {
@@ -143,9 +143,9 @@
 .barra__tecla {
   position: absolute;
   right: .5rem;
-  border-color: #8A8A8A;
+  border-color: var(--barra-control);
   background: transparent;
-  color: var(--c-gris);
+  color: var(--barra-tenue);
   pointer-events: none;
 }
 .barra__buscar:focus-within .barra__tecla { display: none; }

@@ -18,7 +18,7 @@ export function temaEfectivo() {
 
 /** Pone o quita data-tema en <html>. Un valor desconocido cuenta como 'sistema'. */
 export function aplicarTema(tema) {
-  elegido = tema in A_API ? tema : 'sistema';
+  elegido = typeof tema === 'string' && Object.hasOwn(A_API, tema) ? tema : 'sistema';
   const raiz = document.documentElement;
   if (elegido === 'sistema') raiz.removeAttribute('data-tema');
   else raiz.setAttribute('data-tema', elegido);

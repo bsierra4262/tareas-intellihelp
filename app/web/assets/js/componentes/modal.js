@@ -2,14 +2,17 @@
 // Al cerrarse se quita del DOM y el foco vuelve a lo que estaba enfocado al abrir.
 import { h, icono } from '../nucleo/dom.js';
 import { t } from '../nucleo/i18n.js';
+import { sacarAvisosDe } from '../nucleo/avisos.js';
 
 let contador = 0;
 
 /**
  * Abre una modal. `contenido`: nodo (o arreglo de nodos). ancho: 'chico' | 'grande'.
- * `alCerrar()` corre una vez, cierre como se cierre. Devuelve `{cerrar, dialogo}`.
+ * Foco inicial: `enfocar` (elemento o selector dentro de la modal); si no, el primer [autofocus] del contenido;
+ * si no, el primer control (lo que hace showModal). `alCerrar()` corre una vez, cierre como se cierre.
+ * Devuelve `{cerrar, dialogo}`.
  */
-export function abrirModal({ titulo, contenido, ancho = 'chico', alCerrar = null }) {
+export function abrirModal({ titulo, contenido, ancho = 'chico', alCerrar = null, enfocar = null }) {
   const disparador = document.activeElement;
   const idTitulo = `modal-titulo-${++contador}`;
   const dialogo = h('dialog', { class: ['modal', `modal--${ancho}`], 'aria-labelledby': idTitulo },
@@ -26,6 +29,7 @@ export function abrirModal({ titulo, contenido, ancho = 'chico', alCerrar = null
     if (e.target === dialogo && abajoEnFondo) cerrar();
   });
   dialogo.addEventListener('close', () => {
+    sacarAvisosDe(dialogo); // los avisos que estaban adentro siguen a la vista
     dialogo.remove();
     try { alCerrar?.(); } catch (e) { console.error(e); }
     if (disparador?.isConnected && typeof disparador.focus === 'function') disparador.focus();
@@ -37,5 +41,8 @@ export function abrirModal({ titulo, contenido, ancho = 'chico', alCerrar = null
 
   document.body.append(dialogo);
   dialogo.showModal();
+  const inicial = typeof enfocar === 'string' ? dialogo.querySelector(enfocar)
+    : enfocar ?? dialogo.querySelector('.modal__cuerpo [autofocus]');
+  inicial?.focus();
   return { cerrar, dialogo };
 }

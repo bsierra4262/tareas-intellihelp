@@ -32,7 +32,7 @@ const nombreSeguro = (v) => typeof v === 'string' && /^[a-z0-9-]+$/.test(v);
 /** Muestra de color del tablero en el lateral: fondo propio (xBoards) → degradado del espacio → neutro. */
 function muestraDe(estado, board) {
   const fondo = estado.xBoards?.get(board.id)?.background;
-  if (fondo?.type === 'color' && nombreSeguro(fondo.value) && fondo.value in FONDOS_COLOR) return `var(--fondo-${fondo.value})`;
+  if (fondo?.type === 'color' && nombreSeguro(fondo.value) && Object.hasOwn(FONDOS_COLOR, fondo.value)) return `var(--fondo-${fondo.value})`;
   if (fondo?.type === 'gradient' && nombreSeguro(fondo.value) && DEGRADADOS.includes(fondo.value)) return `var(--degradado-${fondo.value})`;
   const p = estado.projects?.get(board.projectId);
   if (p?.backgroundType === 'gradient' && nombreSeguro(p.backgroundGradient) && DEGRADADOS.includes(p.backgroundGradient)) {
@@ -170,8 +170,12 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     const texto = visible ? t('shell.ocultarLateral') : t('shell.mostrarLateral');
     botonLateral.setAttribute('aria-label', texto);
     botonLateral.title = `${texto} ([)`;
-    // Cerrado como cajón, el panel no debe recibir foco ni leerse.
+    // Cerrado como cajón, el panel no debe recibir foco ni leerse; abierto, lo inerte es todo lo demás.
+    const cajon = angostoAhora && cajonAbierto;
     lateral.inert = angostoAhora && !cajonAbierto;
+    barra.inert = cajon;
+    contenido.inert = cajon;
+    saltar.inert = cajon;
   }
 
   function alternarLateral() {
@@ -247,7 +251,6 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
         h('strong', {}, usuario.name ?? usuario.username ?? ''),
         usuario.email ? h('span', {}, usuario.email) : null));
     abrirMenu(ancla, [
-      { tipo: 'nodo', elemento: persona },
       { texto: t('menu.perfil'), icono: 'user', accion: () => navegar('/perfil') },
       usuario.role === 'admin' ? { texto: t('menu.admin'), icono: 'shield', accion: () => navegar('/admin') } : null,
       { tipo: 'separador' },
@@ -261,7 +264,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
       { texto: t('menu.atajos'), icono: 'hash', atajo: '?', accion: () => mostrarAtajos() },
       { tipo: 'separador' },
       { tipo: 'formulario', texto: t('menu.salir'), icono: 'log-out', action: '/logout', campos: { csrf } },
-    ], { etiqueta: t('shell.cuenta', { nombre: usuario.name ?? '' }) });
+    ], { etiqueta: t('shell.cuenta', { nombre: usuario.name ?? '' }), cabecera: persona });
   }
 
   async function cambiarIdioma(nuevo) {
@@ -316,8 +319,24 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     return null;
   }
 
+  // Memo: el lateral sólo depende de estos tipos del store (los ítems se reemplazan, nunca se mutan: basta comparar
+  // por identidad), de la tarjeta abierta, de la ruta, de la carga y del idioma.
+  const TIPOS_LATERAL = ['projects', 'projectManagers', 'boards', 'boardMemberships', 'stars', 'xBoards'];
+  let porciones = null;
+
+  function porcionesActuales(estado) {
+    const tarjeta = rutaActual?.nombre === 'tarjeta' ? estado.cards?.get(rutaActual.params.id) ?? null : null;
+    return [...TIPOS_LATERAL.map((tipo) => [...(estado[tipo]?.values() ?? [])]), [carga, rutaActual, idioma(), tarjeta]];
+  }
+
+  const mismasPorciones = (a, b) => !!a && a.length === b.length
+    && a.every((xs, i) => xs.length === b[i].length && xs.every((x, j) => x === b[i][j]));
+
   function pintarLateral(forzar = false) {
     const estado = store.estado;
+    const actuales = porcionesActuales(estado);
+    if (!forzar && mismasPorciones(porciones, actuales)) return;
+    porciones = actuales;
     const { favoritos, espacios } = datosLateral(estado, usuario);
     const abierto = tableroAbierto(estado);
     const nueva = JSON.stringify([carga.estado, rutaActual?.nombre, rutaActual?.params, abierto,
@@ -327,11 +346,18 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     if (!forzar && nueva === firma) return;
     firma = nueva;
 
-    // Conservar el foco por href al rearmar.
-    const enfocado = lateral.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+    // Conservar el foco al rearmar: por href y, si el href se repite (favorito y su espacio), por su orden.
+    let enfocado = null;
+    if (lateral.contains(document.activeElement) && document.activeElement.hasAttribute('href')) {
+      const href = document.activeElement.getAttribute('href');
+      const iguales = [...cuerpoLateral.querySelectorAll('[href]')].filter((el) => el.getAttribute('href') === href);
+      enfocado = { href, indice: Math.max(0, iguales.indexOf(document.activeElement)) };
+    }
 
-    const filaTablero = (b) => enlace({
-      href: `/boards/${encodeURIComponent(b.id)}`, texto: b.name, muestra: muestraDe(estado, b), activo: abierto === b.id,
+    // Un solo aria-current: el tablero abierto se marca en su espacio, no en Favoritos.
+    const filaTablero = (b, { enFavoritos = false } = {}) => enlace({
+      href: `/boards/${encodeURIComponent(b.id)}`, texto: b.name, muestra: muestraDe(estado, b),
+      activo: !enFavoritos && abierto === b.id,
     });
 
     const secciones = [
@@ -350,7 +376,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
       if (favoritos.length) {
         secciones.push(h('section', { class: 'lateral__seccion', 'aria-labelledby': 'lateral-favoritos' },
           h('h2', { class: 'lateral__titulo', id: 'lateral-favoritos' }, icono('star'), t('shell.favoritos')),
-          h('ul', { class: 'lateral__lista', role: 'list' }, favoritos.map(filaTablero))));
+          h('ul', { class: 'lateral__lista', role: 'list' }, favoritos.map((b) => filaTablero(b, { enFavoritos: true })))));
       }
       if (!espacios.length) secciones.push(h('p', { class: 'lateral__nota' }, t('shell.sinEspacios')));
       espacios.forEach(({ proyecto, tableros }, i) => {
@@ -362,12 +388,15 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
               'aria-current': esActivo('espacio', proyecto.id) ? 'page' : null,
             }, proyecto.name)),
           tableros.length
-            ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map(filaTablero))
+            ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map((b) => filaTablero(b)))
             : h('p', { class: 'lateral__nota' }, t('shell.sinTableros'))));
       });
     }
     vaciar(cuerpoLateral).append(...secciones);
-    if (enfocado) cuerpoLateral.querySelector(`[href="${CSS.escape(enfocado)}"]`)?.focus();
+    if (enfocado) {
+      const iguales = [...cuerpoLateral.querySelectorAll('[href]')].filter((el) => el.getAttribute('href') === enfocado.href);
+      (iguales[enfocado.indice] ?? iguales[0])?.focus();
+    }
   }
 
   limpiar.push(store.suscribir(() => pintarLateral()));
