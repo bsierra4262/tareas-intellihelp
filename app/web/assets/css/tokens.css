@@ -1,0 +1,122 @@
+/* Tokens visuales IntelliHelp. Paleta y medidas fijas en :root; los colores semánticos cambian con el tema.
+   Tema: [data-tema=claro|oscuro] en <html>; sin atributo, sigue prefers-color-scheme. El lima nunca va como texto sobre fondo claro. */
+:root {
+  --c-violeta: #663399;
+  --c-violeta-700: #522980;
+  --c-violeta-900: #3D1F5C;
+  --c-lima: #98CC32;
+  --c-carbon: #2A2A2A;
+  --c-carbon-2: #333333;
+  --c-linea: #444444;
+  --c-lavanda: #F0EBF5;
+  --c-gris: #E6E2EA;
+  --c-blanco: #FFFFFF;
+
+  --fuente-titulos: 'Saira Variable', system-ui, sans-serif;
+  --fuente-texto: 'Source Sans 3 Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-base: .9375rem;
+  --fs-chico: .8125rem;
+  --fs-h1: 1.5rem;
+  --fs-h2: 1.125rem;
+  --radio-sm: 6px;
+  --radio: 8px;
+  --radio-lg: 16px;
+  --radio-pildora: 999px;
+  --alto-barra: 48px;
+  --ancho-lateral: 264px;
+  --ancho-lista: 272px;
+  --dur: .15s;
+  --curva: cubic-bezier(.2, .7, .2, 1);
+}
+
+:root, [data-tema=claro] {
+  color-scheme: light;
+  --fondo: #F0EBF5;
+  --superficie: #FFFFFF;
+  --columna: #E6E2EA;
+  --borde: #E6E2EA;
+  --borde-fuerte: #CFC6D9;
+  --texto: #2A2A2A;
+  --texto-2: #444444;
+  --texto-3: #5E5869;
+  --acento: #663399;
+  --acento-hover: #522980;
+  --acento-texto: #663399;
+  --sobre-acento: #FFFFFF;
+  --senal: #98CC32;
+  --sobre-senal: #2A2A2A;
+  --barra: #333333;
+  --sobre-barra: #FFFFFF;
+  --barra-borde: #4A4A4A;
+  --peligro: #C0392B;
+  --peligro-fondo: #FCEDEB;
+  --aviso: #6E5A00;
+  --aviso-fondo: #FFFADE;
+  --foco: 0 0 0 3px rgb(102 51 153 / .35);
+  --sombra-sm: 0 1px 2px rgb(42 42 42 / .12);
+  --sombra: 0 18px 40px rgb(42 42 42 / .10);
+}
+
+[data-tema=oscuro] {
+  color-scheme: dark;
+  --fondo: #2A2A2A;
+  --superficie: #333333;
+  --columna: #222222;
+  --borde: #444444;
+  --borde-fuerte: #4A4A4A;
+  --texto: #FFFFFF;
+  --texto-2: #F0EBF5;
+  --texto-3: #C9C2D3;
+  --acento: #663399;
+  --acento-hover: #7A47AD;
+  --acento-texto: #98CC32;
+  --sobre-acento: #FFFFFF;
+  --senal: #98CC32;
+  --sobre-senal: #2A2A2A;
+  --barra: #1F1F1F;
+  --sobre-barra: #FFFFFF;
+  --barra-borde: #444444;
+  --peligro: #FF8A7A;
+  --peligro-fondo: #4A2622;
+  --aviso: #F2D46B;
+  --aviso-fondo: #4A4220;
+  --foco: 0 0 0 3px rgb(152 204 50 / .45);
+  --sombra-sm: 0 1px 2px rgb(0 0 0 / .5);
+  --sombra: 0 18px 40px rgb(0 0 0 / .45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema]) {
+    color-scheme: dark;
+    --fondo: #2A2A2A;
+    --superficie: #333333;
+    --columna: #222222;
+    --borde: #444444;
+    --borde-fuerte: #4A4A4A;
+    --texto: #FFFFFF;
+    --texto-2: #F0EBF5;
+    --texto-3: #C9C2D3;
+    --acento: #663399;
+    --acento-hover: #7A47AD;
+    --acento-texto: #98CC32;
+    --sobre-acento: #FFFFFF;
+    --senal: #98CC32;
+    --sobre-senal: #2A2A2A;
+    --barra: #1F1F1F;
+    --sobre-barra: #FFFFFF;
+    --barra-borde: #444444;
+    --peligro: #FF8A7A;
+    --peligro-fondo: #4A2622;
+    --aviso: #F2D46B;
+    --aviso-fondo: #4A4220;
+    --foco: 0 0 0 3px rgb(152 204 50 / .45);
+    --sombra-sm: 0 1px 2px rgb(0 0 0 / .5);
+    --sombra: 0 18px 40px rgb(0 0 0 / .45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0s;
+  }
+}

@@ -1,0 +1,97 @@
+/* Colores de etiqueta, lista y fondo. Los valores planos se repiten en js/nucleo/colores.js (lo verifica test/js). */
+:root {
+  /* Etiquetas */
+  --etq-muddy-grey: #7A736B;
+  --etq-autumn-leafs: #B0621C;
+  --etq-morning-sky: #5B9BD5;
+  --etq-antique-blue: #4E6E8E;
+  --etq-egg-yellow: #F2C94C;
+  --etq-desert-sand: #D8B98A;
+  --etq-dark-granite: #4A4A4A;
+  --etq-fresh-salad: #6DBE45;
+  --etq-lagoon-blue: #1C8191;
+  --etq-midnight-blue: #1F2E5A;
+  --etq-light-orange: #F5A65B;
+  --etq-pumpkin-orange: #E0731F;
+  --etq-light-concrete: #BDB8B0;
+  --etq-sunny-grass: #98CC32;
+  --etq-navy-blue: #23395D;
+  --etq-lilac-eyes: #9F88B1;
+  --etq-apricot-red: #E2725B;
+  --etq-orange-peel: #F28C28;
+  --etq-silver-glint: #A7A9AC;
+  --etq-bright-moss: #56812D;
+  --etq-deep-ocean: #0F4C5C;
+  --etq-summer-sky: #62B6E6;
+  --etq-berry-red: #B3263E;
+  --etq-light-cocoa: #8D6E63;
+  --etq-grey-stone: #6E6E6E;
+  --etq-tank-green: #4B5D3A;
+  --etq-coral-green: #2FA38A;
+  --etq-sugar-plum: #663399;
+  --etq-pink-tulip: #E57AA5;
+  --etq-shady-rust: #8C4A2F;
+  --etq-wet-rock: #5C6B73;
+  --etq-wet-moss: #697D39;
+  --etq-turquoise-sea: #1FA6A0;
+  --etq-lavender-fields: #A99BD1;
+  --etq-piggy-red: #E8908F;
+  --etq-light-mud: #A08F74;
+  --etq-gun-metal: #3B4A57;
+  --etq-modern-green: #48A363;
+  --etq-french-coast: #3C79B6;
+  --etq-sweet-lilac: #C9A7D8;
+  --etq-red-burgundy: #7D1F33;
+  --etq-pirate-gold: #C99A2E;
+
+  /* Franja de lista */
+  --lista-berry-red: #B3263E;
+  --lista-pumpkin-orange: #E0731F;
+  --lista-lagoon-blue: #1C8191;
+  --lista-pink-tulip: #E57AA5;
+  --lista-light-mud: #A08F74;
+  --lista-orange-peel: #F28C28;
+  --lista-bright-moss: #56812D;
+  --lista-antique-blue: #4E6E8E;
+  --lista-dark-granite: #4A4A4A;
+  --lista-turquoise-sea: #1FA6A0;
+
+  /* Fondos de color */
+  --fondo-violeta: #663399;
+  --fondo-ciruela: #3D1F5C;
+  --fondo-carbon: #2A2A2A;
+  --fondo-grafito: #444444;
+  --fondo-lima: #98CC32;
+  --fondo-lavanda: #F0EBF5;
+  --fondo-oceano: #0F4C5C;
+  --fondo-cielo: #5B9BD5;
+  --fondo-bosque: #4B5D3A;
+  --fondo-ladrillo: #8C4A2F;
+
+  /* Degradados de fondo */
+  --degradado-old-lime: linear-gradient(135deg, #98CC32, #56812D);
+  --degradado-ocean-dive: linear-gradient(135deg, #0F4C5C, #1C8191);
+  --degradado-tzepesch-style: linear-gradient(135deg, #3D1F5C, #B3263E);
+  --degradado-jungle-mesh: linear-gradient(135deg, #4B5D3A, #2FA38A);
+  --degradado-strawberry-dust: linear-gradient(135deg, #B3263E, #E57AA5);
+  --degradado-purple-rose: linear-gradient(135deg, #663399, #E57AA5);
+  --degradado-sun-scream: linear-gradient(135deg, #F28C28, #B3263E);
+  --degradado-warm-rust: linear-gradient(135deg, #8C4A2F, #E0731F);
+  --degradado-sky-change: linear-gradient(135deg, #5B9BD5, #663399);
+  --degradado-green-eyes: linear-gradient(135deg, #56812D, #1C8191);
+  --degradado-blue-xchange: linear-gradient(135deg, #23395D, #5B9BD5);
+  --degradado-blood-orange: linear-gradient(135deg, #B3263E, #E0731F);
+  --degradado-sour-peel: linear-gradient(135deg, #C99A2E, #98CC32);
+  --degradado-green-ninja: linear-gradient(135deg, #2A2A2A, #56812D);
+  --degradado-algae-green: linear-gradient(135deg, #0F4C5C, #6DBE45);
+  --degradado-coral-reef: linear-gradient(135deg, #E2725B, #1FA6A0);
+  --degradado-steel-grey: linear-gradient(135deg, #2A2A2A, #6E6E6E);
+  --degradado-heat-waves: linear-gradient(135deg, #E0731F, #F2C94C);
+  --degradado-velvet-lounge: linear-gradient(135deg, #3D1F5C, #663399);
+  --degradado-purple-rain: linear-gradient(135deg, #522980, #5B9BD5);
+  --degradado-blue-steel: linear-gradient(135deg, #1F2E5A, #4E6E8E);
+  --degradado-blueish-curve: linear-gradient(135deg, #1C8191, #62B6E6);
+  --degradado-prism-light: linear-gradient(135deg, #9F88B1, #62B6E6);
+  --degradado-green-mist: linear-gradient(135deg, #2FA38A, #98CC32);
+  --degradado-red-curtain: linear-gradient(135deg, #7D1F33, #B3263E);
+}

@@ -1,0 +1,8 @@
+# Terceros vendorizados por bin/vendorizar.py (integrity sha512 verificado contra registry.npmjs.org)
+sortablejs 1.15.6 sha512-aNfiuwMEpfBM/CN6LY0ibyhxPfPbyFeBTYJKCvzkJ2GkUpazIt3H+QIPAMHwqQ7tMKaHz1Qj+rJJCqljnf4p3A==
+marked 15.0.7 sha512-dgLIeKGLx5FwziAnsk4ONoGwHwGPJzselimvlVskE9XLN4Orv9u2VA3GWw/lYUqjfA0rUT/6fqKwfZJapP9BEg==
+dompurify 3.2.4 sha512-ysFSFEDVduQpyhzAob/kkuJjf5zWkZD8/A9ywSp1byueyuCfHamrCBa14/Oc2iiB0e51B+NpxSl5gmzn+Ms/mg==
+chart.js 4.4.8 sha512-IkGZlVpXP+83QpMm4uxEiGqSI7jFizwVtF3+n5Pc3k7sMO+tkd0qxh2OzLhenM0K80xtmAONWGBn082EiBQSDA==
+@fontsource-variable/saira 5.1.0 sha512-CL8mkwSJ98m30gvkNRqIihp9xu9Vyygimj0fAt2qQrJWYYEbxP+LEFIot9Arvv5wMuG/Zd2voW6B2n/QvcEycQ==
+@fontsource-variable/source-sans-3 5.1.0 sha512-nGkPIJYgWeVZyIAKrJsBrTUyYRF+Dun4MGBh9k5ZAqCKJN3fCi37BLIjpXL5rApgvY3gjNBo8a+MbjBMuy75bg==
+lucide-static 0.473.0 sha512-fHDRD9De8oyAVXkcmHTtC4ENT6jGxcyey7y/wBLkKlLvU/+zhR2VnAcwA2Hvsa9TJIEizc06jdC7PWoboc6Mkg==  (sólo los SVG de ICONOS, unidos en assets/img/iconos.svg)
