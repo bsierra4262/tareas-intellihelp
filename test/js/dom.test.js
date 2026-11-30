@@ -18,7 +18,12 @@ class Nodo {
   }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   insertBefore(el, ref) {
-    if (el.parentNode) el.remove();
+    if (el.parentNode) {
+      // Como el navegador: mover un nodo en el DOM le saca el foco.
+      movidos.push(el);
+      if (globalThis.document.activeElement === el) globalThis.document.activeElement = null;
+      el.remove();
+    }
     const i = ref ? this.childNodes.indexOf(ref) : this.childNodes.length;
     this.childNodes.splice(i, 0, el);
     el.parentNode = this;
@@ -36,6 +41,7 @@ class Texto {
   constructor(t) { this.textContent = t; this.parentNode = null; }
   remove() { this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1); this.parentNode = null; }
 }
+const movidos = [];
 globalThis.Node = Nodo;
 globalThis.document = {
   createElement: (t) => new Nodo(t),
@@ -99,6 +105,23 @@ test('reconciliar crea, reusa, reordena y quita por clave', () => {
   assert.equal(orden(), '2');
   reconciliar(padre, [], (it) => it.id, crear, actualizar);
   assert.equal(padre.children.length, 0);
+});
+
+test('reconciliar no mueve los nodos que ya están en orden (identidad y foco)', () => {
+  const padre = h('ul');
+  const crear = (it) => { const li = h('li', it.id); li.item = it; return li; };
+  reconciliar(padre, ['a', 'b', 'c', 'd'].map((id) => ({ id, v: 1 })), (it) => `${it.id}:${it.v}`, crear);
+  const [, b, , d] = padre.children;
+  globalThis.document.activeElement = d;
+  movidos.length = 0;
+  // Se quita el primero y cambia la clave del del medio ("c" se rearma).
+  reconciliar(padre, [{ id: 'b', v: 1 }, { id: 'c', v: 2 }, { id: 'd', v: 1 }], (it) => `${it.id}:${it.v}`, crear);
+  assert.deepEqual(padre.children.map((li) => li.item.id), ['b', 'c', 'd']);
+  assert.equal(padre.children[0], b);
+  assert.equal(padre.children[2], d);
+  assert.deepEqual(movidos, [], 'ningún nodo existente se movió');
+  assert.equal(globalThis.document.activeElement, d, 'el foco sigue donde estaba');
+  globalThis.document.activeElement = null;
 });
 
 test('icono usa el sprite versionado y los atributos de trazo', () => {

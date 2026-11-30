@@ -98,23 +98,32 @@ export function reconciliar(padre, items, clave, crear, actualizar = null) {
   for (const el of padre.children) {
     if (claves.has(el)) existentes.set(claves.get(el), el);
   }
+  // Primero se decide qué elemento va para cada ítem y se quitan los que sobran: así el pase de orden no toma como
+  // referencia un nodo que se va y no mueve (ni le saca el foco a) los que ya están en su lugar.
   const usados = new Set();
-  let ref = padre.firstElementChild;
-  for (const item of items) {
+  const elegidos = items.map((item) => {
     const k = clave(item);
-    let el = existentes.get(k);
+    const el = existentes.get(k);
     if (el && !usados.has(el)) {
-      actualizar?.(el, item);
-    } else {
-      el = crear(item);
-      claves.set(el, k);
+      usados.add(el);
+      return { item, el, nuevo: false };
     }
-    usados.add(el);
-    if (el !== ref) padre.insertBefore(el, ref);
-    else ref = ref.nextElementSibling;
-  }
+    return { item, el: null, k, nuevo: true };
+  });
   for (const el of [...padre.children]) {
     if (!usados.has(el)) el.remove();
+  }
+  let ref = padre.firstElementChild;
+  for (const e of elegidos) {
+    let el = e.el;
+    if (e.nuevo) {
+      el = crear(e.item);
+      claves.set(el, e.k);
+    } else {
+      actualizar?.(el, e.item);
+    }
+    if (el !== ref) padre.insertBefore(el, ref);
+    else ref = ref.nextElementSibling;
   }
 }
 

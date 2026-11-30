@@ -37,9 +37,9 @@ const HIJOS_DE_TARJETA = ['cardMemberships', 'cardLabels', 'taskLists', 'attachm
 
 /**
  * Saca del store lo del tablero que ya no viene en `respuesta` (borrado mientras no se miraba). Las tarjetas de
- * las listas de sistema (archivo, papelera) no vienen en GET /api/boards/:id: esas no se tocan.
+ * las listas de sistema (archivo, papelera) no vienen en GET /api/boards/:id: esas no se tocan. Exportada para los tests.
  */
-function purgar(store, boardId, respuesta) {
+export function purgarTablero(store, boardId, respuesta) {
   const inc = respuesta?.included ?? {};
   const ids = (tipo) => new Set((inc[tipo] ?? []).map((x) => String(x.id)));
   const listas = ids('lists');
@@ -57,13 +57,20 @@ function purgar(store, boardId, respuesta) {
     if (tarjetas.has(c.id)) { delTablero.add(c.id); continue; }
     if (finitas.has(c.listId) || !listas.has(c.listId)) { delTablero.add(c.id); store.quitar('cards', c.id); }
   }
+  // Checklists y grupos de campos se juntan antes de quitar nada (sus hijos se reconocen por ellos).
+  const checklists = new Set(valores(e, 'taskLists').filter((tl) => delTablero.has(tl.cardId)).map((tl) => tl.id));
+  const grupos = new Set(valores(e, 'customFieldGroups')
+    .filter((g) => g.boardId === boardId || delTablero.has(g.cardId)).map((g) => g.id));
   for (const tipo of HIJOS_DE_TARJETA) {
     const vigentes = ids(tipo);
     for (const x of valores(e, tipo)) if (delTablero.has(x.cardId) && !vigentes.has(x.id)) store.quitar(tipo, x.id);
   }
-  const checklists = new Set(valores(e, 'taskLists').filter((tl) => delTablero.has(tl.cardId)).map((tl) => tl.id));
   const tareas = ids('tasks');
   for (const x of valores(e, 'tasks')) if (checklists.has(x.taskListId) && !tareas.has(x.id)) store.quitar('tasks', x.id);
+  const gruposVigentes = ids('customFieldGroups');
+  for (const id of grupos) if (!gruposVigentes.has(id)) store.quitar('customFieldGroups', id);
+  const campos = ids('customFields');
+  for (const x of valores(e, 'customFields')) if (grupos.has(x.customFieldGroupId) && !campos.has(x.id)) store.quitar('customFields', x.id);
 }
 
 /**
@@ -77,7 +84,7 @@ export async function cargarTablero(boardId, store, { senal } = {}) {
     pedir('GET', `/api/x/boards/${enc(id)}`, undefined, { senal }),
   ]);
   store.lote(() => {
-    purgar(store, id, tablero);
+    purgarTablero(store, id, tablero);
     store.aplicar(tablero, 'boards');
     store.aplicar(extras);
   });
@@ -424,6 +431,9 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga 
   }
 
   quitar.push(store.suscribir(pintar));
+  // Una vez por minuto: los vencimientos ("pronto", "vencido") y la edad de las tarjetas cambian solos con la hora.
+  const reloj = setInterval(() => { if (estadoCarga === 'listo') pintar(); }, 60000);
+  quitar.push(() => clearInterval(reloj));
   function marcarEtiquetas(expandidas) {
     raiz.classList.toggle('tablero--etiquetas', expandidas);
     for (const b of raiz.querySelectorAll('.tarjeta-mini__etiquetas')) b.setAttribute('aria-pressed', String(expandidas));

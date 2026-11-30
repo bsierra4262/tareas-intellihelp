@@ -326,7 +326,10 @@ export default {
       one: 'Se movió {n} tarjeta a {lista}.',
       other: 'Se movieron {n} tarjetas a {lista}.',
     },
-    errorMover: 'No se pudieron mover {n} tarjetas. Volvieron a su lista.',
+    errorMover: {
+      one: 'No se pudo mover {n} tarjeta. Volvió a su lista.',
+      other: 'No se pudieron mover {n} tarjetas. Volvieron a su lista.',
+    },
     archivarTodas: 'Archivar todas las tarjetas',
     archivadas: {
       one: 'Se archivó {n} tarjeta.',
@@ -352,7 +355,10 @@ export default {
     copiarTitulo: 'Copiar lista',
     copiaDe: '{nombre} (copia)',
     copiada: 'Se copió la lista {nombre}.',
-    errorCopiar: 'La lista se copió, pero faltaron {n} tarjetas.',
+    errorCopiar: {
+      one: 'La lista se copió, pero faltó {n} tarjeta.',
+      other: 'La lista se copió, pero faltaron {n} tarjetas.',
+    },
     archivar: 'Archivar la lista',
     archivada: 'Se archivó la lista {nombre}.',
   },

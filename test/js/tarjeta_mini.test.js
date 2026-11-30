@@ -63,3 +63,9 @@ test('miembrosVisibles: hasta 3 y el resto como "+n"', () => {
   assert.deepEqual(miembrosVisibles([u(1), u(2)]), { visibles: [u(1), u(2)], resto: 0 });
   assert.deepEqual(miembrosVisibles([u(1), u(2), u(3), u(4), u(5)]), { visibles: [u(1), u(2), u(3)], resto: 2 });
 });
+
+test('insigniasTarjeta: la checklist que no se muestra en el frente no cuenta', () => {
+  const s = cargar();
+  s.upsert('taskLists', { ...s.estado.taskLists.get('90'), showOnFrontOfCard: false });
+  assert.deepEqual(insigniasTarjeta(s.estado, s.estado.cards.get('30'), DESPUES).map((i) => i.tipo), ['vence']);
+});

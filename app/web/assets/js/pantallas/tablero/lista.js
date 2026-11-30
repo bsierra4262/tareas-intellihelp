@@ -116,8 +116,19 @@ export function crearColumna(listaInicial, ctx) {
   }
 
   async function actualizarLista(cambios) {
+    const llamada = pedir('PATCH', `/api/lists/${enc(id)}`, cambios);
+    if ('type' in cambios) {
+      // El servidor cierra o reabre las tarjetas y completa sus tareas vinculadas (y lo avisa por /changes): acá se
+      // refleja ya, con la misma llamada (si falla, vuelve atrás).
+      const cerrada = cambios.type === 'closed';
+      const ids = new Set(tarjetas.filter((c) => !esTemporal(c.id)).map((c) => c.id));
+      for (const cid of ids) store.optimista('cards', cid, { isClosed: cerrada }, llamada).catch(() => {});
+      for (const tarea of store.estado.tasks.values()) {
+        if (ids.has(tarea.linkedCardId)) store.optimista('tasks', tarea.id, { isCompleted: cerrada }, llamada).catch(() => {});
+      }
+    }
     try {
-      const r = await store.optimista('lists', id, cambios, pedir('PATCH', `/api/lists/${enc(id)}`, cambios));
+      const r = await store.optimista('lists', id, cambios, llamada);
       if (r?.item) store.upsert('lists', { ...store.estado.lists.get(id), ...r.item });
     } catch (e) {
       console.error(e);
@@ -190,7 +201,7 @@ export function crearColumna(listaInicial, ctx) {
         .catch((e) => { fallas++; console.error(e); });
     });
     await Promise.all(promesas);
-    if (fallas) avisar(t('lista.errorMover', { n: fallas }), { tipo: 'error' });
+    if (fallas) avisar(plural('lista.errorMover', fallas), { tipo: 'error' });
     else avisar(plural('lista.movidas', moviles.length, { lista: destino.name }), { tipo: 'ok' });
   }
 
@@ -243,12 +254,8 @@ export function crearColumna(listaInicial, ctx) {
     const nombre = lista.name;
     const ahora = new Date().toISOString();
     // La columna desaparece: el foco pasa a la lista vecina (o a "Agregar lista") en vez de perderse.
-    // (después de pintar: reconciliar puede mover la vecina en el DOM y eso le saca el foco).
     const vecina = el.previousElementSibling ?? el.nextElementSibling;
-    const lienzo = el.closest('.tablero__lienzo');
-    requestAnimationFrame(() => {
-      (vecina?.isConnected && vecina.querySelector('.lista__nombre, .lista__menu') || lienzo?.querySelector('.agregar-lista__boton'))?.focus();
-    });
+    (vecina?.querySelector('.lista__nombre, .lista__menu') ?? el.closest('.tablero__lienzo')?.querySelector('.agregar-lista__boton'))?.focus();
     try {
       const r = await store.optimista('xLists', id, { listId: id, archivedAt: ahora, archivedByUserId: null },
         pedir('POST', `/api/x/lists/${enc(id)}/archive`));
@@ -321,7 +328,7 @@ export function crearColumna(listaInicial, ctx) {
         console.error(e);
       }
     }
-    avisar(fallas ? t('lista.errorCopiar', { n: fallas }) : t('lista.copiada', { nombre }), { tipo: fallas ? 'error' : 'ok' });
+    avisar(fallas ? plural('lista.errorCopiar', fallas) : t('lista.copiada', { nombre }), { tipo: fallas ? 'error' : 'ok' });
   }
 
   // ---------- agregar tarjeta ----------
@@ -431,7 +438,7 @@ export function crearColumna(listaInicial, ctx) {
     const activo = ul.contains(document.activeElement) ? document.activeElement : null;
     const pista = activo ? { card: activo.closest('[data-card-id]')?.dataset.cardId, clase: activo.className } : null;
     reconciliar(ul, items, (x) => x.clave, (x) => tarjetaMini(x.d));
-    if (pista && document.activeElement !== activo) {
+    if (pista && !activo.isConnected) { // la mini enfocada se rearmó: el foco pasa a la nueva
       const li = [...ul.children].find((x) => x.dataset.cardId === pista.card);
       const nuevo = li && ([...li.querySelectorAll('a, button')].find((x) => x.className === pista.clase) ?? li.querySelector('a'));
       nuevo?.focus();

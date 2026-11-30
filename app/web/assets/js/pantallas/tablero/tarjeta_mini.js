@@ -43,7 +43,9 @@ export function indiceTablero(estado) {
     if (u) agregar(miembros, m.cardId, u);
   }
 
-  const tarjetaDeChecklist = new Map(valores(estado, 'taskLists').map((tl) => [tl.id, tl.cardId]));
+  // Sólo las checklists marcadas "mostrar en el frente" cuentan para la insignia (como Planka).
+  const tarjetaDeChecklist = new Map(valores(estado, 'taskLists').filter((tl) => tl.showOnFrontOfCard)
+    .map((tl) => [tl.id, tl.cardId]));
   const tareas = new Map();
   for (const tarea of valores(estado, 'tasks')) {
     const cardId = tarjetaDeChecklist.get(tarea.taskListId);
@@ -254,8 +256,11 @@ export function tarjetaMini(d) {
   }
   if (pie.length) cuerpo.append(h('div', { class: 'tarjeta-mini__pie' }, pie));
   hijos.push(cuerpo);
+  // Insignias y avatares van por encima del enlace estirado (así se ven sus títulos al apuntar); un clic sobre ellos
+  // abre la tarjeta igual.
   return h('li', {
     class: ['tarjeta-mini', d.edad && `edad-${d.edad}`, d.pendiente && 'tarjeta-mini--pendiente'],
     'data-card-id': d.id, 'aria-busy': d.pendiente ? 'true' : null,
+    onClick: (e) => { if (!e.defaultPrevented && !e.target.closest('a, button')) enlace.click(); },
   }, hijos);
 }

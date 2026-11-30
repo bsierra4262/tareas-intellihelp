@@ -84,7 +84,8 @@ function api_lista_actualizar(array $params): never {
     $valores = array_intersect_key($in, array_flip(['type', 'position', 'name', 'color']));
     if ($boardNuevo !== null) { $valores['board_id'] = $boardNuevo['id']; }
     $tarjetasMovidas = [];
-    $fila = en_transaccion(function () use ($in, $lista, &$valores, $boardNuevo, $camino, $boardDestinoId, &$tarjetasMovidas) {
+    $cerradas = null;          // active <-> closed: [isClosed, ids de tarjetas, filas de tareas vinculadas]
+    $fila = en_transaccion(function () use ($in, $lista, &$valores, $boardNuevo, $camino, $boardDestinoId, &$tarjetasMovidas, &$cerradas) {
         if (isset($valores['position'])) {
             $lugar = insertar_en_posicion((float)$valores['position'], listas_kanban($boardDestinoId, (string)$lista['id']));
             aplicar_reposiciones('list', $lugar['repositions']);
@@ -104,9 +105,13 @@ function api_lista_actualizar(array $params): never {
             $cerrada = $valores['type'] === 'closed';
             q('UPDATE card SET is_closed = ?, updated_at = UTC_TIMESTAMP(3) WHERE list_id = ?', [(int)$cerrada, $lista['id']]);
             $tarjetas = ids_en('card', 'list_id', [(string)$lista['id']]);
+            $tareas = [];
             if ($tarjetas !== []) {
                 q('UPDATE task SET is_completed = ?, updated_at = UTC_TIMESTAMP(3) WHERE linked_card_id IN (' . marcas(count($tarjetas)) . ')', [(int)$cerrada, ...$tarjetas]);
+                $tareas = q('SELECT t.*, c.board_id AS _board_id FROM task t JOIN task_list tl ON tl.id = t.task_list_id JOIN card c ON c.id = tl.card_id
+                    WHERE t.linked_card_id IN (' . marcas(count($tarjetas)) . ')', $tarjetas)->fetchAll();
             }
+            $cerradas = [$cerrada, $tarjetas, $tareas];
         }
         return $fila;
     });
@@ -122,6 +127,19 @@ function api_lista_actualizar(array $params): never {
         ['item' => presentar('list', $lista)], $u, $nuevo);
     foreach ($tarjetasMovidas as $cid) {
         emitir_cambio('cardUpdate', ['item' => presentar('card', q1('SELECT * FROM card WHERE id = ?', [$cid]))], $nuevo);
+    }
+    // Cerrar o reabrir la lista cambia isClosed de sus tarjetas y completa sus tareas vinculadas (que pueden estar en
+    // otro board): sólo al feed /changes (Planka no manda webhooks de esto) y la respuesta queda {item} como en Planka.
+    if ($cerradas !== null) {
+        [$cerrada, $tarjetas, $tareas] = $cerradas;
+        foreach ($tarjetas as $cid) {
+            emitir_cambio('cardUpdate', ['item' => ['id' => (string)$cid, 'isClosed' => $cerrada]], $nuevo);
+        }
+        foreach ($tareas as $t) {
+            $boardTarea = (string)$t['_board_id'];
+            unset($t['_board_id']);
+            emitir_cambio('taskUpdate', ['item' => presentar('task', $t)], ['boards' => [$boardTarea], 'project' => null, 'users' => []]);
+        }
     }
     json(200, ['item' => $item]);
 }

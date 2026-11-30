@@ -165,3 +165,31 @@ fx_board(3, 10, 'C', 196608);
 fx_membresia(33, 3, 10, 3, 'viewer');
 igual(403, fx_llamar('PATCH', '/api/lists/1', 3, ['boardId' => '3'])->status, 'test_lista_a_otro_board: viewer en el destino 403');
 igual(3, $cuenta('card', 'list_id = 1'), 'test_lista_a_otro_board: el rechazo no mueve nada');
+
+// ---- PATCH /api/lists/:id {type}: isClosed de las tarjetas y tareas vinculadas, sólo al feed ----
+fx_lista(7, 1, 'active', 327680, 'A cerrar');
+fx_card(71, 1, 7, 'C1', 65536);
+fx_card(72, 1, 7, 'C2', 131072);
+fx_card(81, 2, 20, 'Con tarea vinculada', 65536);
+fx_insertar('task_list', ['id' => 801, 'card_id' => 81, 'position' => 65536, 'name' => 'TL', 'show_on_front_of_card' => 1, 'hide_completed_tasks' => 0, 'created_at' => $fecha]);
+fx_insertar('task', ['id' => 802, 'task_list_id' => 801, 'linked_card_id' => 71, 'position' => 65536, 'name' => 'vinculada', 'is_completed' => 0, 'created_at' => $fecha]);
+fx_insertar('webhook', ['id' => 700, 'name' => 'oyente', 'url' => 'https://o.example/h', 'created_at' => $fecha]);   // events null: escucha todo
+$antesWebhooks = (int)qv('SELECT COALESCE(MAX(id), 0) FROM webhook_envio');
+$antesCambio = (int)qv('SELECT COALESCE(MAX(id), 0) FROM cambio');
+$r = fx_llamar('PATCH', '/api/lists/7', 3, ['type' => 'closed']);
+igual(200, $r->status, 'test_lista_cerrar_emite_tarjetas: 200');
+igual(['item'], array_keys($r->cuerpo), 'test_lista_cerrar_emite_tarjetas: la respuesta es sólo {item}, como Planka');
+$filas = q('SELECT evento, board_id, datos FROM cambio WHERE id > ? ORDER BY id', [$antesCambio])->fetchAll();
+$deTarjetas = array_values(array_filter($filas, fn($f) => $f['evento'] === 'cardUpdate'));
+igual([['id' => '71', 'isClosed' => true], ['id' => '72', 'isClosed' => true]],
+    array_map(fn($f) => json_decode((string)$f['datos'], true)['item'], $deTarjetas), 'test_lista_cerrar_emite_tarjetas: cardUpdate {id, isClosed} por tarjeta');
+igual(['1', '1'], array_map(fn($f) => (string)$f['board_id'], $deTarjetas), 'test_lista_cerrar_emite_tarjetas: al board de la lista');
+$deTareas = array_values(array_filter($filas, fn($f) => $f['evento'] === 'taskUpdate'));
+igual(1, count($deTareas), 'test_lista_cerrar_emite_tareas: un taskUpdate');
+$tarea = json_decode((string)($deTareas[0]['datos'] ?? '{}'), true)['item'] ?? [];
+igual(['802', true, '2'], [$tarea['id'] ?? null, $tarea['isCompleted'] ?? null, (string)($deTareas[0]['board_id'] ?? '')],
+    'test_lista_cerrar_emite_tareas: tarea completada, al board de su tarjeta');
+$aWebhooks = array_map(fn($c) => json_decode((string)$c, true)['event'] ?? null,
+    q('SELECT cuerpo FROM webhook_envio WHERE id > ?', [$antesWebhooks])->fetchAll(PDO::FETCH_COLUMN));
+igual(['listUpdate'], $aWebhooks, 'test_lista_cerrar_sin_webhooks: el webhook recibe sólo listUpdate (como Planka)');
+igual(1, (int)qv('SELECT is_completed FROM task WHERE id = 802'), 'test_lista_cerrar_emite_tareas: la tarea quedó completa en la base');

@@ -326,7 +326,10 @@ export default {
       one: 'Moved {n} card to {lista}.',
       other: 'Moved {n} cards to {lista}.',
     },
-    errorMover: 'Could not move {n} cards. They went back to their list.',
+    errorMover: {
+      one: 'Could not move {n} card. It went back to its list.',
+      other: 'Could not move {n} cards. They went back to their list.',
+    },
     archivarTodas: 'Archive all cards',
     archivadas: {
       one: 'Archived {n} card.',
@@ -352,7 +355,10 @@ export default {
     copiarTitulo: 'Copy list',
     copiaDe: '{nombre} (copy)',
     copiada: 'Copied list {nombre}.',
-    errorCopiar: 'The list was copied, but {n} cards are missing.',
+    errorCopiar: {
+      one: 'The list was copied, but {n} card is missing.',
+      other: 'The list was copied, but {n} cards are missing.',
+    },
     archivar: 'Archive list',
     archivada: 'Archived list {nombre}.',
   },
