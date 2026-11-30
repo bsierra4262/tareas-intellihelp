@@ -110,6 +110,19 @@ function usuario_api(): array {
     return $usuario;
 }
 
+/**
+ * Usuario de la API si trae credenciales válidas; null si no trae o no valen (rutas públicas que
+ * muestran algo más a quien está autenticado). Una credencial mala cuenta como falla y el 429 sigue subiendo.
+ */
+function usuario_api_opcional(): ?array {
+    try {
+        return usuario_api();
+    } catch (RespuestaApi $r) {
+        if ($r->status === 401) { return null; }
+        throw $r;
+    }
+}
+
 /** Borra de api_uso lo anterior a USO_RETENCION_DIAS. Devuelve cuántas filas borró. */
 function purgar_api_uso(): int {
     return q('DELETE FROM api_uso WHERE ts < UTC_TIMESTAMP(3) - INTERVAL ' . USO_RETENCION_DIAS . ' DAY')->rowCount();

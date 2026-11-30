@@ -83,6 +83,37 @@ function oidc_id_token_valido(array $idc, string $issuer, string $clientId): boo
     return true;
 }
 
+/** Nombre del usuario: name -> preferred_username -> parte local del correo (ITHub manda name; esto es por si falta). */
+function oidc_nombre(array $claims): string {
+    $email = trim((string)($claims['email'] ?? ''));
+    $nombre = trim((string)($claims['name'] ?? ''));
+    if ($nombre === '') { $nombre = trim((string)($claims['preferred_username'] ?? '')); }
+    if ($nombre === '' && str_contains($email, '@')) { $nombre = trim(explode('@', $email, 2)[0]); }
+    return $nombre;
+}
+
+/**
+ * Chequeos de los claims antes de crear o enlazar un usuario. Devuelve null si están bien o
+ * ['status', 'titulo', 'detalle', 'motivo' => 'faltan'|'sin_verificar'|'sin_rol'] si no.
+ * El correo se usa para enlazar con un usuario existente y para crear uno nuevo, así que tiene que
+ * venir verificado. ITHub (ithub-portal, oidc_claims_usuario) siempre manda email_verified = true: sus
+ * correos son de Google Workspace, ya verificados al ingresar a ITHub. Se exige el claim igual, por si
+ * algún día cambia el proveedor.
+ */
+function oidc_claims_invalidos(array $claims, string $sub): ?array {
+    $email = trim((string)($claims['email'] ?? ''));
+    if ($sub === '' || $email === '' || oidc_nombre($claims) === '') {
+        return ['status' => 400, 'titulo' => 'Faltan datos', 'detalle' => 'ITHub no mandó el identificador, el correo o el nombre.', 'motivo' => 'faltan'];
+    }
+    if (($claims['email_verified'] ?? null) !== true) {
+        return ['status' => 403, 'titulo' => 'Correo sin verificar', 'detalle' => 'ITHub no confirmó que tu correo esté verificado.', 'motivo' => 'sin_verificar'];
+    }
+    if (oidc_rol($claims) === null) {
+        return ['status' => 403, 'titulo' => 'Sin acceso', 'detalle' => 'Tu cuenta de ITHub no tiene un rol para esta aplicación. Pedile acceso a un administrador.', 'motivo' => 'sin_rol'];
+    }
+    return null;
+}
+
 /** Corta con una página de error. */
 function oidc_error(int $status, string $titulo, string $detalle): never {
     pagina($status, pagina_html($titulo, '<h1>' . h($titulo) . '</h1><p>' . h($detalle)
@@ -97,26 +128,11 @@ function oidc_error(int $status, string $titulo, string $detalle): never {
  * (si no es de otro), is_sso_user, is_deactivated=0 y rol (salvo el admin por defecto).
  */
 function resolver_usuario_oidc(string $issuer, string $sub, array $claims): array {
+    $falla = oidc_claims_invalidos($claims, $sub);
+    if ($falla !== null) { oidc_error($falla['status'], $falla['titulo'], $falla['detalle']); }
     $email = trim((string)($claims['email'] ?? ''));
-    // Nombre: name -> preferred_username -> parte local del correo (ITHub manda name; esto es por si falta).
-    $nombre = trim((string)($claims['name'] ?? ''));
-    if ($nombre === '') { $nombre = trim((string)($claims['preferred_username'] ?? '')); }
-    if ($nombre === '' && str_contains($email, '@')) { $nombre = trim(explode('@', $email, 2)[0]); }
-    if ($sub === '' || $email === '' || $nombre === '') {
-        oidc_error(400, 'Faltan datos', 'ITHub no mandó el identificador, el correo o el nombre.');
-    }
-    // El correo se usa para enlazar con un usuario existente y para crear uno nuevo, así que tiene que
-    // venir verificado. ITHub (ithub-portal, oidc_claims_usuario) siempre manda email_verified = true: sus
-    // correos son de Google Workspace, ya verificados al ingresar a ITHub. Se exige el claim igual, por si
-    // algún día cambia el proveedor.
-    if (($claims['email_verified'] ?? null) !== true) {
-        oidc_error(403, 'Correo sin verificar', 'ITHub no confirmó que tu correo esté verificado.');
-    }
+    $nombre = oidc_nombre($claims);
     $rol = oidc_rol($claims);
-    if ($rol === null) {
-        oidc_error(403, 'Sin acceso', 'Tu cuenta de ITHub no tiene un rol para esta aplicación. Pedile acceso a un administrador.');
-    }
-
     $u = null;
     $vinculo = q1('SELECT user_id FROM identity_provider_user WHERE issuer = ? AND sub = ?', [$issuer, $sub]);
     if ($vinculo) { $u = q1('SELECT * FROM user_account WHERE id = ?', [$vinculo['user_id']]); }
@@ -170,6 +186,33 @@ function oidc_iniciar(): never {
     ], '', '&', PHP_QUERY_RFC3986));
 }
 
+/**
+ * Canjea el code en ITHub y valida la respuesta: access_token presente, id_token con el nonce dado, iss, aud y exp
+ * (sin firma: llega directo de ITHub por TLS) y userinfo cuyo sub coincide con el del id_token. Sin PKCE si no se
+ * pasa verificador. Devuelve ['claims' => ..., 'sub' => ...] o ['error' => 'token'|'userinfo'].
+ */
+function oidc_canjear(string $code, string $nonce, ?string $verificador = null): array {
+    $c = oidc_cfg();
+    $form = [
+        'grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => oidc_redirect_uri(),
+        'client_id' => $c['client_id'] ?? '', 'client_secret' => $c['client_secret'] ?? '',
+    ];
+    if ($verificador !== null && $verificador !== '') { $form['code_verifier'] = $verificador; }
+    $tok = oidc_http($c['issuer'] . '/oauth/token', $form);
+    $acc = (string)($tok['access_token'] ?? '');
+    $idt = explode('.', (string)($tok['id_token'] ?? ''));
+    $idc = count($idt) === 3 ? json_decode(b64url_dec($idt[1]), true) : null;
+    if ($acc === '' || !is_array($idc)
+        || !hash_equals($nonce, (string)($idc['nonce'] ?? ''))
+        || !oidc_id_token_valido($idc, $c['issuer'], (string)($c['client_id'] ?? ''))) {
+        return ['error' => 'token'];
+    }
+    $claims = oidc_http($c['issuer'] . '/oauth/userinfo', ['access_token' => $acc]);
+    $sub = (string)($claims['sub'] ?? '');
+    if ($sub === '' || $sub !== (string)($idc['sub'] ?? '')) { return ['error' => 'userinfo']; }
+    return ['claims' => $claims, 'sub' => $sub];
+}
+
 /** GET /oidc-callback: valida state, canjea el code, valida el nonce, lee userinfo y abre la sesión. */
 function web_oidc_callback(array $p = []): void {
     $c = oidc_cfg();
@@ -185,25 +228,13 @@ function web_oidc_callback(array $p = []): void {
     $code = (string)($_GET['code'] ?? '');
     if ($code === '') { oidc_error(400, 'Ingreso inválido', 'Falta el código de ITHub.'); }
 
-    $tok = oidc_http($c['issuer'] . '/oauth/token', [
-        'grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => oidc_redirect_uri(),
-        'client_id' => $c['client_id'], 'client_secret' => $c['client_secret'], 'code_verifier' => $est['ver'],
-    ]);
-    $acc = (string)($tok['access_token'] ?? '');
-    $idt = explode('.', (string)($tok['id_token'] ?? ''));
-    // El id_token llega directo de ITHub por TLS: no se verifica la firma, sí iss, aud, exp y nonce.
-    $idc = count($idt) === 3 ? json_decode(b64url_dec($idt[1]), true) : null;
-    if ($acc === '' || !is_array($idc)
-        || !hash_equals((string)$est['nonce'], (string)($idc['nonce'] ?? ''))
-        || !oidc_id_token_valido($idc, $c['issuer'], (string)$c['client_id'])) {
-        oidc_error(400, 'Ingreso inválido', 'No se pudo validar la respuesta de ITHub.');
+    $canje = oidc_canjear($code, (string)$est['nonce'], (string)$est['ver']);
+    if (isset($canje['error'])) {
+        oidc_error(400, 'Ingreso inválido', $canje['error'] === 'userinfo'
+            ? 'No se pudieron leer tus datos en ITHub.' : 'No se pudo validar la respuesta de ITHub.');
     }
-
-    $claims = oidc_http($c['issuer'] . '/oauth/userinfo', ['access_token' => $acc]);
-    $sub = (string)($claims['sub'] ?? '');
-    if ($sub === '' || $sub !== (string)($idc['sub'] ?? '')) {
-        oidc_error(400, 'Ingreso inválido', 'No se pudieron leer tus datos en ITHub.');
-    }
+    $claims = $canje['claims'];
+    $sub = $canje['sub'];
 
     iniciar_sesion(resolver_usuario_oidc($c['issuer'], $sub, $claims));
     redirigir('/');

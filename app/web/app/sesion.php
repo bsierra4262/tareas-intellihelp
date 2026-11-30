@@ -29,13 +29,14 @@ function sesion_secreto(): string {
     return $k;
 }
 
-/** Crea la sesión del usuario (fila en session + cookie). */
-function iniciar_sesion(array $u): void {
+/** Crea la sesión del usuario (fila en session + cookie si $cookie) y devuelve el token. */
+function iniciar_sesion(array $u, bool $cookie = true): string {
     $token = bin2hex(random_bytes(32));
     q('INSERT INTO session (id, user_id, access_token, remote_address, user_agent, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))',
         [nuevo_id(), $u['id'], hash('sha256', $token), ip_cliente(), substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 1000)]);
-    cookie_encolar(SESION_COOKIE, $token, time() + SESION_DURACION);
+    if ($cookie) { cookie_encolar(SESION_COOKIE, $token, time() + SESION_DURACION); }
+    return $token;
 }
 
 /** Cierra la sesión del token (deleted_at) y borra la cookie. */

@@ -21,6 +21,7 @@ require_once __DIR__ . '/api/comentarios.php';
 require_once __DIR__ . '/api/campos.php';
 require_once __DIR__ . '/api/notificaciones.php';
 require_once __DIR__ . '/api/webhooks.php';
+require_once __DIR__ . '/api/sistema.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -147,3 +148,17 @@ ruta('GET', '/api/webhooks', 'api_webhooks_index');
 ruta('POST', '/api/webhooks', 'api_webhook_crear');
 ruta('PATCH', '/api/webhooks/:id', 'api_webhook_actualizar');
 ruta('DELETE', '/api/webhooks/:id', 'api_webhook_borrar');
+
+// Bootstrap, términos, config y access tokens (las públicas están en RUTAS_PUBLICAS)
+ruta('GET', '/api/bootstrap', 'api_bootstrap');
+ruta('GET', '/api/terms', 'api_terminos');
+ruta('GET', '/api/config', 'api_config_ver');
+ruta('PATCH', '/api/config', 'api_config_actualizar');
+ruta('POST', '/api/config/test-smtp', 'api_config_probar_smtp');
+ruta('POST', '/api/access-tokens', 'api_token_crear');
+ruta('POST', '/api/access-tokens/exchange-with-oidc', 'api_token_canjear_oidc');
+ruta('POST', '/api/access-tokens/debug-oidc', 'api_token_debug_oidc');
+ruta('POST', '/api/access-tokens/accept-terms', 'api_token_aceptar_terminos');
+ruta('POST', '/api/access-tokens/revoke-pending-token', 'api_token_revocar_pendiente');
+ruta('DELETE', '/api/access-tokens/me', 'api_token_cerrar');
+ruta('PATCH', '/api/_internal/config', 'api_interno_config');
