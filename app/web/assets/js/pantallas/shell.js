@@ -1,5 +1,5 @@
 // Marco de la app: barra superior y panel lateral de espacios. El contenido de cada pantalla va en `contenido`.
-// Barra: plegar panel, marca, Espacios, buscador (`/`), crear (+), campana (Task 17), avatar con su menú.
+// Barra: plegar panel, marca, Espacios, buscador (`/`, con desplegable: buscar_barra.js), crear (+), campana (Task 17), avatar con su menú.
 // Lateral: Inicio y Mis tarjetas, Favoritos (estrellas) y cada espacio con sus tableros; `[` lo pliega
 // (en pantallas angostas es un cajón que se abre encima). El tablero abierto lleva aria-current="page".
 import { h, icono, vaciar } from '../nucleo/dom.js';
@@ -15,6 +15,7 @@ import { avisar } from '../nucleo/avisos.js';
 import { abrirMenu } from '../componentes/menu.js';
 import { abrirModal } from '../componentes/modal.js';
 import { avatar } from '../componentes/avatar.js';
+import { montarDesplegable } from './buscar_barra.js';
 
 const ANGOSTO = '(max-width: 800px)';
 const CLAVE_PLEGADO = 'tareas.lateralPlegado';
@@ -93,6 +94,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
       e.preventDefault();
       const q = campoBuscar.value.trim();
       if (q.length < 2) return;
+      desplegable.cerrar();
       cerrarBusquedaAngosta();
       navegar(`/buscar?q=${encodeURIComponent(q)}`);
     },
@@ -216,6 +218,9 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     barra.classList.remove('barra--buscando');
     botonBuscarAngosto.focus();
   }
+  // Antes del Esc de abajo: el primer Esc cierra el desplegable y recién el siguiente limpia el campo.
+  const desplegable = montarDesplegable({ campo: campoBuscar, ancla: formBuscar, store, alNavegar: cerrarBusquedaAngosta });
+  limpiar.push(() => desplegable.destruir());
   campoBuscar.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -440,6 +445,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     /** La ruta cambió: marca el activo y cierra el cajón. */
     marcarRuta(ruta) {
       rutaActual = ruta;
+      desplegable.cerrar();
       cerrarCajon({ devolverFoco: false });
       if (ruta.nombre !== 'buscar') campoBuscar.value = '';
       else campoBuscar.value = ruta.query.q ?? '';

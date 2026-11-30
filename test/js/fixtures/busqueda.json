@@ -1,0 +1,32 @@
+{
+  "items": {
+    "cards": [
+      {"id": "31", "createdAt": "2026-11-20T12:00:00.000Z", "updatedAt": "2026-11-30T10:00:00.000Z", "type": "project", "position": 131072, "name": "Pedir tres cotizaciones", "description": "Cotizar el café y la yerba con tres proveedores distintos", "dueDate": null, "isDueCompleted": null, "isClosed": false, "boardId": "10", "listId": "20", "isSubscribed": false},
+      {"id": "32", "createdAt": "2026-11-10T12:00:00.000Z", "updatedAt": "2026-11-25T10:00:00.000Z", "type": "project", "position": 65536, "name": "Cotización vieja de impresoras", "description": null, "dueDate": null, "isDueCompleted": null, "isClosed": false, "boardId": "10", "listId": "21", "isSubscribed": true},
+      {"id": "33", "createdAt": "2026-11-05T12:00:00.000Z", "updatedAt": "2026-11-20T10:00:00.000Z", "type": "project", "position": 65536, "name": "Cotizar seguro", "description": null, "dueDate": null, "isDueCompleted": null, "isClosed": false, "boardId": "11", "listId": "22", "isSubscribed": false},
+      {"id": "34", "createdAt": "2026-11-05T12:00:00.000Z", "updatedAt": "2026-11-19T10:00:00.000Z", "type": "project", "position": 65536, "name": "Sin tablero conocido", "description": null, "dueDate": null, "isDueCompleted": null, "isClosed": false, "boardId": "99", "listId": "98", "isSubscribed": false},
+      {"id": "35", "createdAt": "2026-11-05T12:00:00.000Z", "updatedAt": "2026-11-18T10:00:00.000Z", "type": "project", "position": 65536, "name": "Cotizar sin lista", "description": null, "dueDate": null, "isDueCompleted": null, "isClosed": false, "boardId": "10", "listId": "77", "isSubscribed": false}
+    ],
+    "boards": [
+      {"id": "10", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Compras", "projectId": "5"},
+      {"id": "12", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Cotizaciones 2027", "projectId": "6"},
+      {"id": "97", "createdAt": "2026-11-01T12:00:00.000Z", "updatedAt": null, "position": 65536, "name": "Cotizaciones fantasma", "projectId": "55"}
+    ]
+  },
+  "included": {
+    "lists": [
+      {"id": "20", "type": "active", "position": 131072, "name": "Por hacer", "color": null, "boardId": "10"},
+      {"id": "21", "type": "archive", "position": 65536, "name": "Archivo", "color": null, "boardId": "10"},
+      {"id": "22", "type": "closed", "position": 65536, "name": "Hecho", "color": null, "boardId": "11"}
+    ],
+    "boards": [
+      {"id": "10", "position": 65536, "name": "Compras", "projectId": "5"},
+      {"id": "11", "position": 131072, "name": "Cotizar y comprar", "projectId": "5"},
+      {"id": "12", "position": 65536, "name": "Cotizaciones 2027", "projectId": "6"}
+    ],
+    "projects": [
+      {"id": "5", "name": "Oficina", "description": null},
+      {"id": "6", "name": "Comercial", "description": null}
+    ]
+  }
+}
