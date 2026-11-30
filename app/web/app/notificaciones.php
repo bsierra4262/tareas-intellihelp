@@ -36,7 +36,7 @@ function suscriptores_board(string $boardId, ?string $excepto): array {
 
 /** Idioma del usuario, o el de la instalación si no eligió. */
 function idioma_de(?array $usuario): string {
-    return (string)(($usuario['language'] ?? null) ?: (config_app()['idioma_defecto'] ?? 'es-ES'));
+    return (string)(($usuario['language'] ?? null) ?: ((config_app()['idioma_defecto'] ?? '') ?: 'es-ES'));
 }
 
 /** Encola un correo. No tira: si falla, error_log. */

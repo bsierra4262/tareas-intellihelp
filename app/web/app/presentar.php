@@ -107,7 +107,7 @@ function presentar_usuario(array $fila, array $tipos, ?array $actual): array {
         'url' => "$base/user-avatars/{$av['uploadedFileId']}/original.{$av['extension']}",
         'thumbnailUrls' => ['cover180' => "$base/user-avatars/{$av['uploadedFileId']}/cover-180.{$av['extension']}"],
     ] : null;
-    $sal['language'] = ($fila['language'] ?? null) ?: ($cfg['idioma_defecto'] ?? 'es-ES');
+    $sal['language'] = ($fila['language'] ?? null) ?: (($cfg['idioma_defecto'] ?? '') ?: 'es-ES');
 
     if ($actual === null) { return $sal; }
     $esElMismo = (string)$actual['id'] === (string)$fila['id'];

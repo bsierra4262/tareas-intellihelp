@@ -53,6 +53,17 @@ foreach (['password', 'apiKeyHash', 'termsSignature', 'passwordChangedAt', 'apiK
 igual('7', $p['id'], 'presentar user: id texto');
 igual(true, $p['isSsoUser'], 'presentar user: booleano real');
 igual('es-ES', $p['language'], 'presentar user: language por defecto');
+// test_idioma_defecto_vacio: la clave vacía del config de ejemplo no pisa el es-ES.
+$cfgAntes = $GLOBALS['_config_app'] ?? null;
+$GLOBALS['_config_app'] = ['idioma_defecto' => ''];
+igual('es-ES', presentar('user_account', $u, $u)['language'], 'test_idioma_defecto_vacio: presentar da es-ES');
+igual('es-ES', idioma_de(['language' => null]), 'test_idioma_defecto_vacio: idioma_de da es-ES');
+$GLOBALS['_config_app'] = [];
+igual('es-ES', idioma_de(['language' => null]), 'test_idioma_defecto_vacio: sin la clave en la config tampoco avisa');
+igual('es-ES', presentar('user_account', $u, $u)['language'], 'test_idioma_defecto_vacio: presentar sin la clave');
+$GLOBALS['_config_app'] = ['idioma_defecto' => 'en-US'];
+igual('en-US', idioma_de(['language' => null]), 'test_idioma_defecto_vacio: con valor se respeta');
+if ($cfgAntes === null) { unset($GLOBALS['_config_app']); } else { $GLOBALS['_config_app'] = $cfgAntes; }
 ok(str_ends_with($p['avatar']['url'], '/user-avatars/abc/original.jpg'), 'presentar user: avatar.url');
 ok(str_ends_with($p['avatar']['thumbnailUrls']['cover180'], '/user-avatars/abc/cover-180.jpg'), 'presentar user: avatar.cover180');
 ok(array_key_exists('lockedFieldNames', $p) && array_key_exists('isDefaultAdmin', $p), 'presentar user: extras para el propio usuario');
