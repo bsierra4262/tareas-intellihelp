@@ -7,6 +7,8 @@
 //   (se perdieron cambios: recargar), alCambios(fn) → quitar (cada lote aplicado, con lo quitado)}
 // (la pantalla no importa main.js: así sus funciones puras se prueban en node).
 // Las que todavía no existen muestran una pantalla provisoria con el título.
+// /cards/:id no es una pantalla: el detalle (pantallas/tarjeta/detalle.js) se abre como modal sobre el tablero de
+// la tarjeta (se monta de fondo si no es el que ya está).
 import { configurarApi, pedir } from './nucleo/api.js';
 import { configurarDom, h, vaciar } from './nucleo/dom.js';
 import { iniciarIdioma, t } from './nucleo/i18n.js';
@@ -52,6 +54,9 @@ let shell = null;
 let desmontarPantalla = null;
 let turno = 0; // descarta pantallas que terminan de cargar después de otra navegación
 let primeraRuta = true;
+let rutaMontada = null; // la pantalla montada (para /cards/:id, el tablero de la tarjeta)
+let rutaAnterior = null; // la ruta que se mostró antes (para saber si se llegó a una tarjeta desde su tablero)
+let detalleTarjeta = null; // pantallas/tarjeta/detalle.js, cargado la primera vez que se abre una tarjeta
 let estadoCarga = 'cargando';
 const oyentesCarga = new Set();
 // Refresco en vivo (ruling P4): un solo sondeo; el del tablero abierto o el general. `claveSondeo` = su board o ''.
@@ -189,8 +194,69 @@ function montarProvisoria(contenedor, ruta) {
   return store.suscribir(() => { titulo.textContent = tituloProvisorio(ruta); });
 }
 
+/** Misma pantalla de fondo (mismo nombre, id y query): al abrir o cerrar una tarjeta no se vuelve a montar. */
+function mismaPantalla(a, b) {
+  return !!a && !!b && a.nombre === b.nombre && a.params.id === b.params.id
+    && new URLSearchParams(a.query).toString() === new URLSearchParams(b.query).toString();
+}
+
+/**
+ * /cards/:id: la pantalla de fondo es el tablero de la tarjeta (con la vista que ya estaba, si es el mismo).
+ * Devuelve la ruta de fondo, o null si otra navegación ganó mientras se buscaba la tarjeta.
+ */
+async function fondoDeTarjeta(ruta, mio) {
+  let boardId = null;
+  try {
+    detalleTarjeta ??= await import('./pantallas/tarjeta/detalle.js');
+    boardId = await detalleTarjeta.tableroDeTarjeta(ruta.params.id, store);
+  } catch (e) {
+    console.error(e);
+    if (mio === turno) avisar(t('error.generico'), { tipo: 'error' });
+  }
+  if (mio !== turno) return null;
+  if (!boardId) {
+    avisar(t('detalle.noEncontrada'), { tipo: 'error' });
+    return { nombre: 'noEncontrada', params: {}, query: {} };
+  }
+  const query = rutaMontada?.nombre === 'tablero' && rutaMontada.params.id === boardId ? rutaMontada.query : {};
+  return { nombre: 'tablero', params: { id: boardId }, query };
+}
+
 async function mostrar(ruta) {
   const mio = ++turno;
+  const anterior = rutaAnterior;
+  rutaAnterior = ruta;
+  let fondo = ruta;
+  if (ruta.nombre === 'tarjeta') {
+    fondo = await fondoDeTarjeta(ruta, mio);
+    if (!fondo) return;
+  }
+  const conTarjeta = ruta.nombre === 'tarjeta' && fondo.nombre === 'tablero';
+  // Abrir o cerrar una tarjeta sobre el mismo tablero no lo vuelve a montar (quedan el scroll y el foco).
+  if ((conTarjeta || anterior?.nombre === 'tarjeta') && mismaPantalla(fondo, rutaMontada)) {
+    mostrarDetalle(ruta, fondo, anterior);
+    return;
+  }
+  detalleTarjeta?.mostrarTarjeta(null);
+  await montarPantalla(fondo, mio);
+  if (mio === turno) mostrarDetalle(ruta, fondo, anterior);
+}
+
+/** Abre (o cierra, si la ruta no es de tarjeta) el detalle sobre el tablero de fondo. */
+function mostrarDetalle(ruta, fondo, anterior) {
+  if (ruta.nombre !== 'tarjeta' || fondo.nombre !== 'tablero') {
+    detalleTarjeta?.mostrarTarjeta(null);
+    return;
+  }
+  detalleTarjeta.mostrarTarjeta(ruta.params.id, contexto, {
+    // Se llegó desde ese mismo tablero: cerrar = atrás. Si se entró directo, cerrar reemplaza la URL.
+    volverAtras: anterior?.nombre === 'tablero' && anterior.params.id === fondo.params.id,
+    reemplazar: anterior === null,
+  });
+}
+
+async function montarPantalla(ruta, mio) {
+  rutaMontada = ruta;
   try { desmontarPantalla?.(); } catch (e) { console.error(e); }
   desmontarPantalla = null;
   activarAmbito('global');
@@ -245,6 +311,9 @@ function rutaActual() {
 function montarTodo() {
   shell?.destruir();
   turno++;
+  detalleTarjeta?.mostrarTarjeta(null); // con el idioma nuevo se vuelve a abrir (mostrar)
+  rutaMontada = null;
+  rutaAnterior = null;
   try { desmontarPantalla?.(); } catch (e) { console.error(e); }
   desmontarPantalla = null;
   shell = montarShell(document.getElementById('app'), {
@@ -282,8 +351,9 @@ function iniciar() {
   document.addEventListener('click', interceptarEnlaces);
   montarTodo();
   alCambiarRuta(mostrar);
-  // Fuera de un tablero la base se carga al tener el cursor de /changes (sondearPara); en un tablero, ya.
-  if (claveSondeo) cargarBase();
+  // Fuera de un tablero la base se carga al tener el cursor de /changes (sondearPara); en un tablero, ya. Una tarjeta
+  // (/cards/:id) va sobre su tablero, que se sabe recién después de pedirla: la base también se carga ya.
+  if (claveSondeo || rutaActual().nombre === 'tarjeta') cargarBase();
 }
 
 iniciar();
