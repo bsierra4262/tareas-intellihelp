@@ -8,23 +8,24 @@ declare(strict_types=1);
 /**
  * Ruta del archivo de config de la app. Orden:
  *  1. $TAREAS_CONFIG (lo usan los tests y los scripts de línea de comandos);
- *  2. app/server-config/config.php (desarrollo local);
- *  3. en Hostinger: <home>/tareas_config/<carpeta del sitio>.php, o config.php
- *     en esa misma carpeta. Así la config vive FUERA de public_html (mismo criterio
- *     que el CRM). El home se saca de la ruta del código (.../<home>/domains/...).
+ *  2. en Hostinger (el código está bajo .../domains/...): <home>/tareas_config/<carpeta del sitio>.php,
+ *     FUERA de public_html (mismo criterio que el CRM); no hay otro respaldo compartido;
+ *  3. fuera de Hostinger: app/server-config/config.php (desarrollo local).
  */
 function ruta_config(): string {
     $env = getenv('TAREAS_CONFIG');
-    if ($env) { return $env; }
-    $local = __DIR__ . '/../../server-config/config.php';
-    if (is_file($local)) { return $local; }
-    $codigo = str_replace(chr(92), '/', __DIR__);
+    return $env ? $env : ruta_config_de(__DIR__);
+}
+
+/** Parte pura de ruta_config(): la config que corresponde al código ubicado en $dir (app/web/app). */
+function ruta_config_de(string $dir): string {
+    // En Hostinger (.../domains/...) manda la config de FUERA de public_html, una por carpeta del sitio
+    // (así pruebas y producción no se pisan y nunca se cae a una config ajena).
+    $codigo = str_replace(chr(92), '/', $dir);
     if (preg_match('#^(.*?)/domains/.+/public_html/(?:[^/]+/)*?([^/]+)/app$#', $codigo, $m)) {
-        foreach ([$m[1] . '/tareas_config/' . $m[2] . '.php', $m[1] . '/tareas_config/config.php'] as $c) {
-            if (is_file($c)) { return $c; }
-        }
+        return $m[1] . '/tareas_config/' . $m[2] . '.php';   // si no existe, quien llama decide
     }
-    return $local;   // no existe: quien llama decide qué hacer
+    return $dir . '/../../server-config/config.php';   // desarrollo local (puede no existir)
 }
 
 /** Lee la config de la app (ver ruta_config()). */

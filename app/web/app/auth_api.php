@@ -14,6 +14,8 @@ require_once __DIR__ . '/sesion.php';
 
 const AUTH_MAX_FALLAS = 20;      // fallas permitidas por IP...
 const AUTH_VENTANA_MIN = 10;     // ...dentro de esta ventana (minutos)
+const USO_RETENCION_DIAS = 90;   // api_uso guarda esta cantidad de días
+const USO_PURGA_UNA_DE = 100;    // se purga en 1 de cada N llamadas registradas
 
 /** IP del cliente. Hostinger no pone proxy delante que haya que creer: sólo REMOTE_ADDR. */
 function ip_cliente(): string {
@@ -54,7 +56,8 @@ function auth_bearer_del_request(): ?string {
  * Usuario que llama a la API (fila de user_account) o corta con 401/429.
  * - IP con demasiadas fallas: 429 antes de mirar nada (corta la fuerza bruta aunque venga una clave buena).
  * - Credencial presente pero mala: cuenta como falla. Sin credenciales: 401 sin contar.
- * - Cada autenticación válida deja una fila en api_uso.
+ * - Cada autenticación válida por API key o Bearer deja una fila en api_uso (la cookie del navegador no:
+ *   es la web, no el bot), y de vez en cuando se purgan las viejas.
  */
 function usuario_api(): array {
     $ip = ip_cliente();
@@ -99,7 +102,15 @@ function usuario_api(): array {
         error_api(401, 'E_UNAUTHORIZED', 'Access token is missing, invalid or expired');
     }
 
-    $ruta = substr((string)preg_split('/[?#]/', (string)($_SERVER['REQUEST_URI'] ?? ''), 2)[0], 0, 255);
-    q('INSERT INTO api_uso (user_id, ip, ruta, ts) VALUES (?, ?, ?, UTC_TIMESTAMP(3))', [$usuario['id'], $ip, $ruta]);
+    if (!$porCookie) {
+        $ruta = substr((string)preg_split('/[?#]/', (string)($_SERVER['REQUEST_URI'] ?? ''), 2)[0], 0, 255);
+        q('INSERT INTO api_uso (user_id, ip, ruta, ts) VALUES (?, ?, ?, UTC_TIMESTAMP(3))', [$usuario['id'], $ip, $ruta]);
+        if (random_int(1, USO_PURGA_UNA_DE) === 1) { purgar_api_uso(); }
+    }
     return $usuario;
+}
+
+/** Borra de api_uso lo anterior a USO_RETENCION_DIAS. Devuelve cuántas filas borró. */
+function purgar_api_uso(): int {
+    return q('DELETE FROM api_uso WHERE ts < UTC_TIMESTAMP(3) - INTERVAL ' . USO_RETENCION_DIAS . ' DAY')->rowCount();
 }

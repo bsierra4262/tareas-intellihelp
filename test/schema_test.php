@@ -46,8 +46,9 @@ ok($fallo, 'test_cargar_script_levanta_error: falla en una sentencia posterior a
 // La base que vacían los tests: solo nombres de pruebas (nunca la de datos migrados).
 ok(test_db_nombre_valido('tareas_test') && test_db_nombre_valido('u566451014_tareas_te') && test_db_nombre_valido('x_test'), 'test_db: acepta bases de pruebas');
 ok(!test_db_nombre_valido('u566451014_tareas_pr') && !test_db_nombre_valido('tareas') && !test_db_nombre_valido('planka'), 'test_db: rechaza bases que no son de pruebas');
+$nombreAntes = getenv('TAREAS_TEST_DB_NAME');   // se restaura al terminar
 putenv('TAREAS_TEST_DB_NAME=u566451014_tareas_pr');
 $rechazo = false;
 try { test_db(); } catch (RuntimeException $e) { $rechazo = str_contains($e->getMessage(), 'Me niego'); }
-putenv('TAREAS_TEST_DB_NAME');
+putenv($nombreAntes === false ? 'TAREAS_TEST_DB_NAME' : "TAREAS_TEST_DB_NAME=$nombreAntes");
 ok($rechazo, 'test_db: se niega a vaciar la base de pruebas migrada');

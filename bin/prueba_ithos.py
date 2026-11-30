@@ -78,8 +78,9 @@ def main() -> None:
     ap.add_argument("--resolver", action="append", default=[], metavar="HOST=IP",
                     help="fuerza la IP de un host (si el DNS local todavia no lo conoce)")
     a = ap.parse_args()
-    if not a.comparar_con.startswith("https://"):
-        sys.exit("--comparar-con tiene que ser https:// (la API key viaja en el header).")
+    for opcion, valor in (("--url", a.url), ("--comparar-con", a.comparar_con)):
+        if not valor.startswith("https://"):
+            sys.exit(f"{opcion} tiene que ser https:// (la API key viaja en el header).")
 
     if a.resolver:
         fijos = dict(r.split("=", 1) for r in a.resolver)
@@ -171,7 +172,7 @@ def main() -> None:
             dif = {k: (mio.get(k), vivo.get(k)) for k in sorted(set(mio) | set(vivo)) if mio.get(k) != vivo.get(k)}
             print(f"  [DIF] (nuevo, vivo): {json.dumps(dif, ensure_ascii=False)}")
             print("        Planka vivo puede haber cambiado despues del dump: revisar si es actividad nueva.")
-    except PlankaError as e:
+    except Exception as e:  # noqa: BLE001  (PlankaError, red caida o JSON roto: el resumen tiene que salir igual)
         RESULTADOS.append(("comparacion de board", False, str(e)))
         print(f"  [XX] {e}")
 

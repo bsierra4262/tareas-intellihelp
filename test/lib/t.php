@@ -31,6 +31,10 @@ function igual(mixed $esperado, mixed $real, string $nombre): void {
     echo '       obtenido: ' . var_export($real, true) . "\n";
 }
 
+function test_db_nombre_valido(string $nombre): bool {
+    return $nombre === 'tareas_test' || (bool)preg_match('/_(te|test)$/', $nombre);
+}
+
 /**
  * Conexión a la base de pruebas `tareas_test` de la MariaDB local
  * (127.0.0.1:3307, root sin clave; ver bin/mariadb-dev.ps1).
@@ -38,10 +42,6 @@ function igual(mixed $esperado, mixed $real, string $nombre): void {
  * Si no hay servidor o falta pdo_mysql NO saltea: tira una excepción clara,
  * así la falla se ve en la corrida y no pasa por verde sin probar nada.
  */
-function test_db_nombre_valido(string $nombre): bool {
-    return $nombre === 'tareas_test' || (bool)preg_match('/_(te|test)$/', $nombre);
-}
-
 function test_db(): PDO {
     if (!extension_loaded('pdo_mysql')) {
         throw new RuntimeException('Falta la extensión pdo_mysql. Corré los tests con bin/test.sh (ver README).');
@@ -57,7 +57,7 @@ function test_db(): PDO {
     $propia = $user !== 'root';
     // Guarda: a esta base se le borra TODO. Solo nombres de pruebas, nunca la migrada.
     if (!test_db_nombre_valido($nombre)) {
-        throw new RuntimeException("Me niego a vaciar la base «$nombre»: el nombre tiene que terminar en _te o _test (o ser tareas_test).");
+        throw new RuntimeException("Me niego a vaciar la base «{$nombre}»: el nombre tiene que terminar en _te o _test (o ser tareas_test).");
     }
     try {
         $pdo = new PDO("mysql:host=$host;port=$port;charset=utf8mb4" . ($propia ? ";dbname=$nombre" : ''), $user, $pass, [

@@ -12,8 +12,6 @@ require_once __DIR__ . '/../acciones.php';
 //  crear, editar y mover (de lista y de board), con el registro de actividad.
 // ============================================================
 
-const LISTAS_FINITAS_TARJETA = ['active', 'closed'];   // las que llevan posición (archive y trash no)
-
 /** Datos de lista que van dentro de `data` de las acciones. */
 function lista_para_accion(array $l): array {
     return ['id' => (string)$l['id'], 'type' => $l['type'], 'name' => $l['name']];
@@ -47,7 +45,7 @@ function api_tarjeta_crear(array $params): never {
     ['list' => $lista, 'board' => $board] = $camino;
     exigir_editor($u, (string)$board['id'], 'List not found');
 
-    $finita = in_array($lista['type'], LISTAS_FINITAS_TARJETA, true);
+    $finita = in_array($lista['type'], LISTAS_FINITAS, true);
     if ($finita && !array_key_exists('position', $in)) { error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Position must be present'); }
 
     $cardId = nuevo_id();
@@ -132,7 +130,7 @@ function api_tarjeta_actualizar(array $params): never {
     }
 
     $destino = $listaNueva ?? $lista;
-    $finita = in_array($destino['type'], LISTAS_FINITAS_TARJETA, true);
+    $finita = in_array($destino['type'], LISTAS_FINITAS, true);
     if ($finita && $listaNueva !== null && !array_key_exists('position', $in)) {
         error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Position must be present');
     }

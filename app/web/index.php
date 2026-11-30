@@ -7,6 +7,10 @@ declare(strict_types=1);
 //  Las rutas se registran desde app/web/app/rutas.php (se arma en tareas siguientes).
 // ============================================================
 
+// Antes que nada: ni un warning puede imprimirse antes del JSON (ver errores.php).
+require __DIR__ . '/app/errores.php';
+instalar_manejo_errores();
+
 require __DIR__ . '/app/bootstrap.php';
 
 $rutas = __DIR__ . '/app/rutas.php';

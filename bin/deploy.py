@@ -300,17 +300,17 @@ def mkdirs(sftp, ruta: str) -> None:
             sftp.mkdir(acumulado)
 
 
-def subir_arbol(sftp, origen: Path, destino: str) -> int:
-    """Sube un directorio completo (salvo lo de EXCLUIR). Devuelve la
-    cantidad de archivos subidos."""
+def subir_arbol(sftp, origen: Path, destino: str, extra: tuple = ()) -> int:
+    """Sube un directorio completo (salvo lo de EXCLUIR y los nombres de `extra`).
+    Devuelve la cantidad de archivos subidos."""
     n = 0
     mkdirs(sftp, destino)
     for item in sorted(origen.iterdir()):
-        if excluido(item.name):
+        if excluido(item.name) or item.name in extra:
             continue
         remoto = posixpath.join(destino, item.name)
         if item.is_dir():
-            n += subir_arbol(sftp, item, remoto)
+            n += subir_arbol(sftp, item, remoto, extra)
         else:
             sftp.put(str(item), remoto)
             n += 1
@@ -481,13 +481,20 @@ def cmd_test(cli) -> None:
         sys.exit("La base de tests no puede ser la de pruebas: los tests vacian todas las tablas.")
     remoto = f"{HOME}/tareas_test_{DESTINO}"
     sftp = cli.open_sftp()
-    n = subir_arbol(sftp, RAIZ / "test", remoto + "/test")
+    # test/contrato/grabado/ tiene nombres y correos reales de Planka: NUNCA sube al servidor.
+    n = subir_arbol(sftp, RAIZ / "test", remoto + "/test", extra=("grabado",))
     n += subir_arbol(sftp, RAIZ / "app" / "web", remoto + "/app/web")
     n += subir_arbol(sftp, RAIZ / "app" / "db", remoto + "/app/db")
     mkdirs(sftp, remoto + "/bin")
     for nombre in ("migrar_planka.php", "generar_meta_presentar.php"):
         sftp.put(str(RAIZ / "bin" / nombre), f"{remoto}/bin/{nombre}")
     sftp.close()
+    # Si una version vieja del comando la subio, se borra (y se verifica que no quede).
+    grabado = shlex.quote(f"{remoto}/test/contrato/grabado")
+    ejecutar(cli, f"rm -rf {grabado}", silencioso=True)
+    _, quedo = ejecutar(cli, f"test -e {grabado} && echo QUEDA || echo OK", silencioso=True)
+    if "QUEDA" in quedo:
+        sys.exit("No pude borrar test/contrato/grabado del servidor.")
     print(f"{n + 2} archivos subidos.\n")
     # La clave viaja en un archivo 600 que se lee con `.` (no en la linea de
     # comandos, que en un hosting compartido ven los demas procesos).

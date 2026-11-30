@@ -18,7 +18,7 @@ require_once __DIR__ . '/respuesta.php';
 
 /** Registra una ruta. $metodo en mayúsculas ('GET', 'POST', ...). */
 function ruta(string $metodo, string $patron, callable $h): void {
-    $GLOBALS['_rutas'][] = [strtoupper($metodo), router_compilar($patron), $h];
+    $GLOBALS['_rutas'][] = [strtoupper($metodo), router_compilar($patron), $h, $patron];   // el patrón queda para los tests
 }
 
 /** Para tests: borra las rutas registradas. */

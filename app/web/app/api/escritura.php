@@ -21,6 +21,22 @@ function en_transaccion(callable $f): mixed {
     }
 }
 
+/**
+ * Corre $f; si la base rechaza por clave duplicada (SQLSTATE 23000, código 1062) responde 409 con $mensaje.
+ * Cubre la carrera de las membresías: dos pedidos pasan juntos la verificación previa y el segundo
+ * choca contra el UNIQUE; tiene que dar el mismo 409 que la verificación, no un 500.
+ */
+function o_409_si_duplicado(callable $f, string $mensaje): mixed {
+    try {
+        return $f();
+    } catch (PDOException $e) {
+        if (($e->errorInfo[0] ?? '') === '23000' && (int)($e->errorInfo[1] ?? 0) === 1062) {
+            error_api(409, 'E_CONFLICT', $mensaje);
+        }
+        throw $e;
+    }
+}
+
 /** Valor listo para un parámetro PDO. */
 function valor_db(mixed $v): mixed {
     return is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : (is_bool($v) ? (int)$v : $v);
@@ -60,6 +76,9 @@ function ids_en(string $tabla, string $columna, array $ids): array {
     return array_map('strval', array_column(
         q("SELECT id FROM `$tabla` WHERE `$columna` IN (" . marcas(count($ids)) . ')', array_values($ids))->fetchAll(), 'id'));
 }
+
+// Listas con posición (kanban): las únicas que llevan tarjetas ordenadas. archive y trash no.
+const LISTAS_FINITAS = ['active', 'closed'];
 
 const POSICION_SALTO = 16384;       // 2 ** 14
 const POSICION_MIN_SALTO = 0.125;

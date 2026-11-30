@@ -10,14 +10,13 @@ require_once __DIR__ . '/../validar.php';
 //  Sólo se crean/editan listas kanban (active y closed); archive y trash las crea el board.
 // ============================================================
 
-const LISTAS_KANBAN = ['active', 'closed'];
 const COLORES_LISTA = ['berry-red', 'pumpkin-orange', 'lagoon-blue', 'pink-tulip', 'light-mud',
     'orange-peel', 'bright-moss', 'antique-blue', 'dark-granite', 'turquoise-sea'];
 
 /** Listas kanban del board (por position, id), sin la $excepto. */
 function listas_kanban(string $boardId, ?string $excepto = null): array {
     $filas = filas_en('list', 'board_id', [$boardId], 'position, id');
-    return array_values(array_filter($filas, fn($l) => in_array($l['type'], LISTAS_KANBAN, true) && (string)$l['id'] !== $excepto));
+    return array_values(array_filter($filas, fn($l) => in_array($l['type'], LISTAS_FINITAS, true) && (string)$l['id'] !== $excepto));
 }
 
 /** POST /api/boards/:boardId/lists. El color del request se ignora al crear (Planka no lo toma). */
@@ -25,7 +24,7 @@ function api_lista_crear(array $params): never {
     $u = usuario_api();
     $in = leer_entrada($params, [
         'boardId' => ['tipo' => 'id', 'requerido' => true],
-        'type' => ['en' => LISTAS_KANBAN, 'requerido' => true],
+        'type' => ['en' => LISTAS_FINITAS, 'requerido' => true],
         'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
         'name' => ['max' => 128, 'requerido' => true],
     ]);
@@ -51,7 +50,7 @@ function api_lista_actualizar(array $params): never {
     $u = usuario_api();
     $in = leer_entrada($params, [
         'id' => ['tipo' => 'id', 'requerido' => true],
-        'type' => ['en' => LISTAS_KANBAN],
+        'type' => ['en' => LISTAS_FINITAS],
         'position' => ['tipo' => 'number', 'min' => 0],
         'name' => ['noVacio' => true, 'max' => 128],
         'color' => ['en' => COLORES_LISTA, 'nulo' => true],
@@ -61,7 +60,7 @@ function api_lista_actualizar(array $params): never {
     $lista = $camino['list'];
     $m = membresia_board((string)$u['id'], (string)$lista['board_id']);
     if ($m === null) { error_api(404, 'E_NOT_FOUND', 'List not found'); }
-    if (!in_array($lista['type'], LISTAS_KANBAN, true) || $m['role'] !== 'editor') {
+    if (!in_array($lista['type'], LISTAS_FINITAS, true) || $m['role'] !== 'editor') {
         error_api(403, 'E_FORBIDDEN', 'Not enough rights');
     }
 

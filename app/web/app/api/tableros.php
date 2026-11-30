@@ -13,7 +13,6 @@ require_once __DIR__ . '/tarjetas.php';
 //  Sólo trae tarjetas de listas finitas (active/closed); las de archive/trash no.
 // ============================================================
 
-const LISTAS_FINITAS = ['active', 'closed'];
 
 function api_tablero_ver(array $params): never {
     $u = usuario_api();

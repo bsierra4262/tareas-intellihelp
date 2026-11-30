@@ -71,6 +71,18 @@ function oidc_rol(array $claims): ?string {
     return null;
 }
 
+/**
+ * Chequeos del id_token (sin firma): iss igual al issuer sin importar la barra final, aud string o lista
+ * que incluya el client_id, y exp (si viene) no vencido, con 60 s de tolerancia de reloj.
+ */
+function oidc_id_token_valido(array $idc, string $issuer, string $clientId): bool {
+    if (rtrim((string)($idc['iss'] ?? ''), '/') !== rtrim($issuer, '/')) { return false; }
+    $aud = $idc['aud'] ?? null;
+    if (!(is_string($aud) ? $aud === $clientId : (is_array($aud) && in_array($clientId, $aud, true)))) { return false; }
+    if (array_key_exists('exp', $idc) && (!is_numeric($idc['exp']) || (float)$idc['exp'] < time() - 60)) { return false; }
+    return true;
+}
+
 /** Corta con una página de error. */
 function oidc_error(int $status, string $titulo, string $detalle): never {
     pagina($status, pagina_html($titulo, '<h1>' . h($titulo) . '</h1><p>' . h($detalle)
@@ -79,16 +91,26 @@ function oidc_error(int $status, string $titulo, string $detalle): never {
 
 /**
  * Resuelve (y crea o sincroniza) el usuario de un ingreso OIDC. Corta con 403 si no
- * tiene ningún rol mapeado y con 400 si faltan sub, email o nombre.
+ * tiene ningún rol mapeado, con 403 si el correo no viene verificado y con 400 si faltan sub, email o nombre.
  * Orden (como Planka): vínculo (issuer, sub) -> email sin importar mayúsculas (crea el
  * vínculo) -> usuario nuevo con is_sso_user=1. En cada ingreso actualiza nombre, email
  * (si no es de otro), is_sso_user, is_deactivated=0 y rol (salvo el admin por defecto).
  */
 function resolver_usuario_oidc(string $issuer, string $sub, array $claims): array {
     $email = trim((string)($claims['email'] ?? ''));
+    // Nombre: name -> preferred_username -> parte local del correo (ITHub manda name; esto es por si falta).
     $nombre = trim((string)($claims['name'] ?? ''));
+    if ($nombre === '') { $nombre = trim((string)($claims['preferred_username'] ?? '')); }
+    if ($nombre === '' && str_contains($email, '@')) { $nombre = trim(explode('@', $email, 2)[0]); }
     if ($sub === '' || $email === '' || $nombre === '') {
         oidc_error(400, 'Faltan datos', 'ITHub no mandó el identificador, el correo o el nombre.');
+    }
+    // El correo se usa para enlazar con un usuario existente y para crear uno nuevo, así que tiene que
+    // venir verificado. ITHub (ithub-portal, oidc_claims_usuario) siempre manda email_verified = true: sus
+    // correos son de Google Workspace, ya verificados al ingresar a ITHub. Se exige el claim igual, por si
+    // algún día cambia el proveedor.
+    if (($claims['email_verified'] ?? null) !== true) {
+        oidc_error(403, 'Correo sin verificar', 'ITHub no confirmó que tu correo esté verificado.');
     }
     $rol = oidc_rol($claims);
     if ($rol === null) {
@@ -169,11 +191,11 @@ function web_oidc_callback(array $p = []): void {
     ]);
     $acc = (string)($tok['access_token'] ?? '');
     $idt = explode('.', (string)($tok['id_token'] ?? ''));
-    // El id_token llega directo de ITHub por TLS: no se verifica la firma, sí iss, aud y nonce.
+    // El id_token llega directo de ITHub por TLS: no se verifica la firma, sí iss, aud, exp y nonce.
     $idc = count($idt) === 3 ? json_decode(b64url_dec($idt[1]), true) : null;
     if ($acc === '' || !is_array($idc)
         || !hash_equals((string)$est['nonce'], (string)($idc['nonce'] ?? ''))
-        || ($idc['iss'] ?? '') !== $c['issuer'] || ($idc['aud'] ?? '') !== $c['client_id']) {
+        || !oidc_id_token_valido($idc, $c['issuer'], (string)$c['client_id'])) {
         oidc_error(400, 'Ingreso inválido', 'No se pudo validar la respuesta de ITHub.');
     }
 

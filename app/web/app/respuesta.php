@@ -28,7 +28,10 @@ function error_api(int $status, string $code, string $msg): never {
 function emitir_respuesta(RespuestaApi $r): void {
     http_response_code($r->status);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($r->cuerpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    // UTF-8 inválido se reemplaza (U+FFFD) en vez de devolver false y dejar el cuerpo vacío.
+    echo json_encode($r->cuerpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 // ============================================================
