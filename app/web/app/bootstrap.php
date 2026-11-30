@@ -21,7 +21,7 @@ function config_app(): array {
     static $cfg = null;
     if (isset($GLOBALS['_config_app'])) { return $GLOBALS['_config_app']; }   // inyectada por los tests
     if ($cfg === null) {
-        $ruta = getenv('TAREAS_CONFIG') ?: __DIR__ . '/../../server-config/config.php';
+        $ruta = ruta_config();
         $cfg = is_file($ruta) ? (require $ruta) : [];
     }
     return $cfg;

@@ -5,3 +5,4 @@ bin/deploy.local.json
 test/contrato/grabado/
 *.sql.local
 datos/
+__pycache__/

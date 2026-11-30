@@ -13,7 +13,7 @@ $planka = ['action','attachment','background_image','base_custom_field_group','b
     'user_account','webhook'];
 $propias = ['id_secuencia', 'api_falla', 'api_uso'];
 
-$hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'tareas_test'")
+$hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
     ->fetchAll(PDO::FETCH_COLUMN);
 sort($hay);
 $esperadas = array_merge($planka, $propias);

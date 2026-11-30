@@ -44,17 +44,32 @@ function test_db(): PDO {
     }
     $host = getenv('TAREAS_TEST_DB_HOST') ?: '127.0.0.1';
     $port = getenv('TAREAS_TEST_DB_PORT') ?: '3307';
+    // Local: root sin clave sobre `tareas_test`, que se recrea entera. En el hosting
+    // (no hay root ni CREATE DATABASE) se pasa TAREAS_TEST_DB_USER/PASS/NAME: se usa esa
+    // base, que tiene que ser SOLO de pruebas porque se le borran todas las tablas.
+    $user = getenv('TAREAS_TEST_DB_USER') ?: 'root';
+    $pass = getenv('TAREAS_TEST_DB_PASS') ?: '';
+    $nombre = getenv('TAREAS_TEST_DB_NAME') ?: 'tareas_test';
+    $propia = $user !== 'root';
     try {
-        $pdo = new PDO("mysql:host=$host;port=$port;charset=utf8mb4", 'root', '', [
+        $pdo = new PDO("mysql:host=$host;port=$port;charset=utf8mb4" . ($propia ? ";dbname=$nombre" : ''), $user, $pass, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
     } catch (PDOException $e) {
         throw new RuntimeException("No hay MariaDB en $host:$port. Levantala con: powershell -File bin/mariadb-dev.ps1 start (" . $e->getMessage() . ')');
     }
-    $pdo->exec('DROP DATABASE IF EXISTS tareas_test');
-    $pdo->exec('CREATE DATABASE tareas_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-    $pdo->exec('USE tareas_test');
+    if ($propia) {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        foreach ($pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM) as $t) {
+            $pdo->exec(($t[1] === 'VIEW' ? 'DROP VIEW `' : 'DROP TABLE `') . $t[0] . '`');
+        }
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+    } else {
+        $pdo->exec("DROP DATABASE IF EXISTS `$nombre`");
+        $pdo->exec("CREATE DATABASE `$nombre` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $pdo->exec("USE `$nombre`");
+    }
     $schema = __DIR__ . '/../../app/db/schema.sql';
     if (is_file($schema)) {
         // Sentencia por sentencia: un exec() multi-sentencia ignora errores después de la primera.

@@ -5,9 +5,31 @@ declare(strict_types=1);
 //  Acceso a MariaDB: db(), q(), q1(), qv() y carga de scripts SQL.
 // ============================================================
 
-/** Lee la config de la app: $TAREAS_CONFIG si está, si no app/server-config/config.php. */
+/**
+ * Ruta del archivo de config de la app. Orden:
+ *  1. $TAREAS_CONFIG (lo usan los tests y los scripts de línea de comandos);
+ *  2. app/server-config/config.php (desarrollo local);
+ *  3. en Hostinger: <home>/tareas_config/<carpeta del sitio>.php, o config.php
+ *     en esa misma carpeta. Así la config vive FUERA de public_html (mismo criterio
+ *     que el CRM). El home se saca de la ruta del código (.../<home>/domains/...).
+ */
+function ruta_config(): string {
+    $env = getenv('TAREAS_CONFIG');
+    if ($env) { return $env; }
+    $local = __DIR__ . '/../../server-config/config.php';
+    if (is_file($local)) { return $local; }
+    $codigo = str_replace(chr(92), '/', __DIR__);
+    if (preg_match('#^(.*?)/domains/.+/public_html/(?:[^/]+/)*?([^/]+)/app$#', $codigo, $m)) {
+        foreach ([$m[1] . '/tareas_config/' . $m[2] . '.php', $m[1] . '/tareas_config/config.php'] as $c) {
+            if (is_file($c)) { return $c; }
+        }
+    }
+    return $local;   // no existe: quien llama decide qué hacer
+}
+
+/** Lee la config de la app (ver ruta_config()). */
 function db_config(): array {
-    $ruta = getenv('TAREAS_CONFIG') ?: __DIR__ . '/../../server-config/config.php';
+    $ruta = ruta_config();
     if (!is_file($ruta)) {
         throw new RuntimeException("No encuentro la config de la app en $ruta");
     }
