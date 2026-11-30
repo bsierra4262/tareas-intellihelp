@@ -20,6 +20,7 @@ import { indiceTablero, alCambiarEtiquetas, etiquetasExpandidas } from './tarjet
 import { crearColumna, editarEnLugar, idTemporal, esTemporal, mensajeError } from './lista.js';
 import { alternarEstrella } from '../inicio.js';
 import { activarArrastre } from './arrastre.js';
+import { registrarAtajosMini } from '../tarjeta/acciones.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -451,6 +452,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   }
   marcarEtiquetas(etiquetasExpandidas());
   quitar.push(alCambiarEtiquetas(marcarEtiquetas));
+  quitar.push(registrarAtajosMini(lienzo, store));
   // Si la base falló, reintentar desde el marco también vuelve a calcular permisos.
   quitar.push(alCambiarCarga(() => { if (estadoCarga === 'listo') pintar(); }));
 

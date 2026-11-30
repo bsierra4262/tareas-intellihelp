@@ -1,0 +1,37 @@
+/* Acciones de la tarjeta (Task 12): cronómetro en el detalle y diálogos Copiar / Mover. */
+
+/* ---------- cronómetro ---------- */
+.cronometro { gap: .5rem; }
+.cronometro > .icono { width: 16px; height: 16px; color: var(--texto-2); }
+.cronometro__tiempo {
+  min-width: 4.5ch;
+  font-family: var(--fuente-titulos);
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--texto);
+}
+.cronometro__controles { display: inline-flex; gap: .25rem; }
+.cronometro__boton {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+}
+.cronometro__boton:hover { background: var(--borde-fuerte); }
+.cronometro__boton .icono { width: 16px; height: 16px; }
+@media (pointer: coarse) { .cronometro__boton { width: 40px; height: 40px; } }
+
+/* ---------- Copiar / Mover ---------- */
+.destino__origen { color: var(--texto-2); }
+.destino__grilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.destino__nota { display: flex; gap: .5rem; align-items: flex-start; font-size: .9375rem; color: var(--texto-2); }
+.destino__nota:empty { display: none; }
+.destino__nota .icono { flex: none; width: 16px; height: 16px; margin-top: .2rem; }
+.destino__nota p + p { margin-top: .25rem; }
+.destino__nota--error { color: var(--peligro); font-weight: 600; }
+@media (max-width: 520px) { .destino__grilla { grid-template-columns: minmax(0, 1fr); } }

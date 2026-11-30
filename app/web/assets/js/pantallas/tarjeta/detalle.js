@@ -29,6 +29,7 @@ import { crearChecklists, abrirNuevaChecklist } from './checklists.js';
 import { crearCampos, abrirNuevoGrupo } from './campos.js';
 import { crearAdjuntos } from './adjuntos.js';
 import { crearComentarios } from './comentarios.js';
+import { abrirDestino, agregarCronometro, archivarOMostrar, crearCronometro, estaEnSistema, mandarASistema } from './acciones.js';
 import { urlSegura } from '../../nucleo/dom.js';
 
 const enc = encodeURIComponent;
@@ -121,6 +122,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     card: () => store.estado.cards.get(cardId),
     boardId: () => store.estado.cards.get(cardId)?.boardId ?? null,
     caps: () => caps,
+    cerrar: () => instancia.cerrar(),
     error: (e) => avisar(mensajeError(e), { tipo: 'error' }),
     /** PATCH /api/cards/:id optimista; si falla, avisa y tira el error. */
     async actualizar(cambios) {
@@ -165,7 +167,8 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     onClick: () => alternarSeguir() });
   const fichaSeguir = h('div', { class: 'ficha', role: 'group', 'aria-label': t('detalle.notificaciones') },
     h('h3', { class: 'ficha__titulo' }, t('detalle.notificaciones')), h('div', { class: 'ficha__fila' }, seguir));
-  const fichas = h('div', { class: 'detalle__fichas' }, miembros.el, etiquetas.el, fechas.el, fichaSeguir);
+  const cronometro = crearCronometro(ctx);
+  const fichas = h('div', { class: 'detalle__fichas' }, miembros.el, etiquetas.el, fechas.el, cronometro.el, fichaSeguir);
   const descripcion = crearDescripcion(ctx);
   // Las Tasks 10 y 11 (checklists, campos, adjuntos, actividad) agregan sus secciones acá.
   const secciones = h('div', { class: 'detalle__secciones' });
@@ -185,13 +188,18 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const accChecklist = boton(t('checklist.boton'), 'list-checks', () => abrirNuevaChecklist(accChecklist, ctx, (id) => checklists.agregarItem(id)), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   const accCampos = boton(t('campos.boton'), 'sliders-horizontal', () => abrirNuevoGrupo(accCampos, ctx), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   const accAdjunto = boton(t('adjuntos.boton'), 'paperclip', () => adjuntos.agregar(accAdjunto), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+  const accCronometro = boton(t('acciones.cronometro'), 'timer', () => agregarCronometro(ctx), { 'data-accion': 'cronometro' });
   const accUnirme = boton(t('detalle.unirme'), 'user', () => unirme());
+  const accMover = boton(t('acciones.mover'), 'move', () => abrirDestino('mover', ctx), { 'aria-haspopup': 'dialog' });
+  const accCopiar = boton(t('acciones.copiar'), 'copy', () => abrirDestino('copiar', ctx), { 'aria-haspopup': 'dialog' });
+  const accArchivar = boton(t('acciones.archivar'), 'archive', () => archivarOMostrar(store, cardId), { 'aria-keyshortcuts': 'c' });
+  const accPapelera = boton(t('acciones.papelera'), 'trash-2', () => mandarASistema(store, cardId, 'trash'));
   const accEnlace = boton(t('detalle.copiarEnlace'), 'link', () => copiarEnlace());
   const grupoAgregar = h('div', { class: 'detalle__grupo' },
-    h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accAdjunto, accPortada);
+    h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accAdjunto, accCronometro, accPortada);
   const lateral = h('aside', { class: 'detalle__lateral', 'aria-label': t('detalle.acciones') },
     grupoAgregar,
-    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accEnlace));
+    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accArchivar, accPapelera, accEnlace));
 
   const principal = h('div', { class: 'detalle__principal' }, ubicacion, estadoLista, fichas, descripcion.el, secciones);
   const raiz = h('div', { class: 'detalle', 'data-card-id': cardId }, h('div', { class: 'detalle__columnas' }, principal, lateral));
@@ -342,6 +350,12 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     comentarios.pintar(estado, card, caps);
     grupoAgregar.hidden = !caps.editar;
     accUnirme.hidden = !caps.editar;
+    cronometro.pintar(estado, card, caps);
+    const enSistema = estaEnSistema(estado, card);
+    for (const b of [accMover, accCopiar, accArchivar, accCronometro]) b.hidden = !caps.editar;
+    accPapelera.hidden = !caps.editar || enSistema === 'trash';
+    accArchivar.replaceChildren(icono(enSistema ? 'archive-restore' : 'archive'),
+      h('span', {}, enSistema ? t('acciones.restaurar') : t('acciones.archivar')));
     const soy = esMiembro(estado, cardId, usuario.id);
     accUnirme.replaceChildren(icono('user'), h('span', {}, soy ? t('detalle.salir') : t('detalle.unirme')));
     accUnirme.setAttribute('aria-keyshortcuts', 'Space');
@@ -367,6 +381,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   atajo(' ', () => unirme(), 'detalle.atajoUnirme');
   atajo('s', () => { if (!fichaSeguir.hidden) alternarSeguir(); }, 'detalle.atajoSeguir', false);
   atajo('e', () => descripcion.editar(), 'detalle.atajoDescripcion');
+  atajo('c', () => archivarOMostrar(store, cardId), 'acciones.atajoArchivar');
 
   function cerrarPorQuitada() {
     if (cerradoPorQuitada || cerrando) return;
@@ -381,6 +396,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     descripcion.destruir();
     checklists.destruir();
     comentarios.destruir();
+    cronometro.destruir();
     for (const fn of quitar) fn();
     if (ambitoActual() === 'tarjeta') activarAmbito(ambitoAnterior === 'tarjeta' ? 'tablero' : ambitoAnterior);
     document.title = tituloAnterior;
