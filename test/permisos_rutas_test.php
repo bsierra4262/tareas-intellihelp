@@ -268,7 +268,8 @@ ok($e instanceof LogicException, 'test_no_miembro_nunca_ve: un segmento fuera de
 $LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, [
     'GET /api/projects', 'GET /api/notifications', 'POST /api/notifications/read-all', 'GET /api/search', 'GET /api/changes',
     'DELETE /api/access-tokens/me',
-    'GET /', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
+    'GET /', 'GET /projects/:id', 'GET /boards/:id', 'GET /cards/:id', 'GET /mis-tarjetas', 'GET /buscar',
+    'GET /notificaciones', 'GET /perfil', 'GET /admin', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
     // Planka sirve protected/ (avatares, fondos y favicons) a cualquier usuario autenticado (protectedStaticDirServer
     // de routes.js): el path lleva un UUID que solo conoce quien ve el objeto. Se mantiene igual.
     'GET /user-avatars/:archivoId/:nombre', 'GET /background-images/:archivoId/:nombre', 'GET /favicons/:nombre',
@@ -322,7 +323,7 @@ igual(['MUNDOproyecto', 'MUNDOboard', 'MUNDOtarjeta', 'MUNDOcomentario', 'MUNDOw
 // y los 404 de arriba son por permiso, no por un path mal armado.
 $noLlegan = [];
 foreach ($GLOBALS['_rutas'] as [$metodo, , , $patron]) {
-    if ($metodo !== 'GET' || in_array($patron, ['/', '/oidc-callback'], true)) { continue; }
+    if ($metodo !== 'GET' || in_array($patron, ['/', '/oidc-callback', '/projects/:id', '/boards/:id', '/cards/:id', '/mis-tarjetas', '/buscar', '/notificaciones', '/perfil', '/admin'], true)) { continue; }   // web: cookie, no clave de API
     $r = prr_llamar('GET', ruta_con_ids($patron, id_para_ruta($patron)) . (QUERIES["GET $patron"] ?? ''), 1);
     $st = $r instanceof RespuestaArchivo ? 200 : $r->status;
     if ($st !== 200) { $noLlegan[] = "GET $patron -> $st"; }
@@ -403,8 +404,8 @@ $tok = iniciar_sesion(['id' => 9], false);
 q("UPDATE user_account SET name = '<script>alert(1)</script>' WHERE id = 9");
 $_COOKIE = [SESION_COOKIE => $tok];
 $html = '';
-try { web_inicio(); } catch (RespuestaWeb $r) { $html = $r->html; }
-ok(str_contains($html, '&lt;script&gt;') && !str_contains($html, '<script>'), 'test_html_servidor_escapa: pages/inicio.php escapa el nombre');
+try { web_app(); } catch (RespuestaWeb $r) { $html = $r->html; }
+ok(str_contains($html, '\u003Cscript\u003E') && !str_contains($html, '<script>alert'), 'test_html_servidor_escapa: pages/app.php escapa el nombre');
 $_COOKIE = [];
 $correo = correo_notificacion(['type' => 'moveCard', 'data' => json_encode(['fromList' => ['name' => '<script>a', 'type' => 'active'],
     'toList' => ['name' => '<script>b', 'type' => 'active']])], ['name' => '<script>actor'], ['id' => '300', 'name' => '<script>card'],

@@ -42,7 +42,7 @@ function oidc_t_falso(array $claims, ?string $nonce, array $override = []): void
 /** Arranca el login y devuelve [query del authorize, cookie tareas_oidc, respuesta]. */
 function oidc_t_arrancar(): array {
     $_COOKIE = [];
-    $r = oidc_t_web('web_inicio');
+    $r = oidc_t_web('web_app');
     parse_str((string)parse_url($r->headers['Location'], PHP_URL_QUERY), $q);
     $c = oidc_t_cookie('tareas_oidc');
     return [$q, (string)($c['valor'] ?? ''), $r];
@@ -160,18 +160,18 @@ igual('projectOwner', qv("SELECT role FROM user_account WHERE email='cb@x.com'")
 // ---- GET / con sesión ----
 $tokSesion = oidc_t_cookie('tareas_sesion')['valor'];
 $_COOKIE = ['tareas_sesion' => $tokSesion];
-$r = oidc_t_web('web_inicio');
+$r = oidc_t_web('web_app');
 igual(200, $r->status, 'inicio: con sesión muestra la página');
-ok(str_contains($r->html, 'Hola, Cabe.') && str_contains($r->html, 'El tablero llega en el Plan 2'), 'inicio: saludo provisorio');
-ok(str_contains($r->html, 'action="/logout"') && str_contains($r->html, 'name="csrf"'), 'inicio: botón de salir con CSRF');
+ok(str_contains($r->html, 'id="arranque"') && str_contains($r->html, 'Cabe'), 'inicio: la app arranca con el usuario');
+ok(str_contains($r->html, '<meta name="csrf-token" content="' . csrf_token($tokSesion) . '">'), 'inicio: meta con el token CSRF');
 
 // nombre escapado
 q("UPDATE user_account SET name = '<script>alert(1)</script>' WHERE email = 'cb@x.com'");
-$r = oidc_t_web('web_inicio');
-ok(!str_contains($r->html, '<script>alert(1)') && str_contains($r->html, '&lt;script&gt;'), 'inicio: escapa el nombre');
+$r = oidc_t_web('web_app');
+ok(!str_contains($r->html, '<script>alert(1)') && str_contains($r->html, '\u003Cscript\u003E'), 'inicio: escapa el nombre en el JSON de arranque');
 
 // ---- logout ----
-preg_match('/name="csrf" value="([^"]+)"/', $r->html, $m);
+$m = [1 => csrf_token($tokSesion)];
 $_POST = ['csrf' => 'falso'];
 $r = oidc_t_web('web_logout');
 igual(403, $r?->status, 'logout: CSRF inválido da 403');

@@ -60,6 +60,9 @@ function auth_bearer_del_request(): ?string {
  *   es la web, no el bot), y de vez en cuando se purgan las viejas.
  */
 function usuario_api(): array {
+    // Llamadas internas (api_interna: automatizaciones, correo a tablero): el usuario ya viene resuelto, sin CSRF
+    // ni api_uso. Ningún request HTTP puede setear este global.
+    if (isset($GLOBALS['_usuario_forzado'])) { return $GLOBALS['_usuario_forzado']; }
     $ip = ip_cliente();
     if (bloqueada($ip)) {
         error_api(429, 'E_TOO_MANY_REQUESTS', 'Too many requests');

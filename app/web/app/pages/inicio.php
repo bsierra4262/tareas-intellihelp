@@ -4,30 +4,23 @@ declare(strict_types=1);
 require_once __DIR__ . '/../respuesta.php';
 require_once __DIR__ . '/estilo.php';
 require_once __DIR__ . '/../sesion.php';
+require_once __DIR__ . '/app.php';   // assets_version() para los <link> de las páginas de error
 
 // ============================================================
-//  Páginas web provisorias (hasta el tablero del Plan 2) y su marco con la marca IntelliHelp:
+//  Páginas web del servidor (errores del ingreso y cierre de sesión) y su marco con la marca IntelliHelp:
 //  violeta #663399, lima #98CC32, carbón #2A2A2A; Saira / Source Sans 3 con respaldo de sistema
 //  (sin CDN: si la fuente no está instalada se usa la del sistema).
 // ============================================================
 
 /** Documento HTML completo. $cuerpo ya viene escapado por quien lo arma. */
 function pagina_html(string $titulo, string $cuerpo): string {
+    $v = assets_version();
     return '<!doctype html><html lang="es"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . h($titulo) . ' · Tareas IntelliHelp</title><style>' . ESTILO_PAGINAS
+        . '<title>' . h($titulo) . ' · Tareas IntelliHelp</title>'
+        . '<link rel="stylesheet" href="/assets/v/' . $v . '/css/fuentes.css">'
+        . '<link rel="stylesheet" href="/assets/v/' . $v . '/css/tokens.css"><style>' . ESTILO_PAGINAS
         . '</style></head><body><header>IntelliHelp · Tareas</header><main>' . $cuerpo . '</main></body></html>';
-}
-
-/** GET /: con sesión, la página provisoria; sin sesión, a ITHub. */
-function web_inicio(array $p = []): void {
-    $u = usuario_web();
-    if ($u === null) { oidc_iniciar(); }
-    $csrf = csrf_token((string)$_COOKIE[SESION_COOKIE]);
-    pagina(200, pagina_html('Inicio',
-        '<h1>Hola, ' . h((string)$u['name']) . '. El tablero llega en el Plan 2</h1>'
-        . '<form method="post" action="/logout"><input type="hidden" name="csrf" value="' . h($csrf) . '">'
-        . '<button class="boton" type="submit">Salir</button></form>'));
 }
 
 /** POST /logout: valida CSRF, cierra la sesión y avisa. */

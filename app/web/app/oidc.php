@@ -7,6 +7,7 @@ require_once __DIR__ . '/respuesta.php';
 require_once __DIR__ . '/sesion.php';
 require_once __DIR__ . '/validar.php';   // cuerpo_request (back-channel logout)
 require_once __DIR__ . '/pages/inicio.php';
+require_once __DIR__ . '/pages/app.php';   // volver_seguro()
 
 // ============================================================
 //  Ingreso web con ITHub (OpenID Connect, Authorization Code + PKCE S256).
@@ -171,8 +172,11 @@ function resolver_usuario_oidc(string $issuer, string $sub, array $claims): arra
     return q1('SELECT * FROM user_account WHERE id = ?', [$u['id']]);
 }
 
-/** Arma la URL de authorize y la cookie firmada con state, nonce y verificador PKCE. Corta con redirección. */
-function oidc_iniciar(): never {
+/**
+ * Arma la URL de authorize y la cookie firmada con state, nonce y verificador PKCE. Corta con redirección.
+ * $volver (ruta propia, ver volver_seguro) se guarda en la cookie para volver ahí después del ingreso.
+ */
+function oidc_iniciar(?string $volver = null): never {
     $c = oidc_cfg();
     $cli = (string)($c['client_id'] ?? '');
     if ($cli === '' || (string)($c['client_secret'] ?? '') === '') {
@@ -181,7 +185,9 @@ function oidc_iniciar(): never {
     $state = bin2hex(random_bytes(16));
     $nonce = bin2hex(random_bytes(16));
     $ver = b64url(random_bytes(48));
-    cookie_encolar(OIDC_COOKIE, cookie_firmar(['state' => $state, 'nonce' => $nonce, 'ver' => $ver]), time() + OIDC_COOKIE_TTL);
+    $datos = ['state' => $state, 'nonce' => $nonce, 'ver' => $ver];
+    if (volver_seguro($volver)) { $datos['volver'] = $volver; }
+    cookie_encolar(OIDC_COOKIE, cookie_firmar($datos), time() + OIDC_COOKIE_TTL);
     redirigir($c['issuer'] . '/oauth/authorize?' . http_build_query([
         'client_id' => $cli, 'redirect_uri' => oidc_redirect_uri(), 'response_type' => 'code',
         'scope' => $c['scopes'], 'state' => $state, 'nonce' => $nonce,
@@ -240,7 +246,8 @@ function web_oidc_callback(array $p = []): void {
     $sub = $canje['sub'];
 
     iniciar_sesion(resolver_usuario_oidc($c['issuer'], $sub, $claims));
-    redirigir('/');
+    $volver = $est['volver'] ?? null;
+    redirigir(is_string($volver) && volver_seguro($volver) ? $volver : '/');
 }
 
 // ============================================================

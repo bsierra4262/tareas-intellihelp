@@ -28,4 +28,6 @@ return [
     'backup' => ['dir' => '', 'dias' => ''],
     // Máximo por archivo subido, en bytes (vacío = 26214400, 25 MB).
     'subidas' => ['max_bytes' => ''],
+    // Clave pública VAPID (base64url) para las notificaciones push del navegador. Vacío = push apagado. La privada NO va acá.
+    'vapid_publica' => '',
 ];

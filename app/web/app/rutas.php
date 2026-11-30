@@ -27,9 +27,13 @@ require_once __DIR__ . '/api/docs.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
+require_once __DIR__ . '/pages/app.php';
 
 // Web: ingreso con ITHub
-ruta('GET', '/', 'web_inicio');
+// Pantallas de la app (SPA): las URL de Planka. /api/* sigue siendo JSON.
+foreach (['/', '/projects/:id', '/boards/:id', '/cards/:id', '/mis-tarjetas', '/buscar', '/notificaciones', '/perfil', '/admin'] as $pantalla) {
+    ruta('GET', $pantalla, 'web_app');
+}
 ruta('GET', '/oidc-callback', 'web_oidc_callback');
 ruta('POST', '/logout', 'web_logout');
 ruta('POST', '/oidc-backchannel-logout', 'web_oidc_backchannel_logout');   // ITHub avisa que el usuario salió
