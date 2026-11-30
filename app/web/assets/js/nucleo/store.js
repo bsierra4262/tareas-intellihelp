@@ -16,7 +16,6 @@ export function crearStore() {
   const estado = {};
   for (const tipo of TIPOS) estado[tipo] = new Map();
   const suscriptores = new Set();
-  const pendientes = new Map(); // "tipo:id" → cantidad de escrituras en vuelo
   let profundidadLote = 0;
   let sucio = false;
   let avisoProgramado = false;
@@ -42,14 +41,54 @@ export function crearStore() {
     }
   }
 
-  function upsert(tipo, item) {
-    if (item == null || item.id == null) return;
-    mapa(tipo).set(String(item.id), item);
+  // Escrituras pendientes por "tipo:id": `base` = el ítem sin ninguna escritura en vuelo (lo confirmado y lo que
+  // llega de afuera) y `parches` = los cambios optimistas en orden. Lo visible es base + parches.
+  const pendientes = new Map();
+  const claveP = (tipo, id) => `${tipo}:${id}`;
+
+  function poner(tipo, id, item) {
+    if (item === undefined) mapa(tipo).delete(id); else mapa(tipo).set(id, item);
     cambio();
   }
 
+  function recalcular(tipo, id, p) {
+    poner(tipo, id, p.parches.reduce((acc, x) => (x.cambios ? { ...acc, ...x.cambios, id } : acc), p.base));
+  }
+
+  /** Pasa a `base` los parches confirmados del frente; sin parches, la entrada deja de existir. */
+  function asentar(tipo, id, p) {
+    while (p.parches[0]?.confirmado) {
+      const x = p.parches.shift();
+      if (x.cambios) p.base = { ...p.base, ...x.cambios, id };
+    }
+    if (p.parches.length === 0) pendientes.delete(claveP(tipo, id));
+  }
+
+  function agregarParche(tipo, id, cambios) {
+    const k = claveP(tipo, id);
+    let p = pendientes.get(k);
+    if (!p) pendientes.set(k, (p = { base: mapa(tipo).get(id), parches: [] }));
+    const parche = { cambios, confirmado: false };
+    p.parches.push(parche);
+    return { p, parche };
+  }
+
+  function upsert(tipo, item) {
+    if (item == null || item.id == null) return;
+    const id = String(item.id);
+    const p = pendientes.get(claveP(tipo, id));
+    if (p) {
+      p.base = item; // llegó una versión nueva: los parches en vuelo se vuelven a aplicar encima
+      recalcular(tipo, id, p);
+    } else {
+      poner(tipo, id, item);
+    }
+  }
+
   function quitar(tipo, id) {
-    if (mapa(tipo).delete(String(id))) cambio();
+    id = String(id);
+    pendientes.delete(claveP(tipo, id)); // borrada afuera: gana el borrado, las escrituras en vuelo ya no la tocan
+    if (mapa(tipo).has(id)) poner(tipo, id, undefined);
   }
 
   function lote(fn) {
@@ -79,39 +118,48 @@ export function crearStore() {
     });
   }
 
-  const claveP = (tipo, id) => `${tipo}:${id}`;
-
+  /** Marca una escritura en vuelo sin cambios optimistas (cada marca se libera con su liberarPendiente). */
   function marcarPendiente(tipo, id) {
-    const k = claveP(tipo, id);
-    pendientes.set(k, (pendientes.get(k) ?? 0) + 1);
+    agregarParche(tipo, String(id), null);
   }
 
   function liberarPendiente(tipo, id) {
-    const k = claveP(tipo, id);
-    const n = (pendientes.get(k) ?? 0) - 1;
-    if (n > 0) pendientes.set(k, n); else pendientes.delete(k);
+    id = String(id);
+    const p = pendientes.get(claveP(tipo, id));
+    const marca = p?.parches.find((x) => x.cambios === null && !x.confirmado);
+    if (!marca) return;
+    marca.confirmado = true;
+    asentar(tipo, id, p);
   }
 
   function esPendiente(tipo, id) {
-    return pendientes.has(claveP(tipo, id));
+    return (pendientes.get(claveP(tipo, String(id)))?.parches.length ?? 0) > 0;
   }
 
   /**
-   * Escritura optimista: aplica `cambios` ya, marca la entidad como pendiente (los cambios remotos la respetan)
-   * y, si `promesa` falla, deja el ítem como estaba. Devuelve la misma promesa (resultado o error).
+   * Escritura optimista: aplica `cambios` ya y marca la entidad como pendiente. Si `promesa` falla, se saca sólo
+   * este parche (quedan los otros en vuelo y lo que llegó de afuera); si se cumple, el cambio pasa a la base.
+   * Devuelve el resultado (o el error) de la promesa.
    */
   async function optimista(tipo, id, cambios, promesa) {
     id = String(id);
-    const previo = mapa(tipo).get(id);
-    upsert(tipo, { ...previo, ...cambios, id });
-    marcarPendiente(tipo, id);
+    const { p, parche } = agregarParche(tipo, id, { ...cambios });
+    recalcular(tipo, id, p);
+    let ok = false;
     try {
-      return await promesa;
-    } catch (e) {
-      if (previo) upsert(tipo, previo); else quitar(tipo, id);
-      throw e;
+      const r = await promesa;
+      ok = true;
+      return r;
     } finally {
-      liberarPendiente(tipo, id);
+      if (pendientes.get(claveP(tipo, id)) === p) {
+        if (ok) {
+          parche.confirmado = true;
+        } else {
+          p.parches.splice(p.parches.indexOf(parche), 1);
+          recalcular(tipo, id, p);
+        }
+        asentar(tipo, id, p);
+      }
     }
   }
 

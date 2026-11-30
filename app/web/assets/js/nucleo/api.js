@@ -14,9 +14,11 @@ export class ErrorApi extends Error {
 }
 
 let config = { csrf: '', alNoAutorizado: null };
+let sesionAvisada = false; // varias llamadas que fallan juntas avisan una sola vez
 
 export function configurarApi({ csrf = '', alNoAutorizado = null } = {}) {
   config = { csrf, alNoAutorizado };
+  sesionAvisada = false;
 }
 
 const esLectura = (metodo) => metodo === 'GET' || metodo === 'HEAD';
@@ -35,7 +37,8 @@ function resolver(status, texto) {
     if (cuerpo === null) throw new ErrorApi('Invalid JSON response', status, 'E_RESPUESTA');
     return cuerpo;
   }
-  if (sesionVencida(status, cuerpo)) {
+  if (sesionVencida(status, cuerpo) && !sesionAvisada) {
+    sesionAvisada = true;
     try { config.alNoAutorizado?.(); } catch (e) { console.error(e); }
   }
   throw new ErrorApi(cuerpo?.message || `HTTP ${status}`, status, cuerpo?.code ?? null);

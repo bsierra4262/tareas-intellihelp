@@ -81,3 +81,87 @@ test('pendientes se cuentan: dos escrituras sobre la misma entidad', () => {
   s.liberarPendiente('cards', '1');
   assert.equal(s.esPendiente('cards', '1'), false);
 });
+
+/** Promesa con sus funciones de resolver/rechazar a mano. */
+function diferida() {
+  let ok;
+  let falla;
+  const promesa = new Promise((a, b) => { ok = a; falla = b; });
+  return { promesa, ok, falla };
+}
+const nombre = (s) => s.estado.cards.get('30')?.name;
+const pos = (s) => s.estado.cards.get('30')?.position;
+
+test('dos escrituras: falla la primera, se cumple la segunda', async () => {
+  const s = crearStore();
+  s.aplicar(fixture(), 'boards');
+  const a = diferida();
+  const b = diferida();
+  const pa = s.optimista('cards', '30', { name: 'A' }, a.promesa);
+  const pb = s.optimista('cards', '30', { position: 7 }, b.promesa);
+  a.falla(new Error('A'));
+  await assert.rejects(pa);
+  assert.equal(nombre(s), 'Preparar presupuesto');
+  assert.equal(pos(s), 7, 'el parche de B sigue');
+  assert.equal(s.esPendiente('cards', '30'), true);
+  b.ok({});
+  await pb;
+  assert.equal(pos(s), 7);
+  assert.equal(nombre(s), 'Preparar presupuesto');
+  assert.equal(s.esPendiente('cards', '30'), false);
+});
+
+test('dos escrituras: fallan las dos', async () => {
+  const s = crearStore();
+  s.aplicar(fixture(), 'boards');
+  const antes = s.estado.cards.get('30');
+  const a = diferida();
+  const b = diferida();
+  const pa = s.optimista('cards', '30', { name: 'A' }, a.promesa);
+  const pb = s.optimista('cards', '30', { name: 'B' }, b.promesa);
+  a.falla(new Error('A'));
+  await assert.rejects(pa);
+  assert.equal(nombre(s), 'B');
+  b.falla(new Error('B'));
+  await assert.rejects(pb);
+  assert.deepEqual(s.estado.cards.get('30'), antes);
+  assert.equal(s.esPendiente('cards', '30'), false);
+});
+
+test('dos escrituras: se cumple la primera, falla la segunda', async () => {
+  const s = crearStore();
+  s.aplicar(fixture(), 'boards');
+  const a = diferida();
+  const b = diferida();
+  const pa = s.optimista('cards', '30', { name: 'A' }, a.promesa);
+  const pb = s.optimista('cards', '30', { name: 'B', position: 9 }, b.promesa);
+  a.ok({});
+  await pa;
+  assert.equal(nombre(s), 'B');
+  b.falla(new Error('B'));
+  await assert.rejects(pb);
+  assert.equal(nombre(s), 'A');
+  assert.equal(pos(s), 65536);
+  assert.equal(s.esPendiente('cards', '30'), false);
+});
+
+test('cambio remoto durante una escritura: queda en la base y el parche encima', async () => {
+  const s = crearStore();
+  s.aplicar(fixture(), 'boards');
+  const a = diferida();
+  const pa = s.optimista('cards', '30', { position: 1 }, a.promesa);
+  s.upsert('cards', { ...s.estado.cards.get('30'), position: 65536, name: 'Remoto' });
+  assert.equal(nombre(s), 'Remoto');
+  assert.equal(pos(s), 1, 'el parche en vuelo sigue arriba');
+  a.falla(new Error('A'));
+  await assert.rejects(pa);
+  assert.equal(nombre(s), 'Remoto', 'revertir no pisa lo que llegó de afuera');
+  assert.equal(pos(s), 65536);
+});
+
+test('optimista sobre una entidad nueva que falla la quita', async () => {
+  const s = crearStore();
+  await assert.rejects(s.optimista('cards', 'nueva', { name: 'x' }, Promise.reject(new Error('no'))));
+  assert.equal(s.estado.cards.has('nueva'), false);
+  assert.equal(s.esPendiente('cards', 'nueva'), false);
+});

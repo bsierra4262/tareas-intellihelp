@@ -3,6 +3,9 @@
 // - editar: sólo la membresía `editor` (ni admin ni manager editan sin ser miembros);
 // - comentar: editor, o viewer con `canComment`;
 // - administrar (miembros, ajustes del tablero): manager del proyecto.
+// Ojo: `ver` y `administrar` dependen de que `projectManagers` esté cargado en el store (GET /api/boards/:id no lo
+// trae; viene de GET /api/projects). Una pantalla de tablero abierta directo debe cargar también los proyectos,
+// si no un manager sin membresía se ve como "sin acceso".
 import { miMembresia } from './selectores.js';
 
 const NADA = Object.freeze({ ver: false, editar: false, comentar: false, administrar: false });

@@ -34,16 +34,26 @@ test('error de la API es ErrorApi con status y code', async () => {
   assert.equal(vencida, 0);
 });
 
-test('401 y 403 de CSRF avisan sesión vencida; otro 403 no', async () => {
+test('401 avisa sesión vencida; otro 403 no', async () => {
   respuesta = { status: 401, cuerpo: { code: 'E_UNAUTHORIZED', message: 'Access token is missing' } };
   await assert.rejects(pedir('GET', '/api/projects'), ErrorApi);
   assert.equal(vencida, 1);
-  respuesta = { status: 403, cuerpo: { code: 'E_FORBIDDEN', message: 'CSRF token missing or invalid' } };
-  await assert.rejects(pedir('POST', '/api/projects', {}), ErrorApi);
-  assert.equal(vencida, 2);
   respuesta = { status: 403, cuerpo: { code: 'E_FORBIDDEN', message: 'Not enough rights' } };
   await assert.rejects(pedir('POST', '/api/projects', {}), ErrorApi);
-  assert.equal(vencida, 2);
+  assert.equal(vencida, 1);
+});
+
+test('403 de CSRF avisa sesión vencida', async () => {
+  respuesta = { status: 403, cuerpo: { code: 'E_FORBIDDEN', message: 'CSRF token missing or invalid' } };
+  await assert.rejects(pedir('POST', '/api/projects', {}), ErrorApi);
+  assert.equal(vencida, 1);
+});
+
+test('varias llamadas vencidas a la vez avisan una sola vez', async () => {
+  respuesta = { status: 401, cuerpo: { code: 'E_UNAUTHORIZED', message: 'Access token is missing' } };
+  const r = await Promise.allSettled([pedir('GET', '/a'), pedir('GET', '/b'), pedir('POST', '/c', {})]);
+  assert.ok(r.every((x) => x.status === 'rejected' && x.reason instanceof ErrorApi));
+  assert.equal(vencida, 1);
 });
 
 test('204 sin cuerpo da objeto vacío', async () => {
