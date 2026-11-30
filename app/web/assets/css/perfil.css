@@ -1,0 +1,136 @@
+/* Perfil y Administración. Depende de tokens.css, componentes.css e inicio.css (.vacio). */
+.perfil, .admin { max-width: 880px; }
+.admin { max-width: 1100px; }
+.perfil__bloque {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+.perfil__subtitulo { margin: 0 0 .75rem; padding: 0; font-family: var(--fuente-titulos); font-size: var(--fs-h2); font-weight: 600; }
+.perfil__ayuda { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); }
+.perfil__avatar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+.perfil__avatar-acciones { display: grid; gap: .5rem; min-width: 0; }
+.perfil__archivo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; }
+.perfil__acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
+.perfil__formulario { display: grid; gap: 1rem; max-width: 520px; }
+.perfil__campo { display: grid; gap: .375rem; min-width: 0; }
+.perfil__campo[hidden] { display: none; }
+.perfil__campo > label { font-weight: 600; }
+.perfil__campo input, .perfil__campo select {
+  width: 100%;
+  min-height: 40px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+}
+.perfil__campo input:focus-visible, .perfil__campo select:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; }
+.perfil__campo--bloqueado input { border-style: dashed; background: var(--fondo); color: var(--texto-2); }
+.perfil__temas { display: grid; gap: .25rem; margin: 0; padding: 0; border: 0; }
+.perfil__temas > legend { display: none; }
+.perfil .ajustes { max-width: none; padding-top: 0; border-top: 0; }
+
+/* Clave de API */
+.clave__estado { margin: 0 0 .75rem; font-weight: 600; overflow-wrap: anywhere; }
+.clave__aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  margin: 0 0 .75rem;
+  padding: .625rem .75rem;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--fondo);
+  font-size: var(--fs-chico);
+}
+.clave__aviso .icono { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.clave__aviso--fuerte { border-color: var(--peligro); color: var(--peligro); font-weight: 600; }
+.clave__aviso[hidden] { display: none; }
+.clave__fila { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.clave__valor {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: 40px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.clave__valor:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; }
+.clave__copiar { min-height: 40px; }
+
+/* Administración */
+.admin__pestanas { display: flex; gap: .25rem; margin-top: 1.25rem; border-bottom: 1px solid var(--borde-fuerte); }
+.admin__pestana {
+  min-height: 40px;
+  padding: 0 1rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--texto-2);
+  font-weight: 600;
+}
+.admin__pestana[aria-selected="true"] { border-bottom-color: var(--acento); color: var(--texto); }
+.admin__pestana:hover { background: var(--fondo); }
+.admin__pestana:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: -2px; }
+.admin__cabecera-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin: 1rem 0; }
+.admin__cabecera-panel:empty { display: none; }
+.admin__panel { padding-top: .5rem; }
+.admin__tabla-caja { overflow-x: auto; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); }
+.admin__tabla { width: 100%; border-collapse: collapse; }
+.admin__tabla th, .admin__tabla td { padding: .625rem .75rem; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: middle; }
+.admin__tabla thead th { color: var(--texto-2); font-size: var(--fs-chico); white-space: nowrap; }
+.admin__tabla tbody tr:last-child > * { border-bottom: 0; }
+.admin__fila--apagada { color: var(--texto-3); }
+.admin__persona { display: flex; align-items: center; gap: .625rem; min-width: 14rem; font-weight: 400; }
+.admin__persona-datos { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.admin__persona-datos strong { overflow-wrap: anywhere; }
+.admin__correo { color: var(--texto-3); font-size: var(--fs-chico); overflow-wrap: anywhere; }
+.admin__marca {
+  margin-left: .375rem;
+  padding: 0 .375rem;
+  border: 1px solid var(--borde-control);
+  border-radius: 999px;
+  color: var(--texto-2);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.admin__rol { min-height: 36px; padding: 0 .5rem; border: 1px solid var(--borde-control); border-radius: var(--radio-sm); background: var(--superficie); color: var(--texto); }
+.admin__rol:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; }
+.admin__estado { display: inline-block; font-weight: 600; }
+.admin__estado + .admin__correo { display: block; }
+.admin__estado--off { color: var(--peligro); }
+.admin__acciones { display: flex; flex-wrap: wrap; gap: .375rem; }
+.admin__acciones .boton { min-height: 36px; }
+.admin__webhooks { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.admin__webhook {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+.admin__webhook-datos { display: flex; flex-direction: column; min-width: 0; flex: 1 1 18rem; }
+.admin__estado-carga { color: var(--texto-3); }
+
+/* Celular: la tabla pasa a tarjetas apiladas, sin scroll horizontal de página. */
+@media (max-width: 720px) {
+  .perfil__bloque { padding: 1rem; }
+  .admin__tabla, .admin__tabla tbody, .admin__tabla tr, .admin__tabla td, .admin__tabla th { display: block; }
+  .admin__tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin__tabla tr { padding: .5rem 0; border-bottom: 1px solid var(--borde); }
+  .admin__tabla tbody tr:last-child { border-bottom: 0; }
+  .admin__tabla th, .admin__tabla td { border-bottom: 0; padding: .375rem .75rem; }
+  .admin__tabla td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; color: var(--texto-3); font-size: var(--fs-chico); }
+  .admin__persona { display: flex; min-width: 0; }
+  .admin__acciones .boton { min-height: 40px; }
+}

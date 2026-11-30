@@ -31,6 +31,8 @@ const PANTALLAS = {
   misTarjetas: () => import('./pantallas/mis_tarjetas.js'),
   buscar: () => import('./pantallas/buscar.js'),
   notificaciones: () => import('./pantallas/notificaciones.js'),
+  perfil: () => import('./pantallas/perfil.js'),
+  admin: () => import('./pantallas/admin.js'),
   tablero: () => import('./pantallas/tablero/tablero.js'),
 };
 
