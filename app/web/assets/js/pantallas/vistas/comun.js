@@ -11,8 +11,8 @@ export const VISTAS_TABLERO = Object.freeze([
   { id: 'kanban', icono: 'kanban', lista: true },
   { id: 'calendario', icono: 'calendar', lista: true },
   { id: 'tabla', icono: 'layout-grid', lista: true },
-  { id: 'panel', icono: 'layout-dashboard', lista: false },
-  { id: 'cronograma', icono: 'chart-column', lista: false },
+  { id: 'panel', icono: 'layout-dashboard', lista: true },
+  { id: 'cronograma', icono: 'chart-column', lista: true },
 ]);
 
 const existe = (id) => VISTAS_TABLERO.some((v) => v.id === id && v.lista);

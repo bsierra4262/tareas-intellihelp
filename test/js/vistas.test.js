@@ -138,9 +138,10 @@ test('vistaDeQuery: la de la URL si existe; si no, la recordada; si no, tablero'
   assert.equal(vistaDeQuery({ vista: 'tabla' }, 'calendario'), 'tabla');
   assert.equal(vistaDeQuery({}, 'calendario'), 'calendario');
   assert.equal(vistaDeQuery({ vista: 'cualquiera' }, null), 'kanban');
-  // Las que todavía no existen (panel, cronograma) no se eligen.
-  assert.equal(vistaDeQuery({ vista: 'panel' }, null), 'kanban');
-  assert.equal(vistaDeQuery({}, 'cronograma'), 'kanban');
+  // Panel y cronograma (Task 22) ya existen.
+  assert.equal(vistaDeQuery({ vista: 'panel' }, null), 'panel');
+  assert.equal(vistaDeQuery({}, 'cronograma'), 'cronograma');
+  assert.ok(VISTAS_TABLERO.every((v) => v.lista));
 });
 
 test('urlConVista: cambia la vista y deja los filtros', async () => {

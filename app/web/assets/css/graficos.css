@@ -1,0 +1,261 @@
+/* Vistas Panel y Cronograma del tablero (Task 22, pantallas/vistas/{panel,cronograma}.js).
+   Colores de los gráficos en variables --grafico-* (claro y oscuro, cada uno elegido y validado contra su superficie:
+   separación para daltonismo entre vecinos del anillo; el gris "sin" es neutro a propósito). Chart.js los lee con
+   getComputedStyle. El alto de cada gráfico de barras llega en --alto-grafico y el color de cada barra del
+   cronograma en --barra-color (style.setProperty: la CSP no deja atributos style). */
+
+.panel,
+.cronograma {
+  --grafico-serie: #663399;
+  --grafico-grilla: #E6E2EA;
+  --grafico-vencido: #C0392B;
+  --grafico-pronto: #BE8600;
+  --grafico-futuro: #663399;
+  --grafico-hecho: #56812D;
+  --grafico-sin: #9B9DA1;
+}
+[data-tema=oscuro] :is(.panel, .cronograma) {
+  --grafico-serie: #9A6CD0;
+  --grafico-grilla: #4A4A4A;
+  --grafico-vencido: #E0584A;
+  --grafico-pronto: #D6A21E;
+  --grafico-futuro: #9A6CD0;
+  --grafico-hecho: #7FB02A;
+  --grafico-sin: #8E8E8E;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema=claro], [data-tema=oscuro]) :is(.panel, .cronograma) {
+    --grafico-serie: #9A6CD0;
+    --grafico-grilla: #4A4A4A;
+    --grafico-vencido: #E0584A;
+    --grafico-pronto: #D6A21E;
+    --grafico-futuro: #9A6CD0;
+    --grafico-hecho: #7FB02A;
+    --grafico-sin: #8E8E8E;
+  }
+}
+
+/* ---------- Panel ---------- */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  color: var(--texto);
+}
+.panel__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem 1rem;
+  padding: .625rem .875rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  box-shadow: var(--sombra-sm);
+}
+.panel__resumen { margin: 0; font-family: var(--fuente-titulos); font-size: var(--fs-h2); font-weight: 600; }
+.panel__nota { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); }
+.panel__estado {
+  padding: 1rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto-2);
+}
+.panel__estado[hidden] { display: none; }
+.panel__grilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr));
+  gap: .75rem;
+}
+.panel-grafico {
+  min-width: 0;
+  padding: .875rem 1rem 1rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  box-shadow: var(--sombra-sm);
+}
+.panel-grafico__titulo {
+  margin: 0 0 .75rem;
+  font-family: var(--fuente-titulos);
+  font-size: var(--fs-h2);
+  font-weight: 600;
+}
+.panel-grafico__cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 1rem;
+}
+.panel-grafico__lienzo {
+  position: relative;
+  min-width: 0;
+  height: var(--alto-grafico, 12rem);
+}
+.panel-grafico__lienzo--anillo { height: 17.5rem; }
+.panel-grafico__vacio { margin: 0; padding: 1.5rem 0; color: var(--texto-2); }
+
+.panel-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-chico);
+  font-variant-numeric: tabular-nums;
+}
+.panel-tabla th,
+.panel-tabla td {
+  padding: .375rem .5rem;
+  border-bottom: 1px solid var(--borde);
+  text-align: left;
+  vertical-align: top;
+}
+.panel-tabla thead th { color: var(--texto-2); font-weight: 600; }
+.panel-tabla tbody th { font-weight: 400; overflow-wrap: anywhere; }
+.panel-tabla .panel-tabla__numero { width: 1%; text-align: right; white-space: nowrap; }
+.panel-tabla__muestra {
+  display: inline-block;
+  width: .75rem;
+  height: .75rem;
+  margin-right: .5rem;
+  border-radius: 3px;
+  background: var(--muestra, var(--grafico-serie));
+  vertical-align: -.0625rem;
+}
+
+/* ---------- Cronograma ---------- */
+.cronograma {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  padding: .75rem;
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: var(--sombra-sm);
+}
+.cronograma__herramientas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+.cronograma__navegar { display: flex; align-items: center; gap: .25rem; }
+.cronograma__nav { width: 40px; padding: 0; justify-content: center; }
+.cronograma__titulo { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-h2); }
+.cronograma__opciones {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+}
+.cronograma__opciones-etiqueta {
+  padding: 0 .625rem;
+  color: var(--texto-2);
+  font-size: var(--fs-chico);
+}
+.cronograma__opcion {
+  min-height: 36px;
+  padding: 0 .75rem;
+  border: 0;
+  border-left: 1px solid var(--borde-control);
+  background: transparent;
+  color: var(--texto);
+  font-weight: 600;
+}
+.cronograma__opcion[aria-pressed=true] { background: var(--acento); color: var(--sobre-acento); }
+@media (hover: hover) and (pointer: fine) { .cronograma__opcion[aria-pressed=false]:hover { background: var(--columna); } }
+.cronograma__sin-fechas { margin: 0; color: var(--texto-3); font-size: var(--fs-chico); }
+.cronograma__sin-fechas[hidden] { display: none; }
+.cronograma__vacio { margin: 0; color: var(--texto-2); }
+
+/* Nombres (columna fija a la izquierda) y SVG desplazable de costado, con la misma altura de fila (36 px). */
+.cronograma__marco {
+  --ancho-nombres: 13.5rem;
+  display: grid;
+  grid-template-columns: var(--ancho-nombres) max-content;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+}
+.cronograma__nombres {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-right: 1px solid var(--borde-fuerte);
+  background: var(--superficie);
+}
+.cronograma__nombre {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 .75rem;
+  border-bottom: 1px solid var(--borde);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cronograma__nombre--cabecera {
+  height: 44px;
+  color: var(--texto-2);
+  font-size: var(--fs-chico);
+  font-weight: 600;
+}
+.cronograma__nombre--grupo { background: var(--columna); }
+.cronograma__nombre--vacio { color: var(--texto-3); font-size: var(--fs-chico); font-style: italic; }
+.cronograma__grupo {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.cronograma__cuenta { color: var(--texto-2); font-weight: 400; }
+.cronograma__enlace {
+  overflow: hidden;
+  color: var(--texto);
+  text-decoration: none;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) and (pointer: fine) { .cronograma__enlace:hover { text-decoration: underline; } }
+
+.cronograma__lienzo { min-width: 0; }
+.cronograma__svg { display: block; font-family: var(--fuente-texto); }
+.cronograma__cabecera-fondo { fill: var(--superficie); }
+.cronograma__finde { fill: var(--columna); opacity: .55; }
+.cronograma__linea { stroke: var(--borde); stroke-width: 1; }
+.cronograma__mes { fill: var(--texto-2); font-size: 12px; font-weight: 700; text-transform: capitalize; }
+.cronograma__dia { fill: var(--texto-2); font-size: 12px; }
+.cronograma__fila-grupo { fill: var(--columna); }
+.cronograma__fila-linea { stroke: var(--borde); stroke-width: 1; }
+.cronograma__hoy { stroke: var(--senal); stroke-width: 3; pointer-events: none; }
+
+.cronograma__barra { cursor: pointer; outline: none; }
+.cronograma__barra--editable { cursor: grab; touch-action: pan-y; }
+.cronograma__barra--arrastrando { cursor: grabbing; }
+.cronograma__cuerpo {
+  fill: var(--barra-color, var(--grafico-serie));
+  stroke: var(--superficie);
+  stroke-width: 1;
+}
+.cronograma__barra--hecho .cronograma__cuerpo { fill-opacity: .45; stroke: var(--barra-color, var(--grafico-serie)); stroke-width: 1.5; }
+.cronograma__barra--vencido .cronograma__cuerpo { stroke: var(--peligro); stroke-width: 2; }
+.cronograma__hecha { fill: none; stroke: var(--texto); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.cronograma__borde { fill: transparent; cursor: ew-resize; }
+.cronograma__barra:focus-visible .cronograma__cuerpo { stroke: var(--texto); stroke-width: 3; }
+@media (hover: hover) and (pointer: fine) {
+  .cronograma__barra:hover .cronograma__cuerpo { stroke: var(--texto); stroke-width: 2; }
+  .cronograma__barra--editable:hover .cronograma__borde { fill: var(--texto); fill-opacity: .25; }
+}
+
+/* ---------- Celular ---------- */
+@media (pointer: coarse) {
+  .cronograma__opcion, .cronograma__nav { min-height: 40px; }
+  .cronograma__nav { height: 40px; }
+}
+@media (max-width: 640px) {
+  .panel-grafico { padding: .75rem; }
+  .panel-grafico__cuerpo { grid-template-columns: minmax(0, 1fr); }
+  .cronograma { padding: .5rem; }
+  .cronograma__marco { --ancho-nombres: 8.5rem; }
+}

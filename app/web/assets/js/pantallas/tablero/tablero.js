@@ -1,6 +1,6 @@
 // Pantalla de tablero (/boards/:id): encabezado (nombre editable, estrella, vista, filtros, miembros, menú) y las
 // listas en fila con desplazamiento horizontal, o la vista elegida en `?vista=` (Task 21: calendario y tabla, de
-// pantallas/vistas/, cargadas sólo al usarlas; cambiar de vista vuelve a montar la pantalla). Los filtros (Task 15) viven en la URL: las tarjetas que no pasan no
+// pantallas/vistas/, cargadas sólo al usarlas; Task 22: panel y cronograma; cambiar de vista vuelve a montar la pantalla). Los filtros (Task 15) viven en la URL: las tarjetas que no pasan no
 // se pintan (así el arrastre, que cuenta las del DOM, calcula bien las posiciones) y cambiar el filtro no vuelve a
 // montar la pantalla (main.js la considera la misma). Carga con cargarTablero(): GET /api/boards/:id y /api/x/boards/:id
 // en paralelo. Los permisos (permisos.js) necesitan los projectManagers de GET /api/projects (cargarBase): la
@@ -38,6 +38,8 @@ const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : [
 const MODULOS_VISTA = {
   calendario: () => import('../vistas/calendario.js'),
   tabla: () => import('../vistas/tabla.js'),
+  panel: () => import('../vistas/panel.js'),
+  cronograma: () => import('../vistas/cronograma.js'),
 };
 
 /** URL del tablero con la vista `vista` (y el resto de la query, filtros incluidos). Exportada para los tests. */
@@ -528,11 +530,15 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     });
   }
 
-  /** Crea la vista elegida (calendario o tabla) con lo que necesita del tablero. */
+  /** Crea la vista elegida (calendario, tabla, panel o cronograma) con lo que necesita del tablero. */
   function crearVista(modulo) {
-    vistaUI = vista.id === 'calendario'
-      ? modulo.crearCalendario({ store, boardId, caps: () => caps, ocultaPorFiltro: ctxLista.ocultaPorFiltro })
-      : modulo.crearTabla({ store, usuario, boardIds: () => [boardId], conTablero: false });
+    const crear = {
+      calendario: () => modulo.crearCalendario({ store, boardId, caps: () => caps, ocultaPorFiltro: ctxLista.ocultaPorFiltro }),
+      tabla: () => modulo.crearTabla({ store, usuario, boardIds: () => [boardId], conTablero: false }),
+      panel: () => modulo.crearPanel({ store, boardId }),
+      cronograma: () => modulo.crearCronograma({ store, boardId, caps: () => caps }),
+    };
+    vistaUI = crear[vista.id]();
     contenedorVista.append(vistaUI.el);
   }
 
