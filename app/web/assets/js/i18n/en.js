@@ -633,6 +633,8 @@ export default {
     noSubio: 'Couldn’t attach “{nombre}”: {motivo}',
     muyGrande: 'it exceeds the maximum allowed size',
     muyGrandeMb: 'it exceeds the {mb} MB limit',
+    tipoNoPermitido: 'that file type is not allowed',
+    noSePudo: 'the server didn’t accept it',
     agregadoEl: 'Added {cuando}',
     esPortada: 'Cover',
     usarPortada: 'Make cover',

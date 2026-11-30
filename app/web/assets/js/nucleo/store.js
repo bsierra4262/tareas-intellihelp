@@ -12,6 +12,9 @@ export const TIPOS = [
   'xBoards', 'xLists', 'xCards', 'xTasks', 'xCustomFields', 'stars', 'votes', 'mirrors', 'preferences',
 ];
 
+/** Cuánto dura la marca de "recién borrado" (ms): un *Create atrasado del feed no revive lo quitado. */
+export const BORRADO_RECIENTE_MS = 30000;
+
 export function crearStore() {
   const estado = {};
   for (const tipo of TIPOS) estado[tipo] = new Map();
@@ -45,6 +48,7 @@ export function crearStore() {
   // llega de afuera) y `parches` = los cambios optimistas en orden. Lo visible es base + parches.
   const pendientes = new Map();
   const claveP = (tipo, id) => `${tipo}:${id}`;
+  const borradas = new Map(); // "tipo:id" → cuándo se quitó (ms)
 
   function poner(tipo, id, item) {
     if (item === undefined) mapa(tipo).delete(id); else mapa(tipo).set(id, item);
@@ -76,6 +80,7 @@ export function crearStore() {
   function upsert(tipo, item) {
     if (item == null || item.id == null) return;
     const id = String(item.id);
+    borradas.delete(claveP(tipo, id)); // volvió (p. ej. se restauró porque falló el borrado)
     const p = pendientes.get(claveP(tipo, id));
     if (p) {
       p.base = item; // llegó una versión nueva: los parches en vuelo se vuelven a aplicar encima
@@ -88,6 +93,11 @@ export function crearStore() {
   function quitar(tipo, id) {
     id = String(id);
     pendientes.delete(claveP(tipo, id)); // borrada afuera: gana el borrado, las escrituras en vuelo ya no la tocan
+    borradas.set(claveP(tipo, id), Date.now());
+    if (borradas.size > 500) {
+      const limite = Date.now() - BORRADO_RECIENTE_MS;
+      for (const [k, t] of borradas) if (t < limite) borradas.delete(k);
+    }
     if (mapa(tipo).has(id)) poner(tipo, id, undefined);
   }
 
@@ -163,10 +173,16 @@ export function crearStore() {
     }
   }
 
+  /** ¿Se quitó `tipo:id` hace menos de BORRADO_RECIENTE_MS? (y no volvió después) */
+  function borradoReciente(tipo, id, ahora = Date.now()) {
+    const t = borradas.get(claveP(tipo, String(id)));
+    return t != null && ahora - t < BORRADO_RECIENTE_MS;
+  }
+
   function suscribir(fn) {
     suscriptores.add(fn);
     return () => { suscriptores.delete(fn); };
   }
 
-  return { estado, aplicar, upsert, quitar, suscribir, lote, marcarPendiente, liberarPendiente, esPendiente, optimista };
+  return { estado, aplicar, upsert, quitar, suscribir, lote, marcarPendiente, liberarPendiente, esPendiente, optimista, borradoReciente };
 }

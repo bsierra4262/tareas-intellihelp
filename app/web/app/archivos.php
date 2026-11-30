@@ -42,6 +42,46 @@ function subida_max_bytes(): int {
     return $m > 0 ? $m : SUBIDA_MAX_BYTES_DEFECTO;
 }
 
+/** Valor de php.ini con sufijo K/M/G a bytes ('8M' -> 8388608). 0 o negativo = sin límite. */
+function ini_a_bytes(string $v): int {
+    $v = trim($v);
+    if (!preg_match('/^(-?\d+)\s*([kmg]?)/i', $v, $m)) { return 0; }
+    $n = max(0, (int)$m[1]);
+    return match (strtolower($m[2])) { 'g' => $n * 1073741824, 'm' => $n * 1048576, 'k' => $n * 1024, default => $n };
+}
+
+/** Límite efectivo: el menor de subidas.max_bytes, upload_max_filesize y post_max_size (los de php.ini sin límite no cuentan). Pura. */
+function limite_subida(int $config, string $uploadMax, string $postMax): int {
+    $limites = array_filter([$config, ini_a_bytes($uploadMax), ini_a_bytes($postMax)], fn($x) => $x > 0);
+    return $limites === [] ? SUBIDA_MAX_BYTES_DEFECTO : min($limites);
+}
+
+/** Máximo de bytes que de verdad acepta una subida (para el mensaje de error y para el cliente). */
+function subida_limite_efectivo(): int {
+    return limite_subida(subida_max_bytes(), (string)ini_get('upload_max_filesize'), (string)ini_get('post_max_size'));
+}
+
+/**
+ * ¿PHP descartó el cuerpo por pasar post_max_size? Entonces $_POST y $_FILES llegan vacíos y el pedido parecería
+ * "sin parámetros". Pasa si CONTENT_LENGTH supera post_max_size, o si un multipart con cuerpo llegó sin nada. Pura.
+ */
+function subida_truncada(array $server, array $files, array $post, int $postMax): bool {
+    $largo = (int)($server['CONTENT_LENGTH'] ?? 0);
+    if ($largo <= 0) { return false; }
+    if ($postMax > 0 && $largo > $postMax) { return true; }
+    $multipart = stripos((string)($server['CONTENT_TYPE'] ?? ''), 'multipart/form-data') !== false;
+    return $multipart && $files === [] && $post === [];
+}
+
+/** 422 "Upload limit of N bytes exceeded" si el cuerpo se descartó por grande (sólo con un request real, no en tests). */
+function exigir_subida_completa(): void {
+    $simulada = array_key_exists('_archivos_request', $GLOBALS) && $GLOBALS['_archivos_request'] !== null;
+    if ($simulada || is_array($GLOBALS['_cuerpo_request'] ?? null)) { return; }
+    if (subida_truncada($_SERVER, $_FILES, $_POST, ini_a_bytes((string)ini_get('post_max_size')))) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Upload limit of ' . subida_limite_efectivo() . ' bytes exceeded');
+    }
+}
+
 // ------------------------------------------------------------
 //  Recepción
 // ------------------------------------------------------------
@@ -52,6 +92,7 @@ function subida_max_bytes(): int {
  * @return array{tmp:string,nombre:string,tamano:int,mime:?string}
  */
 function recibir_subida(string $campo = 'file'): array {
+    exigir_subida_completa();
     $simulada = array_key_exists('_archivos_request', $GLOBALS) && $GLOBALS['_archivos_request'] !== null;
     $f = $simulada ? ($GLOBALS['_archivos_request'][$campo] ?? null) : ($_FILES[$campo] ?? null);
     if (!is_array($f) || is_array($f['tmp_name'] ?? null)) {
@@ -63,7 +104,7 @@ function recibir_subida(string $campo = 'file'): array {
         error_api(422, 'E_UNPROCESSABLE_ENTITY', 'No file was uploaded');
     }
     if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
-        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Upload limit of ' . subida_max_bytes() . ' bytes exceeded');
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Upload limit of ' . subida_limite_efectivo() . ' bytes exceeded');
     }
     if ($err !== UPLOAD_ERR_OK || $tmp === '' || !is_file($tmp) || (!$simulada && !is_uploaded_file($tmp))) {
         error_api(422, 'E_UNPROCESSABLE_ENTITY', 'No file was uploaded');
@@ -71,7 +112,7 @@ function recibir_subida(string $campo = 'file'): array {
     $tamano = (int)filesize($tmp);
     if ($tamano > subida_max_bytes()) {
         @unlink($tmp);
-        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Upload limit of ' . subida_max_bytes() . ' bytes exceeded');
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Upload limit of ' . subida_limite_efectivo() . ' bytes exceeded');
     }
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
     return [

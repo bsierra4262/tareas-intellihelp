@@ -11,7 +11,9 @@
 //  - *Delete = quitar; listClear = quitar las tarjetas de esa lista (la papelera).
 //  - Entidad con escritura pendiente (store.esPendiente): se omite y se devuelve en `diferidos` para reintentar
 //    cuando termine; un borrado gana igual (el store ya lo contempla).
-//  - Un ítem con updatedAt más viejo que el del store es un eco atrasado: se omite.
+//  - Un ítem con updatedAt más viejo que el del store (o null, si el store tiene fecha) es un eco atrasado: se omite.
+//  - Un *Create de algo quitado hace menos de 30 s (store.borradoReciente) tampoco lo revive.
+//  - commentCreate/commentDelete de otros ajustan commentsTotal de la tarjeta (contarComentario).
 //  - La misma fila puede llegar dos veces (por el board y por el usuario): todo es idempotente.
 
 const enc = encodeURIComponent;
@@ -56,9 +58,38 @@ export function normalizarCambios(respuesta) {
 
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
 
-/** ¿`item` es más viejo que `actual`? (los dos con updatedAt ISO; sin fecha no se puede saber: no). */
+/**
+ * ¿`item` es más viejo que `actual`? Con updatedAt ISO en los dos, se comparan; updatedAt null explícito (una fila
+ * recién creada, nunca editada) es más viejo que cualquier fecha. Sin el campo (parciales {id, position}): no.
+ */
 function esViejo(actual, item) {
-  return typeof actual?.updatedAt === 'string' && typeof item?.updatedAt === 'string' && item.updatedAt < actual.updatedAt;
+  if (typeof actual?.updatedAt !== 'string' || !item || !('updatedAt' in item)) return false;
+  return item.updatedAt === null || (typeof item.updatedAt === 'string' && item.updatedAt < actual.updatedAt);
+}
+
+/** Comentarios ya contados en commentsTotal por el feed (por store): la misma fila llega por el board y por el usuario. */
+const contados = new WeakMap();
+
+/**
+ * commentsTotal de la tarjeta con los comentarios de otros (el servidor no manda cardUpdate por eso). Lo propio ya
+ * se contó en la pantalla: el comentario nuevo ya está en el store y el borrado ya se quitó (borradoReciente).
+ */
+function contarComentario(store, c, ahora) {
+  if (c.tipo !== 'comments' || (c.accion !== 'crear' && c.accion !== 'borrar')) return;
+  let vistos = contados.get(store);
+  if (!vistos) contados.set(store, (vistos = { creados: new Set(), borrados: new Set() }));
+  const e = store.estado;
+  if (c.accion === 'crear') {
+    if (e.comments?.has(c.id) || store.borradoReciente(c.tipo, c.id, ahora) || vistos.creados.has(c.id)) return;
+    vistos.creados.add(c.id);
+  } else {
+    if (store.borradoReciente(c.tipo, c.id, ahora) || vistos.borrados.has(c.id)) return;
+    vistos.borrados.add(c.id);
+  }
+  const card = c.item.cardId != null ? e.cards?.get(String(c.item.cardId)) : null;
+  if (!card) return;
+  const delta = c.accion === 'crear' ? 1 : -1;
+  store.upsert('cards', { ...card, commentsTotal: Math.max(0, (card.commentsTotal ?? 0) + delta) });
 }
 
 /**
@@ -67,7 +98,7 @@ function esViejo(actual, item) {
  * quitadas: {cards: id[], lists: id[]} (para que el detalle avise si su tarjeta se borró o se fue),
  * llegadas: {tipo, id}[] (tarjetas/listas que llegaron de otro tablero: les faltan sus hijos, ver planLlegadas)}.
  */
-export function aplicarCambios(store, cambios, { boardId = null } = {}) {
+export function aplicarCambios(store, cambios, { boardId = null, ahora = Date.now() } = {}) {
   const res = { aplicados: 0, omitidos: 0, diferidos: [], quitadas: { cards: [], lists: [] }, llegadas: [] };
   const e = store.estado;
   const tablero = boardId == null ? null : String(boardId);
@@ -124,6 +155,7 @@ export function aplicarCambios(store, cambios, { boardId = null } = {}) {
   store.lote(() => {
     for (const c of cambios) {
       const { tipo, accion, id, item } = c;
+      contarComentario(store, c, ahora);
       if (accion === 'borrar') {
         // listDelete: sus tarjetas pasaron a la papelera y vienen en included.cards: se actualizan, no se quitan.
         const movidas = tipo === 'lists' && Array.isArray(c.included?.cards) ? c.included.cards : null;
@@ -135,6 +167,11 @@ export function aplicarCambios(store, cambios, { boardId = null } = {}) {
       if ((tipo === 'cards' || tipo === 'lists') && accion !== 'vaciar' && 'boardId' in item
         && (item.boardId === null || (tablero !== null && String(item.boardId) !== tablero))) {
         if (quitar(tipo, id)) res.aplicados++; // se fue a otro tablero (o no es de este)
+        continue;
+      }
+      // Un Create atrasado (eco) de algo que se acaba de quitar no lo revive.
+      if (accion === 'crear' && store.borradoReciente(tipo, id, ahora)) {
+        res.omitidos++;
         continue;
       }
       const actual = e[tipo]?.get(id);

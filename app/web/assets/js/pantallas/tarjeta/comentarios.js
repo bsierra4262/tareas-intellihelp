@@ -141,9 +141,11 @@ export function crearComentarios(ctx) {
         if (!texto.trim()) { editorNuevo?.enfocar(); return; }
         try {
           const r = await pedir('POST', `/api/cards/${enc(cardId)}/comments`, { text: texto });
+          // Si el eco del feed llegó antes que esta respuesta, ya se contó (cambios.js): no se suma dos veces.
+          const yaEstaba = r?.item?.id != null && store.estado.comments.has(String(r.item.id));
           store.lote(() => {
             store.aplicar(r, 'comments');
-            contar(store, cardId, 1);
+            if (!yaEstaba) contar(store, cardId, 1);
           });
         } catch (e) {
           ctx.error(e);
@@ -225,7 +227,8 @@ export function crearComentarios(ctx) {
         if (!texto.trim()) { editor.enfocar(); return; }
         if (texto !== (store.estado.comments.get(String(c.id))?.text ?? '')) {
           try {
-            const r = await store.optimista('comments', c.id, { text: texto, updatedAt: new Date().toISOString() },
+            // Sin updatedAt local: "(editado)" sale sólo de las fechas del servidor.
+            const r = await store.optimista('comments', c.id, { text: texto },
               pedir('PATCH', `/api/comments/${enc(c.id)}`, { text: texto }));
             if (r?.item) store.upsert('comments', r.item);
           } catch (e) {

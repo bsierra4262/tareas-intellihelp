@@ -100,6 +100,7 @@ function guardar_archivo_adjunto(array $subida): array {
 /** POST /api/cards/:cardId/attachments {type: file|link, name, url?, requestId?} (multipart o JSON) */
 function api_adjunto_crear(array $params): never {
     $u = usuario_api();
+    exigir_subida_completa(); // antes de validar: sin esto, un archivo de más daría 400 "type" en vez del límite
     $in = leer_entrada($params, [
         'cardId' => ['tipo' => 'id', 'requerido' => true],
         'type' => ['en' => ['file', 'link'], 'requerido' => true],

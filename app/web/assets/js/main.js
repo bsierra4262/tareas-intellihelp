@@ -49,6 +49,7 @@ export const sesion = {
   csrf: arranque?.csrf ?? '',
   version: arranque?.version ?? null,
   vapidPublica: arranque?.vapidPublica ?? null,
+  maxSubida: Number(arranque?.maxSubida) || 0, // bytes: el límite efectivo de subida del servidor
 };
 
 let shell = null;

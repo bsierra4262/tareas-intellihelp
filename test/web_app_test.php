@@ -113,6 +113,7 @@ igual('</script><script>alert(1)</script>', $arr['usuario']['name'] ?? null, 'ar
 igual(csrf_token($tok), $arr['csrf'] ?? null, 'arranque: csrf');
 igual(['es', 'sistema', $v], [$arr['idioma'] ?? null, $arr['tema'] ?? null, $arr['version'] ?? null], 'arranque: idioma, tema y versión');
 ok(is_array($arr) && array_key_exists('vapidPublica', $arr) && $arr['vapidPublica'] === null, 'arranque: vapidPublica null sin config');
+igual(subida_limite_efectivo(), $arr['maxSubida'] ?? null, 'arranque: maxSubida = límite efectivo de subida');
 
 // ---- test_idioma_ingles ----
 q("UPDATE user_account SET language = 'en-US' WHERE id = 1");

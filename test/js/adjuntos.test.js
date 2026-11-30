@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { iniciarIdioma, t } from '../../app/web/assets/js/nucleo/i18n.js';
 import {
-  nombreParaSubir, tamanoLegible, dominioDe, esUrlHttp, motivoError, imagenesDeTarjeta, MAX_NOMBRE,
+  nombreParaSubir, tamanoLegible, megas, dominioDe, esUrlHttp, motivoError, imagenesDeTarjeta, MAX_NOMBRE,
 } from '../../app/web/assets/js/pantallas/tarjeta/adjuntos.js';
 
 test('nombreParaSubir: hasta 128 caracteres sin perder la extensión', () => {
@@ -32,10 +32,16 @@ test('URL de enlaces: http(s) con host y su dominio', () => {
 
 test('motivoError: el límite de tamaño del servidor, legible', () => {
   iniciarIdioma('es');
-  assert.equal(motivoError({ status: 422, message: 'Upload limit of 52428800 bytes exceeded' }, t), 'supera el máximo de 50 MB');
+  assert.equal(motivoError({ status: 422, message: 'Upload limit of 52428800 bytes exceeded' }, t, 'es'), 'supera el máximo de 50 MB');
+  assert.equal(motivoError({ status: 422, message: 'Upload limit of 2621440 bytes exceeded' }, t, 'es'), 'supera el máximo de 2,5 MB');
   assert.equal(motivoError({ status: 413, message: 'HTTP 413' }, t), 'supera el tamaño máximo permitido');
-  assert.equal(motivoError({ status: 422, message: 'No file was uploaded' }, t), 'No file was uploaded');
+  // Nunca el texto crudo del servidor.
+  assert.equal(motivoError({ status: 422, message: 'File is not image' }, t), 'ese tipo de archivo no está permitido');
+  assert.equal(motivoError({ status: 422, message: 'No file was uploaded' }, t), 'el servidor no lo aceptó');
+  assert.equal(motivoError({ status: 400, message: 'The server could not fulfill this request' }, t), 'el servidor no lo aceptó');
   assert.equal(motivoError({ status: 0 }, t), t('error.red'));
+  assert.equal(megas(26214400, 'es'), '25');
+  assert.equal(megas(1.25 * 1048576, 'en'), '1.3');
 });
 
 test('imagenesDeTarjeta: sólo archivos con miniatura, más nuevos primero', () => {

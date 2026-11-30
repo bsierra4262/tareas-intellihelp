@@ -5,6 +5,7 @@ require_once __DIR__ . '/../respuesta.php';
 require_once __DIR__ . '/../sesion.php';
 require_once __DIR__ . '/../presentar.php';
 require_once __DIR__ . '/../x/preferencias.php';
+require_once __DIR__ . '/../archivos.php';   // subida_limite_efectivo() para el arranque
 
 // ============================================================
 //  Página de la app (SPA): un solo HTML con el arranque embebido en JSON y el módulo main.js.
@@ -83,6 +84,7 @@ function arranque_datos(array $usuario): array {
         'tema' => tema_de_usuario($usuario),
         'version' => assets_version(),
         'vapidPublica' => is_string($vapid) && $vapid !== '' ? $vapid : null,
+        'maxSubida' => subida_limite_efectivo(),
     ];
 }
 

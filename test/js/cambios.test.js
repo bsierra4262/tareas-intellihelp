@@ -152,6 +152,67 @@ test('una versión más vieja que la del store no la pisa (eco atrasado)', () =>
   assert.equal(r.diferidos.length, 0);
 });
 
+const filas = (...xs) => normalizarCambios({ items: xs.map(([event, item], i) => ({ id: String(i + 1), event, data: { item } })), cursor: '9' }).cambios;
+const comentario = (id, extra = {}) => ({ id, cardId: '31', userId: '2', text: 'hola', createdAt: '2026-11-30T15:00:00.000Z', updatedAt: null, ...extra });
+
+test('eco de un Create (updatedAt null) no pisa la versión editada del store', () => {
+  const s = conTablero();
+  s.upsert('comments', comentario('700', { text: 'editado', updatedAt: '2026-11-30T15:01:00.000Z' }));
+  const r = aplicarCambios(s, filas(['commentCreate', comentario('700')]));
+  assert.equal(s.estado.comments.get('700').text, 'editado');
+  assert.equal(r.omitidos, 1);
+  // Un parcial sin updatedAt ({id, position}) no es un eco viejo: se mezcla.
+  s.upsert('cards', { ...s.estado.cards.get('31'), updatedAt: '2026-11-30T15:00:10.000Z' });
+  aplicarCambios(s, filas(['cardUpdate', { id: '31', position: 123 }]));
+  assert.equal(s.estado.cards.get('31').position, 123);
+});
+
+test('lo borrado acá no revive con un Create atrasado (30 s); pasado ese tiempo o restaurado, sí', () => {
+  const s = conTablero();
+  s.upsert('comments', comentario('701'));
+  s.quitar('comments', '701');
+  aplicarCambios(s, filas(['commentCreate', comentario('701')]));
+  assert.equal(s.estado.comments.has('701'), false);
+  aplicarCambios(s, filas(['commentCreate', comentario('701')]), { ahora: Date.now() + 31000 });
+  assert.equal(s.estado.comments.has('701'), true);
+  // Restaurar a propósito (falló el DELETE) limpia la marca.
+  s.upsert('attachments', { id: 'a1', cardId: '31' });
+  s.quitar('attachments', 'a1');
+  s.upsert('attachments', { id: 'a1', cardId: '31' });
+  assert.equal(s.borradoReciente('attachments', 'a1'), false);
+});
+
+test('comentarios de otros por /changes ajustan commentsTotal de la tarjeta, una sola vez', () => {
+  const s = conTablero();
+  s.upsert('cards', { ...s.estado.cards.get('31'), commentsTotal: 2 });
+  const total = () => s.estado.cards.get('31').commentsTotal;
+  aplicarCambios(s, filas(['commentCreate', comentario('702')]));
+  assert.equal(total(), 3);
+  aplicarCambios(s, filas(['commentCreate', comentario('702')], ['commentCreate', comentario('702')])); // por el board y por el usuario
+  assert.equal(total(), 3);
+  aplicarCambios(s, filas(['commentDelete', comentario('702')], ['commentDelete', comentario('702')]));
+  assert.equal(total(), 2);
+  // Uno que nunca se cargó (página vieja) también resta.
+  aplicarCambios(s, filas(['commentDelete', comentario('650')]));
+  assert.equal(total(), 1);
+  aplicarCambios(s, filas(['commentDelete', comentario('650')]), { ahora: Date.now() + 60000 });
+  assert.equal(total(), 1);
+});
+
+test('los ecos de lo propio no cuentan dos veces', () => {
+  const s = conTablero();
+  s.upsert('cards', { ...s.estado.cards.get('31'), commentsTotal: 5 });
+  const total = () => s.estado.cards.get('31').commentsTotal;
+  // Comentario propio: ya está en el store (respuesta del POST, que sumó en la pantalla).
+  s.upsert('comments', comentario('703', { userId: '1' }));
+  aplicarCambios(s, filas(['commentCreate', comentario('703', { userId: '1' })]));
+  assert.equal(total(), 5);
+  // Borrado propio: el store ya lo quitó (y restó en la pantalla).
+  s.quitar('comments', '703');
+  aplicarCambios(s, filas(['commentDelete', comentario('703', { userId: '1' })]));
+  assert.equal(total(), 5);
+});
+
 // ---------- sondeo ----------
 
 function documentoFalso(estado = 'visible') {

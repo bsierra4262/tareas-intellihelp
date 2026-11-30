@@ -3,7 +3,8 @@
 // pegando una imagen (Ctrl+V). Las imágenes tienen miniatura, se ven en un visor con flechas y pueden ser la portada
 // (PATCH /api/cards/:id {coverAttachmentId}). Las URL (archivo, miniaturas, favicon) se usan tal cual las da la API
 // (ruling P25): las sirve PHP con la cookie y verifica el permiso; SVG, HTML y lo que no sea seguro se descarga.
-// Lo puro (nombreParaSubir, tamanoLegible, dominioDe, motivoError, imagenesDeTarjeta) se prueba en node.
+// Lo puro (nombreParaSubir, tamanoLegible, megas, dominioDe, motivoError, imagenesDeTarjeta) se prueba en node.
+// `ctx.maxSubida` (del arranque: el límite efectivo del servidor) corta antes de subir un archivo de más.
 import { h, icono, reconciliar, urlSegura } from '../../nucleo/dom.js';
 import { t, idioma } from '../../nucleo/i18n.js';
 import { pedir, subir } from '../../nucleo/api.js';
@@ -56,15 +57,21 @@ export function esUrlHttp(valor) {
   return dominioDe(v) !== '';
 }
 
+/** Megabytes con un decimal sólo si hace falta ("25", "2,5"), con el formato del idioma. */
+export function megas(bytes, lengua = idioma()) {
+  return new Intl.NumberFormat(lengua === 'en' ? 'en-US' : 'es-AR', { maximumFractionDigits: 1 }).format(Number(bytes) / 1048576);
+}
+
 /**
- * Por qué no se pudo subir, para el aviso: el límite de tamaño (422 "Upload limit of N bytes exceeded" o 413 del
- * servidor web), el mensaje del servidor si es otro 422, o el error común.
+ * Por qué no se pudo subir, para el aviso, siempre traducido (nunca el texto del servidor): el límite de tamaño
+ * (422 "Upload limit of N bytes exceeded" o 413 del servidor web), un tipo de archivo rechazado, o el error común.
  */
-export function motivoError(e, tr = t) {
+export function motivoError(e, tr = t, lengua = idioma()) {
   const m = /Upload limit of (\d+) bytes/i.exec(e?.message ?? '');
-  if (m) return tr('adjuntos.muyGrandeMb', { mb: Math.round(Number(m[1]) / 1048576) });
+  if (m) return tr('adjuntos.muyGrandeMb', { mb: megas(m[1], lengua) });
   if (e?.status === 413) return tr('adjuntos.muyGrande');
-  if (e?.status === 422 && e.message) return e.message;
+  if (e?.status === 422 && /\b(type|image|mime)\b/i.test(e.message ?? '')) return tr('adjuntos.tipoNoPermitido');
+  if (e?.status === 400 || e?.status === 422) return tr('adjuntos.noSePudo');
   return mensajeError(e);
 }
 
@@ -104,6 +111,11 @@ const extensionDe = (a) => {
 async function subirArchivo(ctx, archivo, subidas) {
   const { store, cardId } = ctx;
   const name = nombreParaSubir(archivo.name);
+  const max = ctx.maxSubida;
+  if (max > 0 && archivo.size > max) { // ni se manda: el servidor lo rechazaría después de subirlo entero
+    avisar(t('adjuntos.noSubio', { nombre: name, motivo: t('adjuntos.muyGrandeMb', { mb: megas(max) }) }), { tipo: 'error', ms: 10000 });
+    return;
+  }
   const relleno = h('div', { class: 'adjunto-subida__relleno' });
   const barra = h('div', { class: 'adjunto-subida__barra', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100',
     'aria-valuenow': '0', 'aria-label': t('adjuntos.subiendo', { nombre: name }) }, relleno);
@@ -193,7 +205,7 @@ export function abrirAgregarAdjunto(ancla, ctx, subidas) {
     onChange: () => {
       const lista = [...archivos.files];
       pop.cerrar();
-      subirArchivos(ctx, lista, subidas);
+      subirArchivos(ctx, lista, subidas).catch((e) => console.error(e));
     } });
   const elegir = h('button', { type: 'button', class: 'boton boton--primario boton--chico adjuntos__elegir', onClick: () => archivos.click() },
     icono('upload'), t('adjuntos.elegir'));
@@ -435,16 +447,19 @@ export function crearAdjuntos(ctx) {
     const marcar = (si) => zona.classList.toggle('detalle--soltar', si);
     const aviso = h('div', { class: 'detalle__soltar', 'aria-hidden': 'true' }, icono('upload'), h('span', {}, t('adjuntos.soltar')));
     zona.append(aviso);
+    // Con archivos siempre se cancela el evento (también para quien sólo lee): si no, el navegador abre el archivo
+    // soltado y se va de la app.
     const entrar = (e) => {
-      if (!conArchivos(e) || !caps.editar) return;
+      if (!conArchivos(e)) return;
       e.preventDefault();
+      if (!caps.editar) return;
       profundidad++;
       marcar(true);
     };
     const sobre = (e) => {
-      if (!conArchivos(e) || !caps.editar) return;
+      if (!conArchivos(e)) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
+      e.dataTransfer.dropEffect = caps.editar ? 'copy' : 'none';
     };
     const salir = (e) => {
       if (!conArchivos(e)) return;
@@ -460,23 +475,22 @@ export function crearAdjuntos(ctx) {
       const archivos = [...(e.dataTransfer.files ?? [])];
       if (archivos.length) {
         el.hidden = false;
-        subirArchivos(ctx, archivos, subidas);
+        subirArchivos(ctx, archivos, subidas).catch((err) => console.error(err));
       }
     };
     const pegar = (e) => {
       if (!caps.editar) return;
       const archivos = [...(e.clipboardData?.files ?? [])];
       if (!archivos.length) return;
-      // En un campo de texto, si también viene texto, se pega el texto (lo normal al copiar de una planilla o de Word).
-      const enCampo = e.target?.closest?.('input, textarea, [contenteditable="true"]');
-      if (enCampo && e.clipboardData.types.includes('text/plain')) return;
+      // Escribiendo (un comentario, la descripción, un nombre) se pega como siempre: sólo se adjunta fuera de los campos.
+      if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       e.preventDefault();
       const fecha = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
       const renombrados = archivos.map((f) => (!f.name || /^image\.\w+$/i.test(f.name)
         ? new File([f], `${t('adjuntos.imagenPegada', { fecha })}.${(f.type.split('/')[1] || 'png').replace(/\W/g, '')}`, { type: f.type })
         : f));
       el.hidden = false;
-      subirArchivos(ctx, renombrados, subidas);
+      subirArchivos(ctx, renombrados, subidas).catch((err) => console.error(err));
     };
     zona.addEventListener('dragenter', entrar);
     zona.addEventListener('dragover', sobre);

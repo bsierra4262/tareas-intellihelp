@@ -117,6 +117,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     store,
     usuario,
     cardId,
+    maxSubida: sesion.maxSubida ?? 0,
     card: () => store.estado.cards.get(cardId),
     boardId: () => store.estado.cards.get(cardId)?.boardId ?? null,
     caps: () => caps,

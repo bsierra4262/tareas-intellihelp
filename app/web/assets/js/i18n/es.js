@@ -633,6 +633,8 @@ export default {
     noSubio: 'No se pudo adjuntar «{nombre}»: {motivo}',
     muyGrande: 'supera el tamaño máximo permitido',
     muyGrandeMb: 'supera el máximo de {mb} MB',
+    tipoNoPermitido: 'ese tipo de archivo no está permitido',
+    noSePudo: 'el servidor no lo aceptó',
     agregadoEl: 'Agregado {cuando}',
     esPortada: 'Portada',
     usarPortada: 'Usar como portada',

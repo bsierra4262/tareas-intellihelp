@@ -186,5 +186,33 @@ ok(!str_contains($h['Content-Disposition'], '"b"'), 'cabeceras: el nombre no rom
 $h = cabeceras_archivo(new RespuestaArchivo("$IMG/chico.png", 'image/png', true, 'x'), 98);
 ok(!isset($h['Content-Disposition']), 'cabeceras: en línea sin Content-Disposition');
 
+// ---- límite efectivo y cuerpo descartado por post_max_size (Task 11) ----
+igual(8388608, ini_a_bytes('8M'), 'ini_a_bytes: 8M');
+igual(2048, ini_a_bytes('2k'), 'ini_a_bytes: 2k');
+igual(1073741824, ini_a_bytes('1G'), 'ini_a_bytes: 1G');
+igual(0, ini_a_bytes('-1'), 'ini_a_bytes: -1 = sin límite');
+igual(8388608, limite_subida(26214400, '40M', '8M'), 'limite_subida: el menor (post_max_size)');
+igual(2097152, limite_subida(26214400, '2M', '8M'), 'limite_subida: el menor (upload_max_filesize)');
+igual(1000, limite_subida(1000, '2M', '0'), 'limite_subida: config menor; post_max_size 0 no cuenta');
+$multi = ['CONTENT_TYPE' => 'multipart/form-data; boundary=x'];
+ok(subida_truncada($multi + ['CONTENT_LENGTH' => '9000000'], [], [], 8388608), 'truncada: CONTENT_LENGTH > post_max_size');
+ok(subida_truncada($multi + ['CONTENT_LENGTH' => '100'], [], [], 8388608), 'truncada: multipart con cuerpo y sin nada');
+ok(!subida_truncada($multi + ['CONTENT_LENGTH' => '100'], ['file' => []], [], 8388608), 'truncada: con archivos, no');
+ok(!subida_truncada(['CONTENT_TYPE' => 'application/json', 'CONTENT_LENGTH' => '100'], [], [], 8388608), 'truncada: JSON chico, no');
+ok(!subida_truncada([], [], [], 8388608), 'truncada: sin cuerpo, no');
+// Un request real (no simulado) con el cuerpo descartado: 422 con el límite efectivo, antes de validar "type".
+$servidorAntes = $_SERVER;
+$_SERVER = $multi + ['CONTENT_LENGTH' => '999999999999', 'REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/api/cards/1/attachments'];
+$GLOBALS['_archivos_request'] = null;
+unset($GLOBALS['_cuerpo_request']);
+try {
+    exigir_subida_completa();
+    ok(false, 'exigir_subida_completa: debía cortar');
+} catch (RespuestaApi $r) {
+    igual(422, $r->status, 'exigir_subida_completa: 422');
+    igual('Upload limit of ' . subida_limite_efectivo() . ' bytes exceeded', $r->cuerpo['message'] ?? null, 'exigir_subida_completa: mensaje con el límite efectivo');
+}
+$_SERVER = $servidorAntes;
+
 ar_borrar_dir($DATOS);
 unset($GLOBALS['_config_app'], $GLOBALS['_archivos_request']);
