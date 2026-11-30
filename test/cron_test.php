@@ -456,6 +456,10 @@ $GLOBALS['_config_app'] = $cfg();
 
 // --- test_cron_log: bin/cron.php escribe su log en ~/tareas_logs/cron-<destino>-AAAA-MM.log ---
 $home = sys_get_temp_dir() . '/cron_test_home_' . getmypid();
+if (!function_exists('proc_open')) {   // Hostinger la tiene deshabilitada: ahí se mira ~/tareas_logs a mano tras el deploy
+    echo "  [SALTEADA] test_cron_log: sin proc_open no se puede correr bin/cron.php aparte
+";
+} else {
 borrar_arbol($home);
 mkdir("$home/tareas_logs", 0777, true);
 file_put_contents("$home/tareas_logs/cron-bin-2000-01.log", 'viejo');
@@ -471,6 +475,7 @@ igual(2, $rc, 'test_cron_log: --app inválido sale con 2');
 ok(str_contains((string)@file_get_contents("$home/tareas_logs/cron-bin-$mes.log"), '--app inválido'), 'test_cron_log: el error queda en el log del mes');
 ok(!is_file("$home/tareas_logs/cron-bin-2000-01.log"), 'test_cron_log: borra los logs de más de 12 meses');
 borrar_arbol($home);
+}
 
 // --- backup diario en el cron (después de las 03:00 BA, una vez por día) ---
 cr_base();
