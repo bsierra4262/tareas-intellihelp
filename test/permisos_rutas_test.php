@@ -38,7 +38,7 @@ const IDS_MUNDO = [
     'task-lists' => '500', 'tasks' => '510', 'attachments' => '600', 'comments' => '700',
     'base-custom-field-groups' => '800', 'custom-field-groups' => '810', 'customFieldGroupId:' => '810',
     'custom-fields' => '820', 'customFieldId:' => '820', 'notifications' => '900', 'notification-services' => '950',
-    'webhooks' => '960', 'users' => '1', 'userId:' => '1',
+    'webhooks' => '960', 'users' => '1', 'userId:' => '1', 'rules' => '1100',
     'user-avatars' => '11111111-1111-4111-8111-111111111111', 'background-images-archivo' => '22222222-2222-4222-8222-222222222222',
 ];
 
@@ -134,12 +134,15 @@ const CUERPOS_MINIMOS = [
     'PATCH /api/users/:id/username' => ['username' => 'nuevo'],
     'POST /api/x/invitations' => ['email' => 'n@x.com', 'boardId' => '100', 'role' => 'editor'],
     'POST /api/x/boards/:id/copy' => ['projectId' => '10', 'name' => 'x', 'includeCards' => true],
+    'POST /api/x/boards/:id/rules' => ['type' => 'boton_tarjeta', 'name' => 'x', 'trigger' => [], 'actions' => [['tipo' => 'seguir']]],
+    'PATCH /api/x/rules/:id' => ['name' => 'x'],
+    'POST /api/x/rules/:id/run' => ['cardId' => '300'],
 ];
 
 /** Nombres únicos de los objetos del mundo: ninguno puede aparecer en una respuesta al que no es miembro. */
 const NOMBRES_MUNDO = ['MUNDOproyecto', 'MUNDOfondo', 'MUNDOboard', 'MUNDOlista', 'MUNDOcerrada', 'MUNDOtarjeta', 'MUNDOetiqueta',
     'MUNDOchecklist', 'MUNDOtarea', 'MUNDOadjunto', 'MUNDOcomentario', 'MUNDOgrupobase', 'MUNDOgrupo', 'MUNDOcampo',
-    'MUNDOvalor', 'MUNDOnotif', 'mundo-servicio', 'MUNDOwebhook', 'MUNDOaccion'];
+    'MUNDOvalor', 'MUNDOnotif', 'mundo-servicio', 'MUNDOwebhook', 'MUNDOaccion', 'MUNDOregla'];
 
 /** Arma el mundo: un objeto de cada recurso, todo del usuario 1 (admin); 8 es viewer sin canComment; 9 no tiene nada. */
 function prr_mundo(string $datos): void {
@@ -191,6 +194,8 @@ function prr_mundo(string $datos): void {
     fx_insertar('action', ['id' => 970, 'board_id' => 100, 'card_id' => 300, 'user_id' => 1, 'type' => 'createCard',
         'data' => json_encode(['card' => ['name' => 'MUNDOaccion'], 'list' => ['id' => '200', 'type' => 'active', 'name' => 'MUNDOlista']]),
         'created_at' => $f]);
+    fx_insertar('x_regla', ['id' => 1100, 'board_id' => 100, 'tipo' => 'boton_tarjeta', 'nombre' => 'MUNDOregla', 'disparador' => '{}',
+        'acciones' => json_encode([['tipo' => 'seguir']]), 'activa' => 1, 'creador_user_id' => 1, 'created_at' => $f]);
     // Archivos públicos del mundo (avatar del usuario 1, fondo y favicon).
     foreach (['protected/user-avatars/11111111-1111-4111-8111-111111111111/original.png',
         'protected/background-images/22222222-2222-4222-8222-222222222222/original.png', 'protected/favicons/mundo.example.png'] as $a) {
@@ -344,7 +349,7 @@ igual([], $noLlegan, 'test_no_miembro_nunca_ve: control, el dueño recibe 200 en
 $PREFIJOS_VIEWER = ['/api/boards/', '/api/lists/', '/api/cards/', '/api/labels/', '/api/task-lists/', '/api/tasks/',
     '/api/attachments/', '/api/comments/', '/api/custom-field-groups/', '/api/custom-fields/',
     // Extensiones propias (Plan 3)
-    '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/'];
+    '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/', '/api/x/rules/'];
 // La estrella es personal: cualquiera que ve el tablero la pone o la saca.
 $EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications', 'PUT /api/x/boards/:id/star', 'DELETE /api/x/boards/:id/star'];
 // Solo del manager del proyecto: Planka contesta 404 (Board not found) a quien no lo es, aunque sea miembro.

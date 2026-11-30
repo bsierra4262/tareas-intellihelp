@@ -5,6 +5,7 @@ require_once __DIR__ . '/ids.php';
 require_once __DIR__ . '/api/escritura.php';
 require_once __DIR__ . '/eventos.php';
 require_once __DIR__ . '/notificaciones.php';
+require_once __DIR__ . '/x/automatizacion/motor.php';
 
 // ============================================================
 //  Registro de actividad: la tabla `action` con los mismos tipos y formas de `data` que Planka
@@ -43,5 +44,31 @@ function registrar_accion(string $cardId, ?string $userId, string $tipo, array $
     } catch (Throwable $e) {
         error_log("registrar_accion($tipo): falló el aviso de la acción: " . $e->getMessage());
     }
+    if ($userId !== null) { x_evento_de_accion($tipo, $data, $cardId, $boardId, $userId); }
     return $accion;
+}
+
+/**
+ * Evento de automatización de una acción (ruling P13): createCard -> tarjeta_creada, moveCard -> tarjeta_movida,
+ * addMemberToCard -> miembro_agregado, completeTask -> checklist_completa (sólo si quedó hecha toda esa checklist).
+ * x_evento nunca tira.
+ */
+function x_evento_de_accion(string $tipo, array $data, string $cardId, string $boardId, string $userId): void {
+    try {
+        [$evento, $datos] = match ($tipo) {
+            'createCard' => ['tarjeta_creada', ['listId' => (string)($data['list']['id'] ?? '')]],
+            'moveCard' => ['tarjeta_movida', ['fromListId' => (string)($data['fromList']['id'] ?? ''), 'toListId' => (string)($data['toList']['id'] ?? '')]],
+            'addMemberToCard' => ['miembro_agregado', ['userId' => (string)($data['user']['id'] ?? '')]],
+            'completeTask' => ['checklist_completa', ['taskListId' => (string)qv('SELECT task_list_id FROM task WHERE id = ?', [$data['task']['id'] ?? '0'])]],
+            default => [null, []],
+        };
+        if ($evento === null) { return; }
+        if ($evento === 'checklist_completa'
+            && ($datos['taskListId'] === '' || qv('SELECT 1 FROM task WHERE task_list_id = ? AND is_completed = 0 LIMIT 1', [$datos['taskListId']]) !== null)) {
+            return;
+        }
+        x_evento($evento, $boardId, $cardId, $datos, $userId);
+    } catch (Throwable $e) {
+        error_log("x_evento_de_accion($tipo): " . $e->getMessage());
+    }
 }

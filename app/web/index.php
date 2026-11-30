@@ -35,3 +35,7 @@ try {
         responder_500_crudo();
     }
 }
+
+// Ya emitida la respuesta: las reglas de automatización que dispararon los eventos de este request (Plan 3, Task 24).
+// Nada de lo que pase acá llega al cliente ni puede cambiar la respuesta (ruling P24).
+try { if (function_exists('x_procesar_al_terminar')) { x_procesar_al_terminar(); } } catch (Throwable $e) { error_log('automatizacion: ' . $e->getMessage()); }

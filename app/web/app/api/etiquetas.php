@@ -5,6 +5,7 @@ require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/../eventos.php';
+require_once __DIR__ . '/../x/automatizacion/motor.php';
 
 // ============================================================
 //  Etiquetas del board (labels/*.js de Planka) y etiquetas de tarjeta (card-labels/*.js).
@@ -140,6 +141,7 @@ function api_card_label_crear(array $params): never {
         'boards' => [presentar('board', $board)], 'labels' => [presentar('label', $etiqueta)],
         'lists' => [presentar('list', $lista)], 'cards' => [presentar('card', $tarjeta)]]],
         null, $u, alcance_board_etiqueta((string)$board['id']));
+    x_evento('etiqueta_agregada', (string)$board['id'], $in['cardId'], ['labelId' => $in['labelId']], (string)$u['id']);   // automatización (T24)
     json(200, ['item' => $item]);
 }
 

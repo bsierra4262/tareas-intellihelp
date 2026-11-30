@@ -220,6 +220,8 @@ function api_tarjeta_actualizar(array $params): never {
         ]], $u, ['boards' => [(string)$fila['board_id']], 'project' => null, 'users' => []]);
     }
 
+    if (array_key_exists('isDueCompleted', $in) && $fila['is_due_completed'] !== null && (int)$fila['is_due_completed'] !== (int)$tarjeta['is_due_completed']) { x_evento('vencimiento_hecho', (string)$fila['board_id'], (string)$fila['id'], ['valor' => (bool)$fila['is_due_completed']], (string)$u['id']); }   // automatización (T24)
+
     // Igual que Planka: moveCard sólo al cambiar de lista dentro del mismo board (al cambiar de board
     // Planka deja un "TODO: add transfer action" y no registra nada).
     if ($listaNueva !== null && $boardNuevo === null) {

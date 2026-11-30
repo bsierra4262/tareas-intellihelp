@@ -13,11 +13,12 @@ require_once __DIR__ . '/servicios_aviso.php';
 require_once __DIR__ . '/backup.php';
 require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/api/cambios.php';
+require_once __DIR__ . '/x/automatizacion/cron.php';
 
 // ============================================================
 //  Lo que corre bin/cron.php cada minuto (la lógica vive acá para poder probarla).
 //  Con un flock sobre datos_dir/cron.lock: dos cron nunca se pisan.
-//    cada minuto  correo, webhooks, avisos, recordatorios   (antes, se rescatan las filas colgadas en `enviando`)
+//    cada minuto  correo, webhooks, avisos, recordatorios, automatizacion   (antes, se rescatan las filas colgadas en `enviando`)
 //    cada hora    purgas (cambios, api_uso, api_falla, colas, session, uploaded_file huérfanos)
 //    cada día     backup y chequeo de salud, después de las 03:00 de Buenos Aires
 //  Cada tarea va en su propio try/catch: una que tira no corta las demás ni se anota en cron_estado.
@@ -25,7 +26,7 @@ require_once __DIR__ . '/api/cambios.php';
 // ============================================================
 
 /** Nombres de las tareas (también los de --solo). */
-const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'purgas', 'backup', 'salud'];
+const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'automatizacion', 'purgas', 'backup', 'salud'];
 
 /** Horas sin un backup completo a partir de las cuales el chequeo de salud avisa. */
 const CRON_SALUD_HORAS_BACKUP = 36;
@@ -79,6 +80,7 @@ function cron_tareas(DateTimeImmutable $ahora, ?string $solo): array {
         'webhooks' => ['minuto', fn() => enviar_webhooks_pendientes(50, $inicio + CRON_LIMITE_WEBHOOKS_SEG)],
         'avisos' => ['minuto', fn() => enviar_avisos_pendientes(50, $inicio + CRON_LIMITE_ENVIOS_SEG)],
         'recordatorios' => ['minuto', fn() => encolar_recordatorios()],
+        'automatizacion' => ['minuto', fn() => automatizacion_cron($ahora, $inicio + CRON_LIMITE_ENVIOS_SEG)],   // Plan 3, Task 24
         'purgas' => ['hora', 'cron_purgas'],
         'backup' => ['dia', function () use ($ahora) { return hacer_backup($ahora) === null ? 0 : 1; }],
         'salud' => ['dia', fn() => cron_salud($ahora)],   // después del backup: mira cómo quedó

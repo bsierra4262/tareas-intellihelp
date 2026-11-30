@@ -32,6 +32,7 @@ require_once __DIR__ . '/x/preferencias.php';
 require_once __DIR__ . '/x/mis_tarjetas.php';
 require_once __DIR__ . '/x/invitaciones.php';
 require_once __DIR__ . '/x/plantillas.php';
+require_once __DIR__ . '/x/automatizacion/api.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -205,3 +206,10 @@ ruta('POST', '/api/x/invitations', 'api_x_invitar');
 // Plantillas y copia de tableros (Task 23).
 ruta('POST', '/api/x/boards/:id/copy', 'api_x_tablero_copiar');
 ruta('GET', '/api/x/templates/boards', 'api_x_plantillas_tableros');
+// Automatización: reglas, botones, programados y por vencimiento (Task 24).
+ruta('GET', '/api/x/boards/:id/rules', 'api_x_reglas_index');
+ruta('POST', '/api/x/boards/:id/rules', 'api_x_regla_crear');
+ruta('PATCH', '/api/x/rules/:id', 'api_x_regla_actualizar');
+ruta('DELETE', '/api/x/rules/:id', 'api_x_regla_borrar');
+ruta('POST', '/api/x/rules/:id/run', 'api_x_regla_correr');
+ruta('GET', '/api/x/rules/:id/runs', 'api_x_regla_ejecuciones');

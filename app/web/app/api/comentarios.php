@@ -6,6 +6,7 @@ require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/../eventos.php';
 require_once __DIR__ . '/../notificaciones.php';
+require_once __DIR__ . '/../x/automatizacion/motor.php';
 
 // ============================================================
 //  Comentarios (api/controllers/comments/*.js de Planka) y registro de actividad
@@ -141,6 +142,7 @@ function api_comentario_crear(array $params): never {
     $item = presentar('comment', $fila);
     emitir_evento_comentario('commentCreate', $camino, $u, $item, ['users' => [usuario_publico($u)]], null);
     notificar_comentario($fila, $camino, $u);
+    x_evento('comentario', (string)$camino['board']['id'], $in['cardId'], ['texto' => mb_substr($in['text'], 0, 5000)], (string)$u['id']);   // automatización (T24)
     if ($suscribio) {
         emitir_cambio('cardUpdate', ['item' => ['id' => (string)$in['cardId'], 'isSubscribed' => true]],
             ['boards' => [], 'project' => null, 'users' => [(string)$u['id']]]);
