@@ -133,6 +133,7 @@ const CUERPOS_MINIMOS = [
     'PATCH /api/users/:id/password' => ['password' => 'Clave-Muy-Larga-123'],
     'PATCH /api/users/:id/username' => ['username' => 'nuevo'],
     'POST /api/x/invitations' => ['email' => 'n@x.com', 'boardId' => '100', 'role' => 'editor'],
+    'POST /api/x/boards/:id/copy' => ['projectId' => '10', 'name' => 'x', 'includeCards' => true],
 ];
 
 /** Nombres únicos de los objetos del mundo: ninguno puede aparecer en una respuesta al que no es miembro. */
@@ -274,6 +275,8 @@ $LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, PANTALLAS_WEB, [
     'DELETE /api/access-tokens/me',
     // Extensiones personales (sólo lo propio de quien llama: estrellas de tableros que ve, preferencias, sus tarjetas)
     'GET /api/x/stars', 'GET /api/x/boards', 'GET /api/x/me/preferences', 'PATCH /api/x/me/preferences', 'GET /api/x/me/cards',
+    // Plantillas de tablero: sólo las de los tableros que ve (Task 23)
+    'GET /api/x/templates/boards',
     'GET /', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
     // Planka sirve protected/ (avatares, fondos y favicons) a cualquier usuario autenticado (protectedStaticDirServer
     // de routes.js): el path lleva un UUID que solo conoce quien ve el objeto. Se mantiene igual.

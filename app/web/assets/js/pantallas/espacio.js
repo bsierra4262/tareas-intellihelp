@@ -18,6 +18,7 @@ import { datosLateral } from './shell.js';
 import { cargarMiembrosDelEspacio, cargarMiembrosDeTablero, seccionesMiembrosEspacio, firmaMiembrosEspacio } from './tablero/miembros.js';
 import { mosaicoTablero, mosaicoCrear, mosaicosCargando, firmaMosaico, pintarConFoco } from './inicio.js';
 import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, fondoDeProyecto, mismoFondo } from './tablero/fondos.js';
+import { selectorPlantillas, copiarTablero, casillaTarjetas } from './tablero/plantillas.js';
 
 const valores = (estado, tipo) => [...(estado[tipo]?.values() ?? [])];
 
@@ -69,6 +70,8 @@ export async function cambiarFondoTablero(store, boardId, fondo) {
 
 /**
  * Crear tablero: nombre, espacio (los que el usuario administra) y fondo. Al terminar abre el tablero.
+ * Pestaña "Desde plantilla" (Task 23): en vez del fondo, elegir una plantilla (y si trae sus tarjetas); el tablero se
+ * crea con POST /api/x/boards/:plantilla/copy.
  * `ctx` = {store, sesion}; `proyectoId`: el espacio preelegido.
  */
 export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {}) {
@@ -108,7 +111,47 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
     subir: (archivo, alProgreso) => subirImagenFondo(store, proyecto.id, archivo, alProgreso, { paraTablero: true }),
   });
 
-  nombre.addEventListener('input', () => { error.hidden = true; pintarVista(); });
+  // ---------- en blanco / desde plantilla ----------
+  let modo = 'blanco';
+  let nombreTocado = false;
+  const plantillas = selectorPlantillas({ alElegir: (b) => {
+    error.hidden = true;
+    if (!nombreTocado || !nombre.value.trim()) { nombre.value = b.name; nombreTocado = false; }
+  } });
+  const [campoTarjetas, conTarjetas] = casillaTarjetas('crear-tablero-tarjetas');
+  const panelPlantilla = h('div', { class: 'crear-tablero__plantilla', hidden: true }, plantillas.el, campoTarjetas);
+  const grupoFondo = h('fieldset', { class: 'campo campo--grupo' }, h('legend', {}, t('fondo.titulo')), paleta);
+  const MODOS = ['blanco', 'plantilla'];
+  const pestanas = MODOS.map((m) => h('button', {
+    type: 'button', role: 'tab', id: `crear-tablero-tab-${m}`, class: 'pestanas__tab', 'aria-selected': String(m === modo),
+    'aria-controls': 'crear-tablero-panel', tabIndex: m === modo ? 0 : -1,
+    onClick: () => elegirModo(m),
+    onKeydown: (e) => {
+      const paso = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!paso) return;
+      e.preventDefault();
+      const otro = MODOS[(MODOS.indexOf(m) + paso + MODOS.length) % MODOS.length];
+      elegirModo(otro);
+      pestanas[MODOS.indexOf(otro)].focus();
+    },
+  }, t(m === 'blanco' ? 'plantillas.enBlanco' : 'plantillas.desdePlantilla')));
+  const tabs = h('div', { class: 'pestanas crear-tablero__pestanas', role: 'tablist', 'aria-label': t('plantillas.modo') }, pestanas);
+
+  function elegirModo(m) {
+    modo = m;
+    pestanas.forEach((b, i) => {
+      b.setAttribute('aria-selected', String(MODOS[i] === m));
+      b.tabIndex = MODOS[i] === m ? 0 : -1;
+    });
+    panel.setAttribute('aria-labelledby', `crear-tablero-tab-${m}`);
+    vista.hidden = m !== 'blanco';
+    grupoFondo.hidden = m !== 'blanco';
+    panelPlantilla.hidden = m !== 'plantilla';
+    error.hidden = true;
+    if (m === 'plantilla') plantillas.cargar();
+  }
+
+  nombre.addEventListener('input', () => { error.hidden = true; nombreTocado = true; pintarVista(); });
   selector.addEventListener('change', () => {
     proyecto = propios.find((p) => p.id === selector.value) ?? propios[0];
     paleta.fijarImagenes(imagenesDe(store.estado, proyecto.id));
@@ -119,6 +162,13 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
     pintarVista();
   });
 
+  const panel = h('div', { id: 'crear-tablero-panel', class: 'formulario', role: 'tabpanel', 'aria-labelledby': 'crear-tablero-tab-blanco' },
+    vista,
+    h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-nombre' }, t('crearTablero.nombre')), nombre),
+    h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-espacio' }, t('crearTablero.espacio')), selector),
+    grupoFondo,
+    panelPlantilla);
+
   const form = h('form', {
     class: 'formulario', noValidate: true,
     onSubmit: async (e) => {
@@ -128,6 +178,27 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
         error.textContent = t('crearTablero.faltaNombre');
         error.hidden = false;
         nombre.focus();
+        return;
+      }
+      if (modo === 'plantilla') {
+        const plantilla = plantillas.elegida();
+        if (!plantilla) {
+          error.textContent = t('plantillas.faltaPlantilla');
+          error.hidden = false;
+          plantillas.enfocar();
+          return;
+        }
+        crear.disabled = true;
+        try {
+          const id = await copiarTablero(store, plantilla.id, { projectId: proyecto.id, name: valor, includeCards: conTarjetas.checked });
+          modal.cerrar();
+          navegar(`/boards/${encodeURIComponent(id)}`);
+        } catch (err) {
+          console.error(err);
+          error.textContent = mensajeError(err);
+          error.hidden = false;
+          crear.disabled = false;
+        }
         return;
       }
       crear.disabled = true;
@@ -156,10 +227,8 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
       }
     },
   },
-  vista,
-  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-nombre' }, t('crearTablero.nombre')), nombre),
-  h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-espacio' }, t('crearTablero.espacio')), selector),
-  h('fieldset', { class: 'campo campo--grupo' }, h('legend', {}, t('fondo.titulo')), paleta),
+  tabs,
+  panel,
   error,
   h('div', { class: 'modal__acciones' },
     h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),

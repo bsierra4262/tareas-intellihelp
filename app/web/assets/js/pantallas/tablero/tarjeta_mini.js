@@ -89,7 +89,7 @@ function textoCampo(estado, { campo, contenido }) {
 }
 
 /**
- * Insignias de una tarjeta, en este orden: vencimiento `{tipo:'vence', estado, texto}`, descripción, comentarios
+ * Insignias de una tarjeta, en este orden: plantilla (xCard.isTemplate), vencimiento `{tipo:'vence', estado, texto}`, descripción, comentarios
  * (`commentsTotal`), adjuntos, checklist (`hechas/total`), cronómetro en marcha, votos y campos con
  * `showOnFrontOfCard`. Pura. `indice` (de indiceTablero) es opcional: sin él se arma uno.
  */
@@ -97,6 +97,7 @@ export function insigniasTarjeta(estado, card, ahora = new Date(), indice = null
   const ix = indice ?? indiceTablero(estado);
   const id = card.id;
   const fuera = [];
+  if (estado.xCards?.get(id)?.isTemplate) fuera.push({ tipo: 'plantilla' });
   const vence = estadoVencimiento(card, ahora);
   if (vence) fuera.push({ tipo: 'vence', estado: vence, texto: formatearFecha(card.dueDate, 'corta', ahora) });
   if (card.description && String(card.description).trim()) fuera.push({ tipo: 'descripcion' });
@@ -191,20 +192,22 @@ function textoInsignia(ins) {
     case 'checklist': return t('tarjeta.insignia.checklist', { hechas: ins.hechas, total: ins.total });
     case 'cronometro': return t('tarjeta.insignia.cronometro');
     case 'votos': return plural('tarjeta.insignia.votos', ins.n);
+    case 'plantilla': return t('plantillas.tarjeta');
     default: return ins.texto ?? '';
   }
 }
 
 const ICONOS = {
   vence: 'clock', descripcion: 'align-left', comentarios: 'message-square', adjuntos: 'paperclip',
-  checklist: 'square-check-big', cronometro: 'timer', votos: 'thumbs-up', campo: null,
+  checklist: 'square-check-big', cronometro: 'timer', votos: 'thumbs-up', campo: null, plantilla: 'bookmark',
 };
 
 function insignia(ins) {
   const nombre = textoInsignia(ins);
   const clases = ['insignia-t', `insignia-t--${ins.tipo}`,
     ins.tipo === 'vence' && `insignia-t--${ins.estado}`, ins.completo && 'insignia-t--completa'];
-  const visible = ins.tipo === 'descripcion' || ins.tipo === 'cronometro' ? null : ins.texto;
+  const visible = ins.tipo === 'descripcion' || ins.tipo === 'cronometro' ? null
+    : ins.tipo === 'plantilla' ? t('plantillas.franja') : ins.texto;
   return h('li', { class: clases, title: nombre },
     ICONOS[ins.tipo] ? icono(ins.tipo === 'vence' && ins.estado === 'hecho' ? 'check' : ICONOS[ins.tipo]) : null,
     visible ? h('span', { 'aria-hidden': 'true' }, visible) : null,

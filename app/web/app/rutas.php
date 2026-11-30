@@ -31,6 +31,7 @@ require_once __DIR__ . '/x/estrellas.php';
 require_once __DIR__ . '/x/preferencias.php';
 require_once __DIR__ . '/x/mis_tarjetas.php';
 require_once __DIR__ . '/x/invitaciones.php';
+require_once __DIR__ . '/x/plantillas.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -201,3 +202,6 @@ ruta('GET', '/api/x/me/preferences', 'api_x_preferencias_ver');
 ruta('PATCH', '/api/x/me/preferences', 'api_x_preferencias_actualizar');
 ruta('GET', '/api/x/me/cards', 'api_x_mis_tarjetas');
 ruta('POST', '/api/x/invitations', 'api_x_invitar');
+// Plantillas y copia de tableros (Task 23).
+ruta('POST', '/api/x/boards/:id/copy', 'api_x_tablero_copiar');
+ruta('GET', '/api/x/templates/boards', 'api_x_plantillas_tableros');

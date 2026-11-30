@@ -1,6 +1,8 @@
 // Menú del tablero: panel lateral (como el Archivo) con Actividad del tablero, Archivo, Fondo, Etiquetas, Campos
-// personalizados del tablero, Ajustes, Seguir, Ir al espacio y Borrar tablero; Copiar/Plantilla (Task 23),
-// Automatización (Task 25) y Exportar (Task 28) quedan a la vista, deshabilitados, hasta que lleguen.
+// personalizados del tablero, Ajustes, Seguir, Copiar tablero y Convertir en plantilla (Task 23), Ir al espacio y
+// Borrar tablero; Automatización (Task 25) y Exportar (Task 28) quedan a la vista, deshabilitados, hasta que lleguen.
+// - Copiar: cualquiera que ve el tablero (el diálogo ofrece los espacios que administra). Plantilla: quien administra
+//   el espacio y es editor del tablero (lo mismo que pide PATCH /api/x/boards/:id {isTemplate}).
 // - Actividad: GET /api/boards/:id/actions?beforeId= (páginas de 50, más nuevas primero) al store (`actions`); las
 //   nuevas llegan por /changes. Se muestran las del tablero que hay en el store.
 // - Etiquetas: el selector de etiquetas marca las que filtran el tablero (tocar una filtra) y, a quien edita, le
@@ -21,6 +23,7 @@ import { avatar } from '../../componentes/avatar.js';
 import { abrirSelectorEtiquetas } from '../../componentes/selector_etiquetas.js';
 import { textoAccion, compararRecientes, fechaActividad } from '../tarjeta/actividad.js';
 import { mensajeError } from './lista.js';
+import { abrirCopiarTablero, marcarPlantillaTablero } from './plantillas.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -84,6 +87,7 @@ export function abrirMenuTablero(ctx) {
     const b = board();
     const c = caps();
     const esMiembro = valores(store.estado, 'boardMemberships').some((m) => m.boardId === boardId && m.userId === ctx.usuario.id);
+    const esPlantilla = !!store.estado.xBoards?.get(boardId)?.isTemplate;
     return h('ul', { class: 'menu-tablero__lista', role: 'list' },
       item(t('menuTablero.actividad'), 'clock', () => irA('actividad'), { destino: 'actividad' }),
       item(t('tablero.archivo'), 'archive', () => { cerrar({ devolverFoco: false }); ctx.abrirArchivo(); }),
@@ -94,7 +98,9 @@ export function abrirMenuTablero(ctx) {
       esMiembro && b ? item(b.isSubscribed ? t('tablero.dejarSeguir') : t('tablero.seguir'), b.isSubscribed ? 'eye-off' : 'eye',
         () => ctx.seguir(!b.isSubscribed)) : null,
       h('li', { class: 'menu-tablero__separador', role: 'presentation' }),
-      item(t('menuTablero.copiar'), 'copy', null, { pronto: true }),
+      item(t('menuTablero.copiar'), 'copy', () => abrirCopiarTablero({ store, usuario: ctx.usuario }, { boardId }), { popup: 'dialog' }),
+      c.administrar && c.editar ? item(esPlantilla ? t('plantillas.quitar') : t('plantillas.convertir'), 'bookmark',
+        () => marcarPlantillaTablero(store, boardId, !esPlantilla)) : null,
       item(t('menuTablero.automatizacion'), 'zap', null, { pronto: true }),
       item(t('menuTablero.exportar'), 'download', null, { pronto: true }),
       b ? item(t('tablero.irEspacio'), 'folder', () => navegar(`/projects/${enc(b.projectId)}`)) : null,

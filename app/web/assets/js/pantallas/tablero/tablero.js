@@ -29,6 +29,7 @@ import { abrirArchivo, cerrarArchivo } from './archivo.js';
 import { abrirCompartir } from './miembros.js';
 import { abrirFiltros } from './filtros_ui.js';
 import { abrirMenuTablero, cerrarMenuTablero } from './menu_tablero.js';
+import { abrirCopiarTablero } from './plantillas.js';
 import { VISTAS_TABLERO, vistaDeQuery } from '../vistas/comun.js';
 
 const enc = encodeURIComponent;
@@ -154,9 +155,15 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   const botonMenu = h('button', { type: 'button', class: 'tablero__boton tablero__boton--icono',
     'aria-expanded': 'false', 'aria-label': t('tablero.menu'), title: t('tablero.menu'), onClick: () => menuTablero() }, icono('ellipsis'));
   const soloLectura = h('span', { class: 'tablero__lectura', hidden: true }, icono('eye'), t('tablero.soloLectura'));
+  // Tablero plantilla (Task 23): una franja con "Crear tablero desde aquí".
+  const franjaPlantilla = h('div', { class: 'tablero__plantilla', role: 'note', hidden: true },
+    icono('bookmark'), h('strong', {}, t('plantillas.franja')), h('span', { class: 'tablero__plantilla-texto' }, t('plantillas.franjaTexto')),
+    h('button', { type: 'button', class: 'boton boton--chico tablero__plantilla-boton', 'aria-haspopup': 'dialog',
+      onClick: () => abrirCopiarTablero({ store, usuario }, { boardId, modo: 'plantilla' }) }, t('plantillas.crearDesdeAqui')));
   const cabecera = h('header', { class: 'tablero__cabecera' },
     h('div', { class: 'tablero__izquierda' }, titulo, estrella, botonVista, botonFiltros, limpiarFiltros, soloLectura),
-    h('div', { class: 'tablero__derecha' }, miembros, botonCompartir, botonMenu));
+    h('div', { class: 'tablero__derecha' }, miembros, botonCompartir, botonMenu),
+    franjaPlantilla);
 
   // ---------- lienzo: listas + agregar lista ----------
   const listasEl = h('div', { class: 'tablero__listas' });
@@ -406,7 +413,8 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   function pintarCabecera(estado, board) {
     const conEstrella = estado.stars?.has(boardId);
     const lista = membresias(estado);
-    const firma = JSON.stringify([board.name, caps, conEstrella, lista.map(({ m, u }) => [m.role, u.id, u.name, u.avatar?.url])]);
+    const esPlantilla = !!estado.xBoards?.get(boardId)?.isTemplate;
+    const firma = JSON.stringify([board.name, caps, conEstrella, esPlantilla, lista.map(({ m, u }) => [m.role, u.id, u.name, u.avatar?.url])]);
     if (firma === firmaCabecera) return;
     firmaCabecera = firma;
     pintarNombre(board);
@@ -416,6 +424,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     estrella.title = conEstrella ? t('inicio.quitarFavorito') : t('inicio.marcarFavorito');
     soloLectura.hidden = caps.editar;
     botonCompartir.hidden = !caps.ver;
+    franjaPlantilla.hidden = !esPlantilla;
     const visibles = lista.slice(0, 5);
     miembros.replaceChildren(...visibles.map(({ u }) => avatar(u, { tamano: 'chico' })));
     if (lista.length > visibles.length) miembros.append(h('span', { class: 'tablero__miembros-resto' }, `+${lista.length - visibles.length}`));

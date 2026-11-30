@@ -171,11 +171,16 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const accArchivar = boton(t('acciones.archivar'), 'archive', () => archivarOMostrar(store, cardId), { 'aria-keyshortcuts': 'c' });
   const accPapelera = boton(t('acciones.papelera'), 'trash-2', () => mandarASistema(store, cardId, 'trash'));
   const accEnlace = boton(t('detalle.copiarEnlace'), 'link', () => copiarEnlace());
+  // Tarjeta plantilla (Task 23): se ve con insignia y aparece en "Desde plantilla" al agregar una tarjeta.
+  const accPlantilla = boton(t('plantillas.tarjetaConvertir'), 'bookmark', () => {
+    const es = !!store.estado.xCards?.get(cardId)?.isTemplate;
+    ctx.actualizarX({ isTemplate: !es }).catch(() => {});
+  });
   const grupoAgregar = h('div', { class: 'detalle__grupo' },
     h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accAdjunto, accCronometro, accPortada);
   const lateral = h('aside', { class: 'detalle__lateral', 'aria-label': t('detalle.acciones') },
     grupoAgregar,
-    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accArchivar, accPapelera, accEnlace));
+    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accPlantilla, accArchivar, accPapelera, accEnlace));
 
   const principal = h('div', { class: 'detalle__principal' }, ubicacion, estadoLista, fichas, descripcion.el, secciones);
   const raiz = h('div', { class: 'detalle', 'data-card-id': cardId }, h('div', { class: 'detalle__columnas' }, principal, lateral));
@@ -332,7 +337,9 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     accUnirme.hidden = !caps.editar;
     cronometro.pintar(estado, card, caps);
     const enSistema = estaEnSistema(estado, card);
-    for (const b of [accMover, accCopiar, accArchivar, accCronometro]) b.hidden = !caps.editar;
+    for (const b of [accMover, accCopiar, accArchivar, accCronometro, accPlantilla]) b.hidden = !caps.editar;
+    const esPlantilla = !!estado.xCards?.get(cardId)?.isTemplate;
+    accPlantilla.replaceChildren(icono('bookmark'), h('span', {}, esPlantilla ? t('plantillas.tarjetaQuitar') : t('plantillas.tarjetaConvertir')));
     accPapelera.hidden = !caps.editar || enSistema === 'trash';
     accArchivar.replaceChildren(icono(enSistema ? 'archive-restore' : 'archive'),
       h('span', {}, enSistema ? t('acciones.restaurar') : t('acciones.archivar')));

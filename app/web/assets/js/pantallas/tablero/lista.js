@@ -12,6 +12,7 @@ import { abrirMenu } from '../../componentes/menu.js';
 import { abrirPopover } from '../../componentes/popover.js';
 import { abrirModal } from '../../componentes/modal.js';
 import { datosTarjeta, tarjetaMini } from './tarjeta_mini.js';
+import { plantillasDeTarjeta, crearDesdePlantilla } from './plantillas.js';
 
 let temporales = 0;
 /** Id provisorio de algo que se está creando (la mini lo muestra como pendiente). */
@@ -375,16 +376,33 @@ export function crearColumna(listaInicial, ctx) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
       });
-      // Clic afuera con el campo vacío: se cierra (con texto queda abierto, para no perderlo).
+      // Clic afuera con el campo vacío: se cierra (con texto queda abierto, para no perderlo). No mientras está abierto
+      // el menú de plantillas (el foco está en el menú, fuera del composer).
+      let conMenu = false;
       campo.addEventListener('blur', () => {
         setTimeout(() => {
-          if (composer && !composer.contains(document.activeElement) && !campo.value.trim()) cerrar();
+          if (composer && !conMenu && !composer.contains(document.activeElement) && !campo.value.trim()) cerrar();
         }, 120);
       });
+      // "Desde plantilla" (Task 23): sólo si el tablero tiene tarjetas plantilla.
+      const plantillas = plantillasDeTarjeta(store.estado, ctx.boardId);
+      const desdePlantilla = plantillas.length ? h('button', {
+        type: 'button', class: 'boton boton--chico composer__plantilla', 'aria-haspopup': 'menu', title: t('plantillas.tarjetaDesdeAyuda'),
+        onClick: (e) => {
+          const actuales = plantillasDeTarjeta(store.estado, ctx.boardId);
+          if (!actuales.length) return;
+          conMenu = true;
+          abrirMenu(e.currentTarget, actuales.map((c) => ({
+            texto: c.name, icono: 'bookmark',
+            accion: () => crearDesdePlantilla(store, c, { listId: id, ultimaPosicion: tarjetas[tarjetas.length - 1]?.position ?? 0 }),
+          })), { etiqueta: t('plantillas.tarjetasPlantilla'), alCerrar: () => { conMenu = false; } });
+        },
+      }, icono('bookmark'), t('plantillas.tarjetaDesde')) : null;
       composer = h('form', { class: 'composer', onSubmit: (e) => { e.preventDefault(); enviar(); } },
         campo,
         h('div', { class: 'composer__acciones' },
           h('button', { type: 'submit', class: 'boton boton--primario boton--chico' }, t('lista.crearTarjeta')),
+          desdePlantilla,
           h('button', { type: 'button', class: 'boton-icono', 'aria-label': t('accion.cancelar'), onClick: cerrar }, icono('x'))));
       pie.replaceChildren(composer);
     }
