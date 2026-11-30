@@ -417,6 +417,11 @@ foreach (['ASSET_V', 'REDIRECT_ASSET_V'] as $var) {
     ok(preg_match('/^\s*Header set Cache-Control "public, max-age=31536000, immutable" env=' . $var . '\s*$/m', $ht) === 1,
         "test_assets_versionados: .htaccess pone la caché inmutable con env=$var");
 }
+// Un asset que no existe no lleva la variable (si no, el 404 del front controller saldría immutable, M5): la regla
+// de /assets/v/ va condicionada a que el archivo exista, y es la única que pone ASSET_V.
+ok(preg_match('#^RewriteCond %\{DOCUMENT_ROOT\}/assets/\$1 -f\R^RewriteRule \^assets/v/\[\^/\]\+/\(\.\+\)\$ assets/\$1 \[L,E=ASSET_V:1\]\s*$#m', $ht) === 1,
+    'test_assets_versionados: la regla de /assets/v/ sólo aplica (y marca ASSET_V) si el archivo existe');
+igual(1, preg_match_all('/E=ASSET_V:/', $ht), 'test_assets_versionados: ninguna otra regla pone ASSET_V');
 
 // ---- test_html_servidor_escapa ----
 $_COOKIE = []; $_SERVER = ['REMOTE_ADDR' => '8.8.8.8'];

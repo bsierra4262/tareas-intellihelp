@@ -33,7 +33,9 @@ AddType font/woff2 .woff2
 AddType application/manifest+json .webmanifest
 
 # Assets versionados: /assets/v/<huella>/css/base.css sirve /assets/css/base.css con caché de un año.
-# Va antes del front controller.
+# Va antes del front controller. Sólo si el archivo existe: si no, sigue al front controller (404 JSON con no-store),
+# sin la variable, así un 404 no queda en caché inmutable (ni en el navegador ni en la CDN) bajo esa versión.
+RewriteCond %{DOCUMENT_ROOT}/assets/$1 -f
 RewriteRule ^assets/v/[^/]+/(.+)$ assets/$1 [L,E=ASSET_V:1]
 # Apache pasa la variable como REDIRECT_ASSET_V (el rewrite es una redirección interna); LiteSpeed (Hostinger) la deja
 # como ASSET_V. Van las dos: la que no existe no hace nada.
