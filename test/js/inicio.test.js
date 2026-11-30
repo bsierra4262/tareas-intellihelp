@@ -143,3 +143,38 @@ test('aplicarFondosTableros: guarda el fondo y no pisa el resto del xBoard', asy
   aplicarFondosTableros(s, null); // falló el pedido: no hace nada
   assert.equal(s.estado.xBoards.size, 2);
 });
+
+test('alternarEstrella: optimista, un pedido por tablero a la vez y vuelve atrás si falla', async () => {
+  const { alternarEstrella } = await import('../../app/web/assets/js/pantallas/inicio.js');
+  const s = crearStore();
+  const llamadas = [];
+  const avisos = [];
+  let fallar;
+  const deps = {
+    pedir: (metodo, ruta) => {
+      llamadas.push(`${metodo} ${ruta}`);
+      return new Promise((ok, falla) => { fallar = () => falla(new Error('500')); });
+    },
+    avisar: (texto) => avisos.push(texto),
+  };
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const primera = alternarEstrella(s, { id: '101' }, deps);
+    assert.ok(s.estado.stars.has('101'), 'la estrella aparece antes de que conteste el servidor');
+    await alternarEstrella(s, { id: '101' }, deps); // segundo clic con el pedido en vuelo: no hace nada
+    assert.deepEqual(llamadas, ['PUT /api/x/boards/101/star']);
+    assert.ok(s.estado.stars.has('101'));
+    fallar();
+    await primera;
+    assert.ok(!s.estado.stars.has('101'), 'si falla, vuelve atrás');
+    assert.equal(avisos.length, 1);
+    // Terminado el pedido, se puede volver a intentar.
+    const otra = alternarEstrella(s, { id: '101' }, deps);
+    assert.equal(llamadas.length, 2);
+    fallar();
+    await otra;
+  } finally {
+    console.error = original;
+  }
+});

@@ -13,7 +13,7 @@ import { abrirMenu } from '../componentes/menu.js';
 import { avatar } from '../componentes/avatar.js';
 import { datosLateral } from './shell.js';
 import { mosaicoTablero, mosaicoCrear, mosaicosCargando, firmaMosaico, pintarConFoco } from './inicio.js';
-import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, fondoDeProyecto } from './tablero/fondos.js';
+import { paletaFondos, selectorFondo, estiloFondo, aplicarFondo, fondoDeProyecto, mismoFondo } from './tablero/fondos.js';
 
 const valores = (estado, tipo) => [...(estado[tipo]?.values() ?? [])];
 
@@ -107,8 +107,11 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
   nombre.addEventListener('input', () => { error.hidden = true; pintarVista(); });
   selector.addEventListener('change', () => {
     proyecto = propios.find((p) => p.id === selector.value) ?? propios[0];
-    if (fondo?.type === 'image') fondo = null; // las imágenes son de cada espacio
     paleta.fijarImagenes(imagenesDe(store.estado, proyecto.id));
+    if (fondo?.type === 'image') { // las imágenes son de cada espacio: la elegida no existe en el otro
+      fondo = null;
+      paleta.fijarElegido(null);
+    }
     pintarVista();
   });
 
@@ -473,6 +476,8 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   async function cambiarFondoEspacio(f) {
+    // Al subir una imagen, la ruta de Planka ya la dejó de fondo del espacio: no hace falta otro PATCH.
+    if (mismoFondo(fondoDeProyecto(store.estado.projects.get(id)), f)) return;
     const cambios = f === null ? { backgroundType: null }
       : f.type === 'gradient' ? { backgroundType: 'gradient', backgroundGradient: f.value }
         : { backgroundType: 'image', backgroundImageId: f.imageId };

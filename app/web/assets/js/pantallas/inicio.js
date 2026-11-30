@@ -27,31 +27,42 @@ export function datosInicio(estado, userId, recientes = []) {
   };
 }
 
-/** Pone o quita la estrella del tablero (optimista; si falla, vuelve atrás y avisa). */
-export async function alternarEstrella(store, board) {
+const estrellasEnVuelo = new Set(); // un pedido por tablero a la vez: un doble clic no manda PUT y DELETE cruzados
+
+/**
+ * Pone o quita la estrella del tablero (optimista; si falla, vuelve atrás y avisa). Mientras hay un pedido en vuelo
+ * para ese tablero, los clics siguientes no hacen nada. `deps` ({pedir, avisar}) se reemplaza en los tests.
+ */
+export async function alternarEstrella(store, board, deps = { pedir, avisar }) {
   const id = String(board.id);
+  if (estrellasEnVuelo.has(id)) return;
+  estrellasEnVuelo.add(id);
   const ruta = `/api/x/boards/${encodeURIComponent(id)}/star`;
   const actual = store.estado.stars?.get(id);
-  if (actual) {
-    store.quitar('stars', id);
+  try {
+    if (actual) {
+      store.quitar('stars', id);
+      try {
+        await deps.pedir('DELETE', ruta);
+      } catch (e) {
+        console.error(e);
+        store.upsert('stars', actual);
+        deps.avisar(t('inicio.errorEstrella'), { tipo: 'error' });
+      }
+      return;
+    }
+    const ultima = Math.max(0, ...[...(store.estado.stars?.values() ?? [])].map((s) => s.position ?? 0));
+    store.upsert('stars', { id, boardId: id, position: ultima + POS_GAP });
     try {
-      await pedir('DELETE', ruta);
+      const r = await deps.pedir('PUT', ruta, {});
+      if (r?.item) store.upsert('stars', { ...r.item, id: String(r.item.boardId) });
     } catch (e) {
       console.error(e);
-      store.upsert('stars', actual);
-      avisar(t('inicio.errorEstrella'), { tipo: 'error' });
+      store.quitar('stars', id);
+      deps.avisar(t('inicio.errorEstrella'), { tipo: 'error' });
     }
-    return;
-  }
-  const ultima = Math.max(0, ...[...(store.estado.stars?.values() ?? [])].map((s) => s.position ?? 0));
-  store.upsert('stars', { id, boardId: id, position: ultima + POS_GAP });
-  try {
-    const r = await pedir('PUT', ruta, {});
-    if (r?.item) store.upsert('stars', { ...r.item, id: String(r.item.boardId) });
-  } catch (e) {
-    console.error(e);
-    store.quitar('stars', id);
-    avisar(t('inicio.errorEstrella'), { tipo: 'error' });
+  } finally {
+    estrellasEnVuelo.delete(id);
   }
 }
 

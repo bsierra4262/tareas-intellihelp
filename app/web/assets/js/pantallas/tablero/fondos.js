@@ -110,13 +110,11 @@ function muestra({ etiqueta, variable, clase, elegido, alElegir }) {
   return b;
 }
 
-const nombreDegradado = (n) => n.replace(/-/g, ' ');
-
 /**
  * Paleta de fondos para poner en un formulario o en un popover.
  * opciones: {actual, imagenes: backgroundImage[], alElegir(fondo|null), colores = true,
  *            subir?: (File, alProgreso) => Promise<backgroundImage>, sinFondo = true}
- * Devuelve el elemento; `elemento.fijarImagenes(lista)` actualiza las imágenes.
+ * Devuelve el elemento; `elemento.fijarImagenes(lista)` actualiza las imágenes y `elemento.fijarElegido(fondo)` la selección.
  */
 export function paletaFondos({ actual = null, imagenes = [], alElegir, colores = true, subir = null, sinFondo = true }) {
   let elegido = actual;
@@ -168,7 +166,7 @@ export function paletaFondos({ actual = null, imagenes = [], alElegir, colores =
       }))));
     }
     secciones.push(seccion(t('fondo.degradados'), DEGRADADOS.map((v) => muestra({
-      etiqueta: nombreDegradado(v), variable: `var(--degradado-${v})`,
+      etiqueta: t(`fondo.degradado.${v}`), variable: `var(--degradado-${v})`,
       elegido: mismoFondo(elegido, { type: 'gradient', value: v }), alElegir: () => elegir({ type: 'gradient', value: v }),
     }))));
     const deImagenes = listaImagenes.map((img) => {
@@ -193,6 +191,8 @@ export function paletaFondos({ actual = null, imagenes = [], alElegir, colores =
 
   pintar();
   raiz.fijarImagenes = (lista) => { listaImagenes = [...lista]; pintar(); };
+  /** Cambia la selección sin avisar a alElegir (p. ej. cuando la elegida deja de valer). */
+  raiz.fijarElegido = (fondo) => { elegido = fondo; pintar(); };
   return raiz;
 }
 

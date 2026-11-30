@@ -3,6 +3,8 @@
 
 .pagina--ancha { max-width: 1280px; }
 
+:root { --banda-mosaico: rgb(20 20 20 / .72); }
+
 .inicio__cabecera { margin-bottom: 1.75rem; }
 .inicio__cuerpo, .mis-tarjetas__cuerpo { display: grid; gap: 2rem; }
 .inicio__separador {
@@ -87,16 +89,17 @@
 }
 .mosaico__enlace:focus-visible { outline: 2px solid var(--acento-texto); outline-offset: 2px; box-shadow: none; }
 
-/* Banda carbón traslúcida: el nombre blanco queda >= 4,5:1 sobre cualquier fondo (incluso lavanda o una foto clara). */
+/* Banda carbón traslúcida: el nombre (blanco) y la meta (gris claro) quedan >= 4,5:1 sobre cualquier fondo, incluso
+   una foto blanca (lo verifica test/js/contraste.test.js con --banda-mosaico). */
 .mosaico__pie {
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding: .4375rem .625rem .5rem;
-  background: rgb(20 20 20 / .64);
+  background: var(--banda-mosaico);
   transition: background-color var(--dur) var(--curva);
 }
-.mosaico:hover .mosaico__pie { background: rgb(20 20 20 / .74); }
+.mosaico:hover .mosaico__pie { background: rgb(20 20 20 / .8); }
 .mosaico__nombre {
   display: -webkit-box;
   overflow: hidden;

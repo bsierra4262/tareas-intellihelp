@@ -126,3 +126,18 @@ test('avatares: iniciales legibles', () => {
     assert.ok(contraste(texto, fondo) >= 4.5, `avatar-${i} ${contraste(texto, fondo).toFixed(2)}`);
   }
 });
+
+test('mosaicos: nombre y meta legibles sobre la banda aun con una foto blanca o negra debajo', () => {
+  const css = leer(CSS + 'inicio.css');
+  const m = /--banda-mosaico:\s*rgb\((\d+) (\d+) (\d+) \/ \.?(\d*\.?\d+)\)/.exec(css);
+  assert.ok(m, 'falta --banda-mosaico en inicio.css');
+  const [r, g, b] = m.slice(1, 4).map(Number);
+  const alfa = Number(`0.${m[4].replace(/^0?\.?/, '')}`);
+  const hex = (n) => n.toString(16).padStart(2, '0');
+  const sobre = (fondo) => `#${[r, g, b].map((c) => hex(Math.round(alfa * c + (1 - alfa) * fondo))).join('')}`;
+  const gris = /--c-gris:\s*(#[0-9A-Fa-f]{6})/.exec(tokens)[1];
+  for (const fondo of [255, 0]) {
+    assert.ok(contraste('#FFFFFF', sobre(fondo)) >= 4.5, `nombre sobre ${sobre(fondo)}`);
+    assert.ok(contraste(gris, sobre(fondo)) >= 4.5, `meta ${gris} sobre ${sobre(fondo)}: ${contraste(gris, sobre(fondo)).toFixed(2)}`);
+  }
+});
