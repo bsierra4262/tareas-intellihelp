@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { listasArchivadas, cursorSiguiente, paginaCompleta, tarjetasDePestana, terminoDeBusqueda } from '../../app/web/assets/js/pantallas/tablero/archivo.js';
+import { listasArchivadas, cursorSiguiente, paginaCompleta, tarjetasDePestana, terminoDeBusqueda, compararIds, busquedaDiferida } from '../../app/web/assets/js/pantallas/tablero/archivo.js';
 
 function estadoCon() {
   const store = crearStore();
@@ -66,4 +66,32 @@ test('terminoDeBusqueda quita las barras iniciales (regex del servidor)', () => 
   assert.equal(terminoDeBusqueda('  /abc( '), 'abc(');
   assert.equal(terminoDeBusqueda('//'), '');
   assert.equal(terminoDeBusqueda('a/b'), 'a/b');
+});
+
+test('compararIds: ids numéricos grandes como texto, por valor (aunque traigan ceros a la izquierda)', () => {
+  const orden = (ids) => [...ids].sort(compararIds);
+  assert.deepEqual(orden(['10', '9', '123456789012345679', '123456789012345678']), ['9', '10', '123456789012345678', '123456789012345679']);
+  assert.deepEqual(orden(['11', '010']), ['010', '11']);
+  assert.equal(compararIds('7', '7'), 0);
+  // Ids que no son números (pruebas, datos raros): como texto, sin romper.
+  assert.deepEqual(orden(['b', 'a']), ['a', 'b']);
+});
+
+test('busquedaDiferida: carga la pestaña en la que se escribió, se cancela al cambiar de pestaña y nunca pide "listas"', (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedidas = [];
+  const b = busquedaDiferida((p) => pedidas.push(p));
+  b.programar('tarjetas');
+  mock.timers.tick(299);
+  assert.deepEqual(pedidas, []);
+  mock.timers.tick(1);
+  assert.deepEqual(pedidas, ['tarjetas']);
+  b.programar('papelera');
+  b.cancelar(); // cambió de pestaña antes de los 300 ms
+  mock.timers.tick(1000);
+  assert.deepEqual(pedidas, ['tarjetas']);
+  b.programar('listas');
+  mock.timers.tick(1000);
+  assert.deepEqual(pedidas, ['tarjetas'], 'las listas se filtran sin pedir');
 });

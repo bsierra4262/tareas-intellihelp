@@ -72,8 +72,37 @@ export function tarjetasDePestana(estado, sistemaId, ids, busqueda = '') {
   for (const id of ids) sumar(estado.cards.get(id));
   for (const c of valores(estado, 'cards')) if (!vistos.has(c.id) && coincide(c, busqueda)) sumar(c);
   const fecha = (c) => String(c.listChangedAt ?? '');
-  const porId = (a, b) => String(b.id).length - String(a.id).length || String(b.id).localeCompare(String(a.id));
-  return salida.sort((a, b) => fecha(b).localeCompare(fecha(a)) || porId(a, b));
+  return salida.sort((a, b) => fecha(b).localeCompare(fecha(a)) || compararIds(b.id, a.id));
+}
+
+/**
+ * Orden de dos ids de la API (enteros de hasta 20 cifras como texto: no entran en un Number). Si los dos son números
+ * se comparan con BigInt (también con ceros a la izquierda); si no, como texto. Negativo si `a` va antes.
+ */
+export function compararIds(a, b) {
+  const x = String(a);
+  const y = String(b);
+  if (/^\d+$/.test(x) && /^\d+$/.test(y)) {
+    const [bx, by] = [BigInt(x), BigInt(y)];
+    return bx < by ? -1 : bx > by ? 1 : 0;
+  }
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/**
+ * El buscador espera `ms` a que se deje de escribir y recién ahí pide la pestaña en la que se escribió (`cargar(p)`).
+ * Las listas archivadas se filtran en el momento: nunca se piden. Cambiar de pestaña o cerrar el panel cancela.
+ */
+export function busquedaDiferida(cargar, ms = 300) {
+  let timer = null;
+  const cancelar = () => { clearTimeout(timer); timer = null; };
+  return {
+    programar(p) {
+      cancelar();
+      if (p === 'tarjetas' || p === 'papelera') timer = setTimeout(() => { timer = null; cargar(p); }, ms);
+    },
+    cancelar,
+  };
 }
 
 /** Una página llena puede tener otra detrás. */
@@ -217,6 +246,7 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   cuerpo);
 
   function elegir(p) {
+    diferida.cancelar(); // lo que se escribió en la pestaña anterior ya no se pide (la nueva se carga acá)
     pestana = p;
     pintar();
     if (p !== 'listas' && !datos[p].cargado && !datos[p].cargando) cargar(p, false);
@@ -225,7 +255,7 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   /** Pide la primera página (o la que sigue) de la pestaña `p`, con el buscador actual. */
   async function cargar(p, siguiente) {
     const d = datos[p];
-    const sistema = listaDeSistema(store.estado, boardId, tipoDe(p));
+    const sistema = d ? listaDeSistema(store.estado, boardId, tipoDe(p)) : null;
     if (!sistema || d.cargando) return;
     const version = ++d.version;
     d.cargando = true;
@@ -254,7 +284,7 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   }
 
   /** Cambió el texto: las tarjetas se vuelven a pedir desde el principio; las listas se filtran al instante. */
-  let espera = null;
+  const diferida = busquedaDiferida((p) => cargar(p, false));
   buscador.addEventListener('input', () => {
     busqueda = buscador.value;
     // Las dos pestañas de tarjetas quedan viejas con cualquier texto nuevo (también si se escribe en Listas).
@@ -262,9 +292,8 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
       Object.assign(datos[p], { ids: [], ultima: null, hayMas: false, cargado: false, cargando: false, error: false });
       datos[p].version++;
     }
-    clearTimeout(espera);
     pintar();
-    if (pestana !== 'listas') espera = setTimeout(() => cargar(pestana, false), 300);
+    diferida.programar(pestana);
   });
 
   async function vaciar() {
@@ -388,7 +417,7 @@ export function abrirArchivo({ store, boardId, caps, anfitrion, disparador = nul
   function cerrar() {
     if (cerrado) return;
     cerrado = true;
-    clearTimeout(espera);
+    diferida.cancelar();
     desuscribir();
     const conFoco = el.contains(document.activeElement);
     el.remove();
