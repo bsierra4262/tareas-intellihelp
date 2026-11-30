@@ -18,7 +18,7 @@ const BASE = '/assets/v/' + VERSION + '/';
 // Lo demás de /assets/v/ (pantallas, vendor, componentes) se cachea la primera vez que se usa.
 self.PRECACHE = [
   'css/fuentes.css', 'css/tokens.css', 'css/colores.css', 'css/base.css',
-  'css/archivo.css', 'css/arrastre.css', 'css/buscar.css', 'css/celular.css', 'css/componentes.css',
+  'css/archivo.css', 'css/arrastre.css', 'css/automatizacion.css', 'css/buscar.css', 'css/celular.css', 'css/componentes.css',
   'css/filtros.css', 'css/inicio.css', 'css/miembros.css', 'css/notificaciones.css', 'css/perfil.css', 'css/shell.css',
   'css/tablero.css', 'css/tarjeta.css', 'css/tarjeta_acciones.css', 'css/tarjeta_actividad.css',
   'css/tarjeta_secciones.css', 'css/vistas.css', 'css/graficos.css',

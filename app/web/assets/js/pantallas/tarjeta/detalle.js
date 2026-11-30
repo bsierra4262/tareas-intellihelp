@@ -32,6 +32,7 @@ import { crearAdjuntos } from './adjuntos.js';
 import { crearComentarios } from './comentarios.js';
 import { abrirDestino, agregarCronometro, archivarOMostrar, crearCronometro, estaEnSistema, mandarASistema } from './acciones.js';
 import { urlSegura } from '../../nucleo/dom.js';
+import { crearBotonesTarjeta } from '../automatizacion/botones.js';
 
 const enc = encodeURIComponent;
 const NADA = { ver: false, editar: false, comentar: false, administrar: false };
@@ -178,8 +179,11 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   });
   const grupoAgregar = h('div', { class: 'detalle__grupo' },
     h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.agregar')), accMiembros, accEtiquetas, accFechas, accChecklist, accCampos, accAdjunto, accCronometro, accPortada);
+  // Botones de tarjeta de la automatización (Task 25).
+  const botonesRegla = crearBotonesTarjeta(ctx);
   const lateral = h('aside', { class: 'detalle__lateral', 'aria-label': t('detalle.acciones') },
     grupoAgregar,
+    botonesRegla.el,
     h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accPlantilla, accArchivar, accPapelera, accEnlace));
 
   const principal = h('div', { class: 'detalle__principal' }, ubicacion, estadoLista, fichas, descripcion.el, secciones);
@@ -336,6 +340,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     grupoAgregar.hidden = !caps.editar;
     accUnirme.hidden = !caps.editar;
     cronometro.pintar(estado, card, caps);
+    botonesRegla.pintar(estado, card, caps);
     const enSistema = estaEnSistema(estado, card);
     for (const b of [accMover, accCopiar, accArchivar, accCronometro, accPlantilla]) b.hidden = !caps.editar;
     const esPlantilla = !!estado.xCards?.get(cardId)?.isTemplate;

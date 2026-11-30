@@ -1,6 +1,7 @@
 // Menú del tablero: panel lateral (como el Archivo) con Actividad del tablero, Archivo, Fondo, Etiquetas, Campos
 // personalizados del tablero, Ajustes, Seguir, Copiar tablero y Convertir en plantilla (Task 23), Ir al espacio y
-// Borrar tablero; Automatización (Task 25) y Exportar (Task 28) quedan a la vista, deshabilitados, hasta que lleguen.
+// Borrar tablero, y Automatización (Task 25: abre su panel en una modal); Exportar (Task 28) queda a la vista,
+// deshabilitado, hasta que llegue.
 // - Copiar: cualquiera que ve el tablero (el diálogo ofrece los espacios que administra). Plantilla: quien administra
 //   el espacio y es editor del tablero (lo mismo que pide PATCH /api/x/boards/:id {isTemplate}).
 // - Actividad: GET /api/boards/:id/actions?beforeId= (páginas de 50, más nuevas primero) al store (`actions`); las
@@ -24,6 +25,7 @@ import { abrirSelectorEtiquetas } from '../../componentes/selector_etiquetas.js'
 import { textoAccion, compararRecientes, fechaActividad } from '../tarjeta/actividad.js';
 import { mensajeError } from './lista.js';
 import { abrirCopiarTablero, marcarPlantillaTablero } from './plantillas.js';
+import { abrirAutomatizacion } from '../automatizacion/reglas.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -101,7 +103,8 @@ export function abrirMenuTablero(ctx) {
       item(t('menuTablero.copiar'), 'copy', () => abrirCopiarTablero({ store, usuario: ctx.usuario }, { boardId }), { popup: 'dialog' }),
       c.administrar && c.editar ? item(esPlantilla ? t('plantillas.quitar') : t('plantillas.convertir'), 'bookmark',
         () => marcarPlantillaTablero(store, boardId, !esPlantilla)) : null,
-      item(t('menuTablero.automatizacion'), 'zap', null, { pronto: true }),
+      item(t('menuTablero.automatizacion'), 'zap', () => { cerrar({ devolverFoco: true }); abrirAutomatizacion({ store, boardId, caps }); },
+        { popup: 'dialog' }),
       item(t('menuTablero.exportar'), 'download', null, { pronto: true }),
       b ? item(t('tablero.irEspacio'), 'folder', () => navegar(`/projects/${enc(b.projectId)}`)) : null,
       c.administrar ? h('li', { class: 'menu-tablero__separador', role: 'presentation' }) : null,

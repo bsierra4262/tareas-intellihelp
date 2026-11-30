@@ -31,6 +31,8 @@ import { abrirFiltros } from './filtros_ui.js';
 import { abrirMenuTablero, cerrarMenuTablero } from './menu_tablero.js';
 import { abrirCopiarTablero } from './plantillas.js';
 import { VISTAS_TABLERO, vistaDeQuery } from '../vistas/comun.js';
+import { cargarReglas } from '../automatizacion/reglas.js';
+import { crearBotonesTablero } from '../automatizacion/botones.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -160,9 +162,11 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     icono('bookmark'), h('strong', {}, t('plantillas.franja')), h('span', { class: 'tablero__plantilla-texto' }, t('plantillas.franjaTexto')),
     h('button', { type: 'button', class: 'boton boton--chico tablero__plantilla-boton', 'aria-haspopup': 'dialog',
       onClick: () => abrirCopiarTablero({ store, usuario }, { boardId, modo: 'plantilla' }) }, t('plantillas.crearDesdeAqui')));
+  // Botones de tablero (Task 25): los de la automatización, para quien edita.
+  const botonesTablero = crearBotonesTablero({ store, boardId, caps: () => caps });
   const cabecera = h('header', { class: 'tablero__cabecera' },
     h('div', { class: 'tablero__izquierda' }, titulo, estrella, botonVista, botonFiltros, limpiarFiltros, soloLectura),
-    h('div', { class: 'tablero__derecha' }, miembros, botonCompartir, botonMenu),
+    h('div', { class: 'tablero__derecha' }, botonesTablero.el, miembros, botonCompartir, botonMenu),
     franjaPlantilla);
 
   // ---------- lienzo: listas + agregar lista ----------
@@ -457,6 +461,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     const fondo = estiloFondo(estado.xBoards?.get(boardId), estado.projects?.get(board.projectId), estado.backgroundImages);
     aplicarFondo(raiz, fondo);
     pintarCabecera(estado, board);
+    botonesTablero.pintar();
     if (enfocarTitulo) { titulo.tabIndex = -1; titulo.focus(); }
 
     indice = indiceTablero(estado);
@@ -516,6 +521,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     try {
       // El cursor de /changes se pide antes del GET completo (refresco en vivo): así no se pierde nada en el medio.
       const tablero = (cursorListo?.() ?? Promise.resolve()).then(() => cargarTablero(boardId, store, { senal: control.signal }));
+      tablero.then(() => traerReglas(), () => {});
       // El módulo de la vista se pide en paralelo (si falló antes, Reintentar lo vuelve a pedir).
       const modulo = vistaUI ? null : (MODULOS_VISTA[vista.id]?.() ?? null);
       await Promise.all([tablero, esperarBase(), modulo]);
@@ -567,6 +573,13 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
 
   /** Resync de /changes (se perdieron cambios): recarga sin esqueleto, así quedan el scroll y lo abierto. */
   // Si llega mientras se carga (el cursor salió tarde) o mientras otra recarga sigue en vuelo, se hace al terminar.
+  /** Reglas de automatización (botones del encabezado y del detalle): aparte, sin frenar ni romper la carga. */
+  function traerReglas() {
+    cargarReglas(store, boardId, { senal: control.signal }).catch((e) => {
+      if (e?.name !== 'AbortError' && !control.signal.aborted) console.warn(e);
+    });
+  }
+
   let recargaPendiente = false;
   let recargando = false;
   async function recargar() {
@@ -576,6 +589,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     recargando = true;
     try {
       await cargarTablero(boardId, store, { senal: control.signal });
+      traerReglas();
     } catch (e) {
       if (e?.name === 'AbortError' || control.signal.aborted) return;
       if (e?.status !== 404 && e?.status !== 403) { console.error(e); return; }
