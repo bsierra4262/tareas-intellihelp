@@ -36,6 +36,31 @@ Credenciales SSH en `bin/deploy.local.json` y config en `app/server-config/tarea
 La config se busca en `$TAREAS_CONFIG`, luego `app/server-config/config.php` y, en el hosting, `~/tareas_config/<carpeta del sitio>.php` (`ruta_config()` en `app/web/app/db.php`).
 Los tests en el servidor usan `TAREAS_TEST_DB_USER/PASS/NAME`: esa base se vacía en cada corrida, nunca apuntarla a la de pruebas.
 
+## Producción
+
+Sitio: `https://tareas.intellihelp.tech` (plan u566451014, carpeta `public_html/tareas`, base `u566451014_tareas_pd`).
+Es el destino `--produccion` de `bin/deploy.py`; se escribe a propósito en cada comando, nunca hay un destino por defecto.
+
+- **Carpetas** (todas fuera del webroot salvo el código): config en `~/tareas_config/tareas.php` (600), adjuntos en `~/tareas_datos/produccion`,
+  cron en `~/tareas_bin/produccion/cron.php`, versiones anteriores en `~/tareas_versiones/produccion`.
+- **Config:** `app/server-config/tareas-produccion.php` (ignorado por git; vive en el repo privado `tareas-intellihelp-claves`,
+  `servidor/tareas_config/tareas-produccion.php`). `config --produccion` se niega a subir un config que apunte a otra base.
+- **Cron** (hPanel, cada minuto): `php ~/tareas_bin/produccion/cron.php --app ~/domains/intellihelp.tech/public_html/tareas/app`.
+- **Log del cron:** `~/tareas_logs/cron-produccion-AAAA-MM.log`.
+- **CDN de Hostinger apagado** para este sitio (ver Operación).
+
+Los mismos comandos que en pruebas, con `--produccion`:
+
+    python bin/deploy.py config --produccion
+    python bin/deploy.py schema --produccion      # solo en base vacía
+    python bin/deploy.py migrar --produccion
+    python bin/deploy.py app --produccion         # --volver para deshacer
+    python bin/deploy.py cron --produccion
+    python bin/deploy.py check --produccion
+    python bin/deploy.py migrar-planka <planka.sql> <data> <tablas-y-filas.txt> --produccion
+
+`test` también acepta `--produccion`, pero corre contra la base de TESTS aparte, nunca contra la de producción.
+
 ## Configuración
 
 `app/server-config/config.example.php` trae todas las claves, vacías y comentadas. Lo que queda vacío usa el valor por defecto
@@ -120,6 +145,12 @@ Cuando alguien sale de ITHub, ITHub avisa a este sitio y se cierran todas sus se
 el cliente de esta aplicación: **Backchannel logout URI** = `<base_url>/oidc-backchannel-logout`
 (por ejemplo `https://tareas-nuevo.intellihelp.tech/oidc-backchannel-logout`). Sin eso el cierre de sesión en ITHub no
 llega acá y las sesiones siguen abiertas hasta que vencen.
+
+### Comparar con Planka y tests de Python
+
+`python bin/comparar_planka.py --planka … --nuevo … --exportado-el … [--aplicar]` compara el estado de Planka con el de la aplicación nueva (solo lee de Planka, con `GET`); `--help` lista las opciones. Las pruebas de las herramientas en Python (sin red):
+
+    python -m unittest discover -s test/py -v
 
 ### Correr los tests sin pisar a otro
 

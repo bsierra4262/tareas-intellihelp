@@ -2,8 +2,9 @@
 """
 Despliegue de tareas-intellihelp a Hostinger por SFTP/SSH.
 
-Todo comando necesita el destino, escrito a proposito: --pruebas (o --produccion,
-que por ahora NO existe: el corte es el Plan 5).
+Todo comando necesita el destino, escrito a proposito: --pruebas (tareas-nuevo) o
+--produccion (tareas.intellihelp.tech). Con --produccion el config local es
+app/server-config/tareas-produccion.php (ignorado por git) y va a ~/tareas_config/tareas.php.
 
     python bin/deploy.py app --pruebas        sube app/web/ al webroot (armado aparte,
                                               php -l, y recien ahi dos `mv`; las ultimas
@@ -69,8 +70,7 @@ CONFDIR   = HOME + "/tareas_config"
 MIGRACION = HOME + "/tareas_migracion"
 BIN_DIR   = HOME + "/tareas_bin"
 
-# Un solo destino real por ahora. `produccion` queda como marcador: el corte de
-# Planka es el Plan 5 y hasta entonces no apunta a ningun lado.
+# Dos destinos, siempre elegidos a proposito en la linea de comandos.
 DESTINOS = {
     "pruebas": {
         "webroot": BASE_HTML + "/tareas-nuevo",
@@ -80,7 +80,14 @@ DESTINOS = {
         "config":  "tareas-pruebas.php",        # local, en app/server-config/
         "config_remoto": "tareas-nuevo.php",    # en CONFDIR: nombre de la carpeta del sitio
     },
-    "produccion": None,
+    "produccion": {
+        "webroot": BASE_HTML + "/tareas",
+        "datos":   HOME + "/tareas_datos/produccion",
+        "db":      "u566451014_tareas_pd",
+        "url":     "https://tareas.intellihelp.tech",
+        "config":  "tareas-produccion.php",     # local, en app/server-config/
+        "config_remoto": "tareas.php",          # en CONFDIR: nombre de la carpeta del sitio
+    },
 }
 
 DESTINO = ""
@@ -103,7 +110,7 @@ OPCIONES_GLOBALES = {"--pruebas", "--produccion", "--aceptar-clave-nueva"}
 
 EXCLUIR = (
     ".git", "__pycache__", ".DS_Store", "Thumbs.db",
-    "config.php", "config.*.php", "*.local.php", "*.local.*", "*-pruebas.php",
+    "config.php", "config.*.php", "*.local.php", "*.local.*", "*-pruebas.php", "*-produccion.php",
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "*.sqlite", "*.sql.gz",
     "deploy.local.json", "deploy.known_hosts",
 )
@@ -123,7 +130,7 @@ def excluido(nombre: str) -> bool:
 def leer_argumentos(argv):
     """Devuelve (accion, destino, sueltos, opciones). Corta con ErrorUso si falta
     la accion o el destino, si hay una opcion desconocida (un typo no puede terminar
-    en otro destino) o si piden produccion (todavia no existe)."""
+    en otro destino) o si se piden dos destinos a la vez."""
     if not argv:
         raise ErrorUso("Falta el comando.")
     accion, resto = argv[0], argv[1:]
@@ -136,12 +143,10 @@ def leer_argumentos(argv):
         raise ErrorUso("Opcion desconocida para «" + accion + "»: " + ", ".join(sorted(desconocidas)))
     destinos = opciones & {"--pruebas", "--produccion"}
     if not destinos:
-        raise ErrorUso("Falta el destino: agregá --pruebas.")
+        raise ErrorUso("Falta el destino: agregá --pruebas o --produccion.")
     if len(destinos) > 1:
         raise ErrorUso("Elegí un solo destino.")
     destino = "pruebas" if "--pruebas" in destinos else "produccion"
-    if DESTINOS[destino] is None:
-        raise ErrorUso("El destino produccion todavia no existe (corte de Planka: Plan 5).")
     if accion == "run" and not sueltos:
         raise ErrorUso('Falta el comando: run "<cmd>"')
     if accion == "migrar-planka" and len(sueltos) != 3:

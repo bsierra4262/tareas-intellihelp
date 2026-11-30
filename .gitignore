@@ -1,6 +1,7 @@
 .superpowers/
 app/server-config/config.php
 app/server-config/*-pruebas.php
+app/server-config/*-produccion.php
 bin/deploy.local.json
 test/contrato/grabado/
 *.sql.local
