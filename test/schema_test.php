@@ -42,3 +42,12 @@ try {
     db_cargar_script($pdo, "CREATE TABLE ok_1 (a INT);\nCREATE TABLE mal_1 (a NOPE);\nCREATE TABLE ok_2 (a INT);\n");
 } catch (PDOException $e) { $fallo = true; }
 ok($fallo, 'test_cargar_script_levanta_error: falla en una sentencia posterior a la primera');
+
+// La base que vacían los tests: solo nombres de pruebas (nunca la de datos migrados).
+ok(test_db_nombre_valido('tareas_test') && test_db_nombre_valido('u566451014_tareas_te') && test_db_nombre_valido('x_test'), 'test_db: acepta bases de pruebas');
+ok(!test_db_nombre_valido('u566451014_tareas_pr') && !test_db_nombre_valido('tareas') && !test_db_nombre_valido('planka'), 'test_db: rechaza bases que no son de pruebas');
+putenv('TAREAS_TEST_DB_NAME=u566451014_tareas_pr');
+$rechazo = false;
+try { test_db(); } catch (RuntimeException $e) { $rechazo = str_contains($e->getMessage(), 'Me niego'); }
+putenv('TAREAS_TEST_DB_NAME');
+ok($rechazo, 'test_db: se niega a vaciar la base de pruebas migrada');

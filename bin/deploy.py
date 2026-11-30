@@ -191,20 +191,6 @@ def mysql_defaults(usuario: str, clave: str) -> str:
     return f"[client]\nuser={cita(usuario)}\npassword={cita(clave)}\n"
 
 
-def sobrantes(remotos: set[str], locales: set[str]) -> list[str]:
-    """Rutas (relativas al webroot) que estan en el servidor y no en el
-    repositorio, sin las que se conservan siempre: lo del hosting
-    (CONSERVAR_EN_SERVIDOR) y lo que nunca se sube (secretos, EXCLUIR), que
-    si esta alla es porque alguien lo puso a proposito."""
-    salida = []
-    for r in sorted(remotos - locales):
-        partes = r.split("/")
-        if any(p in CONSERVAR_EN_SERVIDOR or excluido(p) for p in partes):
-            continue
-        salida.append(r)
-    return salida
-
-
 # Datos de conexion SSH. Las variables de entorno mandan sobre el JSON local;
 # el puerto por defecto es el SSH de Hostinger (65002). Si falta algo, corta
 # con un mensaje y sin conectar.
@@ -503,11 +489,24 @@ def cmd_test(cli) -> None:
         sftp.put(str(RAIZ / "bin" / nombre), f"{remoto}/bin/{nombre}")
     sftp.close()
     print(f"{n + 2} archivos subidos.\n")
-    entorno = (f"TAREAS_TEST_DB_HOST=127.0.0.1 TAREAS_TEST_DB_PORT=3306 "
-               f"TAREAS_TEST_DB_USER={shlex.quote(cred['db_tests_user'])} "
-               f"TAREAS_TEST_DB_NAME={shlex.quote(cred['db_tests_name'])} "
-               f"TAREAS_TEST_DB_PASS={shlex.quote(cred['db_tests_pass'])}")
-    rc, _ = ejecutar(cli, f"cd {remoto} && {entorno} php test/run_tests.php; echo \"rc=$?\"")
+    # La clave viaja en un archivo 600 que se lee con `.` (no en la linea de
+    # comandos, que en un hosting compartido ven los demas procesos).
+    env_remoto = f"{MIGRACION}/.env-test-{os.getpid()}"
+    sftp = cli.open_sftp()
+    mkdirs(sftp, MIGRACION)
+    with sftp.open(env_remoto, "w"):
+        pass
+    sftp.chmod(env_remoto, stat.S_IRUSR | stat.S_IWUSR)
+    with sftp.open(env_remoto, "w") as f:
+        f.write("export TAREAS_TEST_DB_HOST=127.0.0.1 TAREAS_TEST_DB_PORT=3306\n"
+                f"export TAREAS_TEST_DB_USER={shlex.quote(cred['db_tests_user'])}\n"
+                f"export TAREAS_TEST_DB_NAME={shlex.quote(cred['db_tests_name'])}\n"
+                f"export TAREAS_TEST_DB_PASS={shlex.quote(cred['db_tests_pass'])}\n")
+    sftp.close()
+    try:
+        rc, _ = ejecutar(cli, f"cd {remoto} && . {shlex.quote(env_remoto)} && php test/run_tests.php; echo \"rc=$?\"")
+    finally:
+        ejecutar(cli, f"rm -f {shlex.quote(env_remoto)}", silencioso=True)
     sys.exit(0 if "rc=0" in _ else 1)
 
 

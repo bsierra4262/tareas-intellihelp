@@ -78,6 +78,8 @@ def main() -> None:
     ap.add_argument("--resolver", action="append", default=[], metavar="HOST=IP",
                     help="fuerza la IP de un host (si el DNS local todavia no lo conoce)")
     a = ap.parse_args()
+    if not a.comparar_con.startswith("https://"):
+        sys.exit("--comparar-con tiene que ser https:// (la API key viaja en el header).")
 
     if a.resolver:
         fijos = dict(r.split("=", 1) for r in a.resolver)
@@ -146,11 +148,15 @@ def main() -> None:
     finally:
         if pid is not None:
             paso("borrar_proyecto", lambda: nuevo.borrar_proyecto(pid))
-            _i, inc = nuevo.proyectos()
-            quedan = [x for x in _i if str(x["id"]) == str(pid)]
-            print(f"       el proyecto de prueba {'SIGUE' if quedan else 'ya no esta'} en proyectos()")
-            if quedan:
-                RESULTADOS.append(("borrar_proyecto lo borra", False, ""))
+            try:
+                _i, _inc = nuevo.proyectos()
+                quedan = [x for x in _i if str(x["id"]) == str(pid)]
+                print(f"       el proyecto de prueba {'SIGUE' if quedan else 'ya no esta'} en proyectos()")
+                if quedan:
+                    RESULTADOS.append(("borrar_proyecto lo borra", False, ""))
+            except Exception as e:  # noqa: BLE001  (la verificacion no puede tapar los resultados)
+                RESULTADOS.append(("verificar borrado", False, str(e)))
+                print(f"  [XX] no pude verificar el borrado: {e}")
 
     # ---- comparacion del board real de ITHOS con Planka vivo (solo GET) ----
     print(f"\nComparacion del board real ({board_real}) con {a.comparar_con}")
