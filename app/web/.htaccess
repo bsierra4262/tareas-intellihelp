@@ -2,15 +2,20 @@
 Options -Indexes
 RewriteEngine On
 
+# Que el header Authorization (API key / Bearer) llegue a PHP también en CGI/FastCGI.
+# Va primero: las reglas con [L] de más abajo cortan el procesamiento.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 # Nada de /app/ (código, config, migraciones) ni de otros .php que no sean index.php.
 RewriteRule ^app(/|$) - [F,L]
 RewriteRule ^(?!index\.php$).+\.php$ - [F,L]
+
+# Nada de archivos o carpetas ocultos (.git, .env, .htaccess...), salvo /.well-known/ (validación SSL).
+RewriteRule ^\.well-known(/|$) - [L]
+RewriteRule (^|/)\. - [F,L]
 
 # Todo lo que no sea un archivo existente va al front controller.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [L]
-
-# Que el header Authorization (API key) llegue a PHP también en CGI/FastCGI.
-RewriteCond %{HTTP:Authorization} .
-RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

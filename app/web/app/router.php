@@ -50,7 +50,7 @@ function router_compilar(string $patron): array {
         }
         $segmentos[] = $re;
     }
-    return ['#^/' . implode('/', $segmentos) . '$#', $nombres];
+    return ['#^/' . implode('/', $segmentos) . '$#D', $nombres];
 }
 
 /** Busca la ruta que calza y llama a su handler; si no hay, E_NOT_FOUND (404). */

@@ -12,6 +12,7 @@ require_once __DIR__ . '/ids.php';
 require_once __DIR__ . '/respuesta.php';
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/presentar.php';
+require_once __DIR__ . '/auth_api.php';
 
 /** Config de la app (cacheada). Sin archivo devuelve []. */
 function config_app(): array {
