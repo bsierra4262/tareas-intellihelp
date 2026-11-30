@@ -2,7 +2,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { normalizarCambios, aplicarCambios, iniciarSondeo, tipoDeEvento, planLlegadas, aplicarExtras } from '../../app/web/assets/js/nucleo/cambios.js';
+import { normalizarCambios, aplicarCambios, iniciarSondeo, tipoDeEvento, planLlegadas, aplicarExtras, fotoExtras } from '../../app/web/assets/js/nucleo/cambios.js';
 
 const leer = (n) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8'));
 const conTablero = () => {
@@ -604,4 +604,36 @@ test('sondeo: la respuesta de GET /api/cards/:id de otro tablero o de una tarjet
   assert.equal(s.estado.cards.get('779')?.boardId, '10', 'no se pisa con la de otro tablero');
   assert.equal(s.estado.cardLabels.has('882'), false);
   detener();
+});
+
+test('aplicarExtras no purga ni pisa lo que cambió en el store mientras se hacía el pedido', () => {
+  const s = conTablero();
+  s.upsert('xCards', { id: '30', cardId: '30', coverColor: 'berry-red' });
+  s.upsert('xCards', { id: '31', cardId: '31', coverColor: 'sky' });
+  const antes = fotoExtras(s);
+  // Durante el pedido: se crea el xCard de 34 y se edita el de 31 (el GET ya no los ve así).
+  s.upsert('xCards', { id: '34', cardId: '34', coverColor: 'lime' });
+  s.upsert('xCards', { id: '31', cardId: '31', coverColor: 'pink' });
+  aplicarExtras(s, '10', { item: { boardId: '10' }, included: { xCards: [{ id: '31', cardId: '31', coverColor: 'sky' }] } }, antes);
+  assert.equal(s.estado.xCards.has('30'), false, 'lo que no cambió y no vino se purga');
+  assert.equal(s.estado.xCards.get('34')?.coverColor, 'lime', 'lo nuevo no se purga');
+  assert.equal(s.estado.xCards.get('31')?.coverColor, 'pink', 'lo editado no se pisa con lo viejo');
+});
+
+test('aplicarExtras: el tablero de un extra se compara como texto en todas las ramas', () => {
+  const s = crearStore();
+  s.upsert('cards', { id: '50', boardId: 10, listId: '60' });
+  s.upsert('lists', { id: '60', boardId: 10 });
+  s.upsert('taskLists', { id: '70', cardId: '50' });
+  s.upsert('tasks', { id: '71', taskListId: '70' });
+  s.upsert('customFieldGroups', { id: '80', cardId: '50' });
+  s.upsert('customFields', { id: '81', customFieldGroupId: '80' });
+  s.upsert('xCards', { id: 'a', cardId: '50' });
+  s.upsert('xLists', { id: 'b', listId: '60' });
+  s.upsert('xTasks', { id: 'c', taskId: '71' });
+  s.upsert('xFields', { id: 'd', customFieldId: '81' });
+  aplicarExtras(s, '10', { included: { xCards: [], xLists: [], xTasks: [], xFields: [] } });
+  for (const [tipo, id] of [['xCards', 'a'], ['xLists', 'b'], ['xTasks', 'c'], ['xFields', 'd']]) {
+    assert.equal(s.estado[tipo].has(id), false, `${tipo} purgado`);
+  }
 });

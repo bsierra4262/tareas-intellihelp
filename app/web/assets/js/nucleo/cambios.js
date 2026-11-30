@@ -222,40 +222,63 @@ export function planLlegadas(llegadas) {
   return { tarjetas, recargar: false };
 }
 
-/** Tablero al que pertenece un extra (por boardId, o por su tarjeta, lista, tarea o campo). null si no se sabe. */
+const texto = (v) => (v == null ? null : String(v));
+
+/** Tablero al que pertenece un extra (por boardId, o por su tarjeta, lista, tarea o campo), como texto. null si no se sabe. */
 function tableroDeExtra(e, x) {
   if (x?.boardId != null) return String(x.boardId);
   const tarjeta = (id) => (id == null ? null : e.cards?.get(String(id)) ?? null);
-  if (tarjeta(x?.cardId)) return tarjeta(x.cardId).boardId;
-  if (x?.listId != null && e.lists?.get(String(x.listId))) return e.lists.get(String(x.listId)).boardId;
+  if (tarjeta(x?.cardId)) return texto(tarjeta(x.cardId).boardId);
+  if (x?.listId != null && e.lists?.get(String(x.listId))) return texto(e.lists.get(String(x.listId)).boardId);
   if (x?.taskId != null) {
     const tl = e.taskLists?.get(String(e.tasks?.get(String(x.taskId))?.taskListId));
-    if (tarjeta(tl?.cardId)) return tarjeta(tl.cardId).boardId;
+    if (tarjeta(tl?.cardId)) return texto(tarjeta(tl.cardId).boardId);
   }
   if (x?.customFieldId != null) {
     const g = e.customFieldGroups?.get(String(e.customFields?.get(String(x.customFieldId))?.customFieldGroupId));
     if (g?.boardId != null) return String(g.boardId);
-    if (tarjeta(g?.cardId)) return tarjeta(g.cardId).boardId;
+    if (tarjeta(g?.cardId)) return texto(tarjeta(g.cardId).boardId);
   }
   return null;
 }
 
 /**
- * Aplica GET /api/x/boards/:id y saca del store los extras de ese tablero que ya no vienen (espejos quitados, etc.).
- * Sólo toca los tipos que trae la respuesta (menos xBoards) y lo que se sabe que es de este tablero.
+ * Foto del store (referencias, no copias) que se saca justo antes de pedir GET /api/x/boards/:id: el store reemplaza
+ * el objeto en cada cambio, así aplicarExtras sabe qué cambió mientras el pedido estaba en vuelo.
  */
-export function aplicarExtras(store, boardId, respuesta) {
+export function fotoExtras(store) {
+  const foto = new Map();
+  for (const [tipo, m] of Object.entries(store.estado)) if (m instanceof Map) foto.set(tipo, new Map(m));
+  return foto;
+}
+
+/**
+ * Aplica GET /api/x/boards/:id y saca del store los extras de ese tablero que ya no vienen (espejos quitados, etc.).
+ * Sólo toca los tipos que trae la respuesta (menos xBoards) y lo que se sabe que es de este tablero. Con `antes`
+ * (fotoExtras de cuando se hizo el pedido), lo que cambió o apareció en el store después no se purga ni se pisa:
+ * es más nuevo que la respuesta.
+ */
+export function aplicarExtras(store, boardId, respuesta, antes = null) {
   const tablero = String(boardId);
   const e = store.estado;
+  const cambio = (tipo, id) => antes !== null && antes.get(tipo)?.get(String(id)) !== e[tipo]?.get(String(id));
   store.lote(() => {
     for (const [tipo, items] of Object.entries(respuesta?.included ?? {})) {
       if (!Array.isArray(items) || tipo === 'xBoards') continue;
       const vigentes = new Set(items.map((x) => String(x?.id)));
       for (const x of valores(e, tipo)) {
-        if (!vigentes.has(String(x.id)) && !store.esPendiente(tipo, x.id) && tableroDeExtra(e, x) === tablero) store.quitar(tipo, x.id);
+        if (!vigentes.has(String(x.id)) && !store.esPendiente(tipo, x.id) && !cambio(tipo, x.id)
+          && tableroDeExtra(e, x) === tablero) store.quitar(tipo, x.id);
       }
     }
-    store.aplicar(respuesta);
+    if (antes === null) {
+      store.aplicar(respuesta);
+      return;
+    }
+    for (const [tipo, items] of Object.entries(respuesta?.included ?? {})) {
+      if (!Array.isArray(items)) continue;
+      for (const it of items) if (it?.id != null && !cambio(tipo, it.id)) store.upsert(tipo, it);
+    }
   });
 }
 
@@ -378,8 +401,9 @@ export function iniciarSondeo({
   async function traerExtras() {
     if (!detenido && !perdido && esVisible()) {
       try {
+        const antes = fotoExtras(store);
         const r = await pedir('GET', `/api/x/boards/${enc(tablero)}`, undefined, { senal: control?.signal });
-        if (!detenido) aplicarExtras(store, tablero, r);
+        if (!detenido) aplicarExtras(store, tablero, r, antes);
       } catch { /* la próxima vuelta lo intenta de nuevo */ }
     }
     if (!detenido && !perdido) timerEspejos = setTimeout(traerExtras, espejos);
