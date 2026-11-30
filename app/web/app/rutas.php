@@ -11,6 +11,7 @@ require_once __DIR__ . '/api/tableros.php';
 require_once __DIR__ . '/api/listas.php';
 require_once __DIR__ . '/api/tarjetas.php';
 require_once __DIR__ . '/api/membresias.php';
+require_once __DIR__ . '/api/etiquetas.php';
 require_once __DIR__ . '/api/cambios.php';
 require_once __DIR__ . '/api/usuarios.php';
 require_once __DIR__ . '/api/fondos.php';
@@ -57,6 +58,11 @@ ruta('POST', '/api/cards/:id/duplicate', 'api_tarjeta_duplicar');
 ruta('POST', '/api/cards/:id/read-notifications', 'api_tarjeta_leer_notificaciones');
 ruta('POST', '/api/cards/:cardId/card-memberships', 'api_card_membership_crear');
 ruta('DELETE', '/api/cards/:cardId/card-memberships/userId::userId', 'api_card_membership_borrar');
+ruta('POST', '/api/boards/:boardId/labels', 'api_etiqueta_crear');
+ruta('PATCH', '/api/labels/:id', 'api_etiqueta_actualizar');
+ruta('DELETE', '/api/labels/:id', 'api_etiqueta_borrar');
+ruta('POST', '/api/cards/:cardId/card-labels', 'api_card_label_crear');
+ruta('DELETE', '/api/cards/:cardId/card-labels/labelId::labelId', 'api_card_label_borrar');
 
 // Usuarios
 ruta('GET', '/api/users', 'api_usuarios_index');
