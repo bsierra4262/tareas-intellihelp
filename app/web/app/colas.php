@@ -28,10 +28,10 @@ function cola_reclamar(string $tabla, int|string $id): bool {
     return q("UPDATE `$t` SET estado = 'enviando', proximo = UTC_TIMESTAMP(3) WHERE id = ? AND estado = 'pendiente'", [$id])->rowCount() === 1;
 }
 
-/** La fila se mandó. */
+/** La fila se mandó. Solo si sigue `enviando`: un worker lento no pisa una fila ya rescatada. */
 function cola_ok(string $tabla, int|string $id): void {
     $t = cola_tabla($tabla);
-    q("UPDATE `$t` SET estado = 'enviado', intentos = intentos + 1, ultimo_error = NULL WHERE id = ?", [$id]);
+    q("UPDATE `$t` SET estado = 'enviado', intentos = intentos + 1, ultimo_error = NULL WHERE id = ? AND estado = 'enviando'", [$id]);
 }
 
 /**
@@ -44,9 +44,9 @@ function cola_falla(string $tabla, array $fila, string $error, bool $reintentabl
     $error = mb_substr($error, 0, 1000);
     if ($reintentable && $intentos <= count(COLA_REINTENTOS_MIN)) {
         $minutos = COLA_REINTENTOS_MIN[$intentos - 1];
-        q("UPDATE `$t` SET estado = 'pendiente', intentos = ?, ultimo_error = ?, proximo = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL $minutos MINUTE) WHERE id = ?",
+        q("UPDATE `$t` SET estado = 'pendiente', intentos = ?, ultimo_error = ?, proximo = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL $minutos MINUTE) WHERE id = ? AND estado = 'enviando'",
             [$intentos, $error, $fila['id']]);
         return;
     }
-    q("UPDATE `$t` SET estado = 'fallido', intentos = ?, ultimo_error = ? WHERE id = ?", [$intentos, $error, $fila['id']]);
+    q("UPDATE `$t` SET estado = 'fallido', intentos = ?, ultimo_error = ? WHERE id = ? AND estado = 'enviando'", [$intentos, $error, $fila['id']]);
 }

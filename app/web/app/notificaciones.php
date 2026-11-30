@@ -89,6 +89,14 @@ function crear_notificacion(array $v, array $card, array $board): array {
         'comment_id' => $v['commentId'] ?? null, 'action_id' => $v['actionId'] ?? null,
         'type' => $v['type'], 'data' => $v['data'], 'is_read' => 0,
     ]);
+    // Como Notification.createOne de Planka: las sin leer más allá de las 100 más nuevas quedan leídas.
+    try {
+        q('UPDATE notification SET is_read = 1 WHERE user_id = ? AND is_read = 0 AND id NOT IN
+           (SELECT id FROM (SELECT id FROM notification WHERE user_id = ? AND is_read = 0 ORDER BY id DESC LIMIT 100) AS recientes)',
+            [$v['userId'], $v['userId']]);
+    } catch (Throwable $e) {
+        error_log('crear_notificacion: no se marcaron las notificaciones excedentes: ' . $e->getMessage());
+    }
     $notif = q1('SELECT * FROM notification WHERE id = ?', [$id]);
     $creador = $v['creatorUser'];
 

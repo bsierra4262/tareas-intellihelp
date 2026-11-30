@@ -11,8 +11,28 @@ require_once __DIR__ . '/colas.php';
 //  Las pruebas reemplazan el HTTP con $GLOBALS['_aviso_http'] (callable($url, $cuerpo, $headers)).
 // ============================================================
 
-/** ¿Es una IP que no se debe tocar desde el servidor (privada, loopback, reservada)? */
+/**
+ * ¿Es una IP que no se debe tocar desde el servidor? Privadas, loopback, reservadas, CGNAT (100.64.0.0/10, donde
+ * vive la VPN de la oficina) y las IPv6 que llevan una IPv4 adentro (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::/96 y
+ * 2002::/16): en esas se valida la IPv4 embebida. Algo que no es una IP válida también se prohíbe.
+ */
 function aviso_ip_prohibida(string $ip): bool {
+    $bin = @inet_pton($ip);
+    if ($bin === false) { return true; }
+    if (strlen($bin) === 16) {
+        $hex = bin2hex($bin);
+        $embebida = null;
+        if (str_starts_with($hex, '00000000000000000000ffff') || str_starts_with($hex, '000000000000000000000000')) {
+            $embebida = substr($bin, 12);                       // ::ffff:0:0/96 y ::/96 (incluye :: y ::1)
+        } elseif (str_starts_with($hex, '0064ff9b0000000000000000')) {
+            $embebida = substr($bin, 12);                       // 64:ff9b::/96 (NAT64)
+        } elseif (str_starts_with($hex, '2002')) {
+            $embebida = substr($bin, 2, 4);                     // 2002::/16 (6to4)
+        }
+        if ($embebida !== null) { return aviso_ip_prohibida(inet_ntop($embebida)); }
+    } elseif ((unpack('N', $bin)[1] & 0xFFC00000) === 0x64400000) {
+        return true;                                            // 100.64.0.0/10
+    }
     return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
 }
 
@@ -24,6 +44,8 @@ function aviso_ip_prohibida(string $ip): bool {
  */
 function aviso_http(string $url, string $cuerpo, array $headers, int $timeout = 15): array {
     if (isset($GLOBALS['_aviso_http'])) { return ($GLOBALS['_aviso_http'])($url, $cuerpo, $headers); }
+    // parse_url y curl leen distinto las barras invertidas, espacios y controles: no se arriesga.
+    if (preg_match('/[\\x00-\\x20\\x7f\\\\]/', $url)) { return ['status' => 403, 'cuerpo' => 'destino no permitido']; }
     $p = parse_url($url);
     $host = trim((string)($p['host'] ?? ''), '[]');
     if (!in_array($p['scheme'] ?? '', ['http', 'https'], true) || $host === '') {
@@ -45,7 +67,7 @@ function aviso_http(string $url, string $cuerpo, array $headers, int $timeout = 
         CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout,
         CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         // Se conecta a la IP ya verificada (evita que el DNS cambie entre la verificación y el envío).
-        CURLOPT_RESOLVE => ["$host:$puerto:" . $ips[0]],
+        CURLOPT_RESOLVE => ["$host:$puerto:" . (str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0])],
     ]);
     $r = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

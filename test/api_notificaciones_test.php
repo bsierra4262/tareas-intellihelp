@@ -219,3 +219,27 @@ foreach (['http://127.0.0.1/x', 'http://10.0.0.5/x', 'http://192.168.1.1/x', 'ht
     igual(403, aviso_http($u, '{}', [])['status'], "test_aviso_http_destino_prohibido: $u");
 }
 igual(403, aviso_http('ftp://example.com/x', '{}', [])['status'], 'test_aviso_http_destino_prohibido: esquema ftp');
+foreach (['[::ffff:127.0.0.1]', '[::ffff:10.0.0.5]', '[::ffff:7f00:1]', '[64:ff9b::7f00:1]', '[2002:7f00:1::]', '[::]', '[::127.0.0.1]', '100.64.0.3', '100.127.255.255'] as $h) {
+    igual(403, aviso_http("http://$h/x", '{}', [])['status'], "test_aviso_http_destino_prohibido: $h");
+}
+foreach (['http://exam ple.com/x', 'http://a.com\@127.0.0.1/', "http://a.com/\x01"] as $u) {
+    igual(403, aviso_http($u, '{}', [])['status'], 'test_aviso_http_destino_prohibido: url con caracteres raros');
+}
+ok(!aviso_ip_prohibida('8.8.8.8') && !aviso_ip_prohibida('::ffff:8.8.8.8') && !aviso_ip_prohibida('100.128.0.1') && !aviso_ip_prohibida('2001:4860:4860::8888'), 'test_aviso_http_destino_prohibido: las públicas pasan');
+
+// ---- test_cola_ok_solo_enviando ----
+q('DELETE FROM servicio_envio');
+encolar_aviso_servicios([['url' => 'jsons://r.example/h', 'format' => 'text']], 'T', ['text' => 'x']);
+$fila = q1('SELECT * FROM servicio_envio');
+cola_ok('servicio_envio', $fila['id']);
+igual('pendiente', (string)qv('SELECT estado FROM servicio_envio'), 'test_cola_ok_solo_enviando: ok no pisa una fila no reclamada');
+cola_falla('servicio_envio', $fila, 'x', false);
+igual('pendiente', (string)qv('SELECT estado FROM servicio_envio'), 'test_cola_ok_solo_enviando: falla tampoco');
+
+// ---- test_notificacion_excedente_leida ----
+$n = (int)qv('SELECT COUNT(*) FROM notification WHERE user_id = 5 AND is_read = 0');   // 105 sin leer de antes
+$card = q1('SELECT * FROM card WHERE id = 1'); $board = q1('SELECT * FROM board WHERE id = 1');
+crear_notificacion(['userId' => '5', 'creatorUser' => q1('SELECT * FROM user_account WHERE id = 3'), 'type' => 'moveCard', 'data' => ['x' => 1]], $card, $board);
+igual([100, 106], [(int)qv('SELECT COUNT(*) FROM notification WHERE user_id = 5 AND is_read = 0'), (int)qv('SELECT COUNT(*) FROM notification WHERE user_id = 5')], 'test_notificacion_excedente_leida: quedan 100 sin leer');
+igual(0, (int)qv('SELECT COUNT(*) FROM notification WHERE user_id = 5 AND is_read = 1 AND id > 1005'), 'test_notificacion_excedente_leida: las leídas son las más viejas');
+igual(6, (int)qv('SELECT COUNT(*) FROM notification WHERE user_id = 5 AND is_read = 1'), 'test_notificacion_excedente_leida: se marcaron las 6 sobrantes');
