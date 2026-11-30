@@ -20,9 +20,9 @@ function aviso_ip_prohibida(string $ip): bool {
  * POST de $cuerpo (JSON) a $url. Devuelve ['status' => int, 'cuerpo' => string]; status 0 = error de red
  * (cuerpo = el motivo). Solo http/https y nunca hacia IPs privadas o reservadas (un servicio es una URL que
  * escribe el usuario: no puede apuntar a la red interna del hosting). Destino prohibido = 403 sin reintento.
- * Reemplazable con $GLOBALS['_aviso_http'].
+ * Reemplazable con $GLOBALS['_aviso_http']. $timeout = segundos totales (los webhooks usan 10).
  */
-function aviso_http(string $url, string $cuerpo, array $headers): array {
+function aviso_http(string $url, string $cuerpo, array $headers, int $timeout = 15): array {
     if (isset($GLOBALS['_aviso_http'])) { return ($GLOBALS['_aviso_http'])($url, $cuerpo, $headers); }
     $p = parse_url($url);
     $host = trim((string)($p['host'] ?? ''), '[]');
@@ -42,7 +42,7 @@ function aviso_http(string $url, string $cuerpo, array $headers): array {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_POST => true, CURLOPT_POSTFIELDS => $cuerpo, CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15,
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout,
         CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         // Se conecta a la IP ya verificada (evita que el DNS cambie entre la verificación y el envío).
         CURLOPT_RESOLVE => ["$host:$puerto:" . $ips[0]],

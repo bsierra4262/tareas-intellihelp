@@ -20,6 +20,7 @@ require_once __DIR__ . '/api/adjuntos.php';
 require_once __DIR__ . '/api/comentarios.php';
 require_once __DIR__ . '/api/campos.php';
 require_once __DIR__ . '/api/notificaciones.php';
+require_once __DIR__ . '/api/webhooks.php';
 require_once __DIR__ . '/archivos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
@@ -140,3 +141,9 @@ ruta('GET', '/favicons/:nombre', 'api_favicon_servir');
 // Descarga de adjuntos (con sesión, API key o Bearer; verifica el permiso sobre el board)
 ruta('GET', '/attachments/:id/download/:filename', 'api_adjunto_descargar');
 ruta('GET', '/attachments/:id/download/thumbnails/:archivo', 'api_adjunto_miniatura');
+
+// Webhooks (solo admin)
+ruta('GET', '/api/webhooks', 'api_webhooks_index');
+ruta('POST', '/api/webhooks', 'api_webhook_crear');
+ruta('PATCH', '/api/webhooks/:id', 'api_webhook_actualizar');
+ruta('DELETE', '/api/webhooks/:id', 'api_webhook_borrar');
