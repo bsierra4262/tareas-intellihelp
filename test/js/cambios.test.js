@@ -2,7 +2,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { normalizarCambios, aplicarCambios, iniciarSondeo, tipoDeEvento } from '../../app/web/assets/js/nucleo/cambios.js';
+import { normalizarCambios, aplicarCambios, iniciarSondeo, tipoDeEvento, planLlegadas, aplicarExtras } from '../../app/web/assets/js/nucleo/cambios.js';
 
 const leer = (n) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8'));
 const conTablero = () => {
@@ -13,7 +13,7 @@ const conTablero = () => {
 
 test('tipoDeEvento: evento de /changes → clave del store', () => {
   assert.deepEqual(tipoDeEvento('cardCreate'), { tipo: 'cards', accion: 'crear' });
-  assert.deepEqual(tipoDeEvento('customFieldValueUpdate'), { tipo: 'customFieldValues', accion: 'actualizar' });
+  assert.deepEqual(tipoDeEvento('customFieldUpdate'), { tipo: 'customFields', accion: 'actualizar' });
   assert.deepEqual(tipoDeEvento('listClear'), { tipo: 'lists', accion: 'vaciar' });
   assert.deepEqual(tipoDeEvento('taskListDelete'), { tipo: 'taskLists', accion: 'borrar' });
   assert.deepEqual(tipoDeEvento('xCardUpdate'), { tipo: 'xCards', accion: 'reemplazar' });
@@ -358,4 +358,145 @@ test('sondeo del tablero: espejos y extras cada 60 s, sólo visible', async (t) 
   await avanzar(120000);
   assert.equal(extras(), 1);
   detener();
+});
+
+// ---------- ronda 1 de revisión ----------
+
+test('fantasma: un borrado olvida los diferidos de esa tarjeta (del mismo lote y de los anteriores)', () => {
+  const s = conTablero();
+  s.marcarPendiente('cards', '30');
+  const viejo = { ...s.estado.cards.get('30'), name: 'y' };
+  let r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: viejo } },
+    { id: '2', event: 'cardDelete', data: { item: { id: '30' } } },
+  ], cursor: '2' }).cambios, { boardId: '10' });
+  assert.equal(r.diferidos.length, 0);
+  r = aplicarCambios(s, r.diferidos, { boardId: '10' });
+  assert.equal(s.estado.cards.has('30'), false, 'no reaparece');
+
+  // Diferido en una vuelta; en la siguiente llega que se fue a otro tablero.
+  s.marcarPendiente('cards', '31');
+  r = aplicarCambios(s, normalizarCambios({ items: [{ id: '3', event: 'cardUpdate', data: { item: { ...s.estado.cards.get('31'), name: 'z' } } }], cursor: '3' }).cambios, { boardId: '10' });
+  assert.equal(r.diferidos.length, 1);
+  r = aplicarCambios(s, [...r.diferidos, ...normalizarCambios({ items: [{ id: '4', event: 'cardUpdate', data: { item: { id: '31', boardId: null } } }], cursor: '4' }).cambios], { boardId: '10' });
+  assert.equal(r.diferidos.length, 0);
+  assert.equal(s.estado.cards.has('31'), false);
+
+  // Una lista que se va se lleva los diferidos de sus tarjetas.
+  s.marcarPendiente('cards', '34');
+  const listaDe34 = s.estado.cards.get('34').listId;
+  r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '5', event: 'cardUpdate', data: { item: { ...s.estado.cards.get('34'), name: 'w' } } },
+    { id: '6', event: 'listUpdate', data: { item: { id: listaDe34, boardId: null } } },
+  ], cursor: '6' }).cambios, { boardId: '10' });
+  assert.equal(r.diferidos.length, 0);
+});
+
+test('customFieldValueUpdate es un upsert (el servidor no manda Create)', () => {
+  assert.deepEqual(tipoDeEvento('customFieldValueUpdate'), { tipo: 'customFieldValues', accion: 'reemplazar' });
+  const s = conTablero();
+  const r = aplicarCambios(s, normalizarCambios({ items: [{ id: '1', event: 'customFieldValueUpdate',
+    data: { item: { id: '900', cardId: '30', customFieldGroupId: '3', customFieldId: '4', content: 'hola' } } }], cursor: '1' }).cambios, { boardId: '10' });
+  assert.equal(s.estado.customFieldValues.get('900')?.content, 'hola');
+  assert.equal(r.aplicados, 1);
+});
+
+test('listDelete: las tarjetas que pasaron a la papelera se actualizan, no se quitan', () => {
+  const s = conTablero();
+  const enLista = [...s.estado.cards.values()].filter((c) => c.listId === '20');
+  assert.ok(enLista.length > 0);
+  const movidas = enLista.map((c) => ({ ...c, listId: '29', position: null }));
+  aplicarCambios(s, normalizarCambios({ items: [{ id: '1', event: 'listDelete', data: { item: { id: '20', boardId: '10' },
+    included: { cards: movidas, boards: [{ id: '10', name: s.estado.boards.get('10').name }] } } }], cursor: '1' }).cambios, { boardId: '10' });
+  assert.equal(s.estado.lists.has('20'), false);
+  for (const c of enLista) assert.equal(s.estado.cards.get(c.id)?.listId, '29');
+});
+
+test('planLlegadas: pocas tarjetas una por una; una lista o muchas tarjetas, recarga', () => {
+  const t = (id) => ({ tipo: 'cards', id });
+  assert.deepEqual(planLlegadas([]), { tarjetas: [], recargar: false });
+  assert.deepEqual(planLlegadas([t('1'), t('2'), t('1')]), { tarjetas: ['1', '2'], recargar: false });
+  assert.deepEqual(planLlegadas([t('1'), t('2'), t('3')]), { tarjetas: ['1', '2', '3'], recargar: false });
+  assert.deepEqual(planLlegadas([t('1'), t('2'), t('3'), t('4')]), { tarjetas: [], recargar: true });
+  assert.deepEqual(planLlegadas([{ tipo: 'lists', id: '9' }, t('1')]), { tarjetas: [], recargar: true });
+  const s = conTablero();
+  const r = aplicarCambios(s, normalizarCambios({ items: [
+    { id: '1', event: 'cardUpdate', data: { item: { id: '778', boardId: '10', listId: '20', name: 'Vino', position: 5 } } },
+    { id: '2', event: 'listUpdate', data: { item: { id: '779', boardId: '10', type: 'active', name: 'Lista que vino', position: 9 } } },
+  ], cursor: '2' }).cambios, { boardId: '10' });
+  assert.deepEqual(r.llegadas, [{ tipo: 'cards', id: '778' }, { tipo: 'lists', id: '779' }]);
+});
+
+test('sondeo: una tarjeta que llega de otro tablero se completa con GET /api/cards/:id', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const s = conTablero();
+  const pedir = pedirFalso();
+  const conTarjeta = async (m, ruta, ...resto) => {
+    if (ruta === '/api/cards/778') {
+      pedir.rutas.push(ruta);
+      return { item: { id: '778', boardId: '10', listId: '20', name: 'Vino', position: 5, isSubscribed: true },
+        included: { cardLabels: [{ id: '880', cardId: '778', labelId: '40' }] } };
+    }
+    return pedir(m, ruta, ...resto);
+  };
+  const detener = iniciarSondeo({ boardId: '10', store: s, pedir: conTarjeta, documento: documentoFalso(), espejos: 0 });
+  await detener.listo;
+  pedir.respuesta = { items: [{ id: '1', event: 'cardUpdate', data: { item: { id: '778', boardId: '10', listId: '20', name: 'Vino', position: 5 } } }], cursor: '1', resync: false };
+  await avanzar(4000);
+  assert.ok(pedir.rutas.includes('/api/cards/778'));
+  assert.equal(s.estado.cards.get('778').isSubscribed, true);
+  assert.equal(s.estado.cardLabels.get('880')?.labelId, '40');
+  detener();
+});
+
+test('sondeo: muchas llegadas juntas → una sola recarga, con espera', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const pedir = pedirFalso();
+  let resets = 0;
+  const detener = iniciarSondeo({ boardId: '10', store: conTablero(), pedir, documento: documentoFalso(), espejos: 0, alReset: () => { resets++; } });
+  await detener.listo;
+  pedir.respuesta = { items: ['701', '702', '703', '704'].map((id, i) => ({ id: String(i + 1), event: 'cardUpdate',
+    data: { item: { id, boardId: '10', listId: '20', name: id, position: i } } })), cursor: '4', resync: false };
+  await avanzar(4000);
+  assert.equal(resets, 0);
+  await avanzar(500);
+  assert.equal(resets, 1);
+  assert.equal(pedir.rutas.some((r) => r.startsWith('/api/cards/')), false);
+  detener();
+});
+
+test('sondeo: el tablero que da 404 deja de consultarse', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  let consultas = 0;
+  let resets = 0;
+  const pedir = async (m, ruta) => {
+    if (!ruta.includes('since=')) return { items: [], cursor: '1', resync: false };
+    consultas++;
+    throw Object.assign(new Error('Board not found'), { status: 404 });
+  };
+  const detener = iniciarSondeo({ boardId: '10', store: crearStore(), pedir, documento: documentoFalso(), alReset: () => { resets++; } });
+  await detener.listo;
+  await avanzar(4000);
+  assert.equal(consultas, 1);
+  assert.equal(resets, 1);
+  await avanzar(300000);
+  assert.equal(consultas, 1);
+  detener();
+});
+
+test('aplicarExtras saca los extras del tablero que ya no vienen y deja los de otros', () => {
+  const s = conTablero();
+  s.upsert('mirrors', { id: 'm1', boardId: '10', cardId: '999' });
+  s.upsert('mirrors', { id: 'm2', boardId: '11', cardId: '998' });
+  s.upsert('xCards', { id: '30', cardId: '30', coverColor: 'berry-red' });
+  s.upsert('xCards', { id: '500', cardId: '500' }); // de una tarjeta que no está: no se sabe el tablero
+  aplicarExtras(s, '10', { item: { boardId: '10' }, included: { xBoards: [{ id: '10', boardId: '10' }], xCards: [], mirrors: [] } });
+  assert.equal(s.estado.mirrors.has('m1'), false);
+  assert.equal(s.estado.mirrors.has('m2'), true);
+  assert.equal(s.estado.xCards.has('30'), false);
+  assert.equal(s.estado.xCards.has('500'), true);
+  assert.equal(s.estado.xBoards.get('10')?.boardId, '10');
 });

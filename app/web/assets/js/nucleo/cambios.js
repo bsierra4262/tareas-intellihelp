@@ -18,6 +18,8 @@ const enc = encodeURIComponent;
 
 /** Eventos que la interfaz no usa. */
 const IGNORADOS = /^(webhook(Create|Update|Delete)|configUpdate)$/;
+/** *Update que en el servidor son un upsert (no hay *Create): el ítem viene siempre entero. */
+const UPDATE_ES_UPSERT = new Set(['customFieldValueUpdate']);
 /** Eventos x* (Plan 3) cuyo nombre no sigue la regla x<Tipo> → x<Tipo>s. */
 const X_ESPECIALES = { xMirror: 'mirrors', xVote: 'votes' };
 
@@ -34,7 +36,7 @@ export function tipoDeEvento(evento) {
   const esX = /^x[A-Z]/.test(base);
   const tipo = X_ESPECIALES[base] ?? `${base}s`;
   const accion = sufijo === 'Clear' ? 'vaciar' : sufijo === 'Create' ? 'crear' : sufijo === 'Delete' ? 'borrar'
-    : esX ? 'reemplazar' : 'actualizar';
+    : esX || UPDATE_ES_UPSERT.has(evento) ? 'reemplazar' : 'actualizar';
   return { tipo, accion };
 }
 
@@ -62,36 +64,46 @@ function esViejo(actual, item) {
 /**
  * Aplica los cambios normalizados al store en un solo lote. `boardId` = el tablero abierto (null fuera de un
  * tablero). Devuelve {aplicados, omitidos, diferidos (los omitidos por pendiente, para reintentar),
- * quitadas: {cards: id[], lists: id[]}} (para que el detalle avise si su tarjeta se borró o se fue).
+ * quitadas: {cards: id[], lists: id[]} (para que el detalle avise si su tarjeta se borró o se fue),
+ * llegadas: {tipo, id}[] (tarjetas/listas que llegaron de otro tablero: les faltan sus hijos, ver planLlegadas)}.
  */
 export function aplicarCambios(store, cambios, { boardId = null } = {}) {
-  const res = { aplicados: 0, omitidos: 0, diferidos: [], quitadas: { cards: [], lists: [] } };
+  const res = { aplicados: 0, omitidos: 0, diferidos: [], quitadas: { cards: [], lists: [] }, llegadas: [] };
   const e = store.estado;
   const tablero = boardId == null ? null : String(boardId);
 
+  /** Lo quitado no vuelve: se olvidan sus cambios diferidos (los de este lote y los que venían de antes). */
+  function olvidar(tipo, id) {
+    if (res.diferidos.length) res.diferidos = res.diferidos.filter((c) => c.tipo !== tipo || c.id !== id);
+  }
   function quitarTarjeta(id) {
     if (e.cards?.has(id) || store.esPendiente('cards', id)) res.quitadas.cards.push(id);
     store.quitar('cards', id);
+    olvidar('cards', id);
   }
-  function quitarLista(id) {
-    for (const c of valores(e, 'cards')) if (c.listId === id) quitarTarjeta(c.id);
+  /** `conservar`: tarjetas que no se van con la lista (listDelete las manda a la papelera y vienen en included). */
+  function quitarLista(id, conservar = null) {
+    for (const c of valores(e, 'cards')) if (c.listId === id && !conservar?.has(c.id)) quitarTarjeta(c.id);
     if (e.lists?.has(id)) res.quitadas.lists.push(id);
     store.quitar('lists', id);
+    olvidar('lists', id);
   }
   function quitarTablero(id) {
     for (const l of valores(e, 'lists')) if (l.boardId === id) quitarLista(l.id);
     store.quitar('boards', id);
+    olvidar('boards', id);
   }
   /** Quita una entidad (con lo que cuelga de ella). Devuelve si estaba. */
-  function quitar(tipo, id) {
+  function quitar(tipo, id, conservar = null) {
     const estaba = !!e[tipo]?.has(id) || store.esPendiente(tipo, id);
     if (tipo === 'cards') quitarTarjeta(id);
-    else if (tipo === 'lists') quitarLista(id);
+    else if (tipo === 'lists') quitarLista(id, conservar);
     else if (tipo === 'boards') quitarTablero(id);
     else if (tipo === 'projects') {
       for (const b of valores(e, 'boards')) if (b.projectId === id) quitarTablero(b.id);
       store.quitar(tipo, id);
     } else store.quitar(tipo, id);
+    olvidar(tipo, id);
     return estaba;
   }
   /** `included`: lo que ya está se mezcla (puede traer menos campos que GET /api/boards/:id); lo nuevo se agrega. */
@@ -113,7 +125,11 @@ export function aplicarCambios(store, cambios, { boardId = null } = {}) {
     for (const c of cambios) {
       const { tipo, accion, id, item } = c;
       if (accion === 'borrar') {
-        if (quitar(tipo, id)) res.aplicados++;
+        // listDelete: sus tarjetas pasaron a la papelera y vienen en included.cards: se actualizan, no se quitan.
+        const movidas = tipo === 'lists' && Array.isArray(c.included?.cards) ? c.included.cards : null;
+        const estaba = quitar(tipo, id, movidas ? new Set(movidas.map((x) => String(x?.id))) : null);
+        if (movidas) incluir({ cards: movidas });
+        if (estaba) res.aplicados++;
         continue;
       }
       if ((tipo === 'cards' || tipo === 'lists') && accion !== 'vaciar' && 'boardId' in item
@@ -127,6 +143,7 @@ export function aplicarCambios(store, cambios, { boardId = null } = {}) {
         const llego = (tipo === 'cards' || tipo === 'lists') && tablero !== null && String(item.boardId) === tablero
           && !store.esPendiente(tipo, id);
         if (!llego) continue;
+        res.llegadas.push({ tipo, id });
       }
       if (accion !== 'vaciar' && store.esPendiente(tipo, id)) {
         res.omitidos++;
@@ -152,7 +169,61 @@ export function aplicarCambios(store, cambios, { boardId = null } = {}) {
   return res;
 }
 
+/** Hasta cuántas tarjetas llegadas de otro tablero se completan una por una (GET /api/cards/:id). */
+export const LLEGADAS_MAX = 3;
+
+/**
+ * Qué hacer con lo que llegó de otro tablero (sin sus membresías, etiquetas, checklists, adjuntos, valores…):
+ * pocas tarjetas → {tarjetas: id[], recargar: false} (se piden una por una); una lista o más de LLEGADAS_MAX
+ * tarjetas → {tarjetas: [], recargar: true}.
+ */
+export function planLlegadas(llegadas) {
+  const todas = (llegadas ?? []).filter(Boolean);
+  const tarjetas = [...new Set(todas.filter((x) => x.tipo === 'cards').map((x) => x.id))];
+  if (todas.some((x) => x.tipo === 'lists') || tarjetas.length > LLEGADAS_MAX) return { tarjetas: [], recargar: true };
+  return { tarjetas, recargar: false };
+}
+
+/** Tablero al que pertenece un extra (por boardId, o por su tarjeta, lista, tarea o campo). null si no se sabe. */
+function tableroDeExtra(e, x) {
+  if (x?.boardId != null) return String(x.boardId);
+  const tarjeta = (id) => (id == null ? null : e.cards?.get(String(id)) ?? null);
+  if (tarjeta(x?.cardId)) return tarjeta(x.cardId).boardId;
+  if (x?.listId != null && e.lists?.get(String(x.listId))) return e.lists.get(String(x.listId)).boardId;
+  if (x?.taskId != null) {
+    const tl = e.taskLists?.get(String(e.tasks?.get(String(x.taskId))?.taskListId));
+    if (tarjeta(tl?.cardId)) return tarjeta(tl.cardId).boardId;
+  }
+  if (x?.customFieldId != null) {
+    const g = e.customFieldGroups?.get(String(e.customFields?.get(String(x.customFieldId))?.customFieldGroupId));
+    if (g?.boardId != null) return String(g.boardId);
+    if (tarjeta(g?.cardId)) return tarjeta(g.cardId).boardId;
+  }
+  return null;
+}
+
+/**
+ * Aplica GET /api/x/boards/:id y saca del store los extras de ese tablero que ya no vienen (espejos quitados, etc.).
+ * Sólo toca los tipos que trae la respuesta (menos xBoards) y lo que se sabe que es de este tablero.
+ */
+export function aplicarExtras(store, boardId, respuesta) {
+  const tablero = String(boardId);
+  const e = store.estado;
+  store.lote(() => {
+    for (const [tipo, items] of Object.entries(respuesta?.included ?? {})) {
+      if (!Array.isArray(items) || tipo === 'xBoards') continue;
+      const vigentes = new Set(items.map((x) => String(x?.id)));
+      for (const x of valores(e, tipo)) {
+        if (!vigentes.has(String(x.id)) && !store.esPendiente(tipo, x.id) && tableroDeExtra(e, x) === tablero) store.quitar(tipo, x.id);
+      }
+    }
+    store.aplicar(respuesta);
+  });
+}
+
 const DIFERIDOS_MAX = 500;
+/** Espera antes de recargar el tablero por llegadas (junta las filas de una misma mudanza). */
+const RECARGA_LLEGADAS_MS = 500;
 
 /**
  * Arranca el sondeo y devuelve cómo detenerlo; la función lleva `.listo`, una promesa que se cumple cuando ya se
@@ -179,7 +250,8 @@ export function iniciarSondeo({
   let timerEspejos = null;
   let diferidos = [];
   let inicioFallido = false;
-  let avisoPerdido = false;
+  let perdido = false; // el tablero dio 404/403: no se consulta más (la pantalla muestra "no encontrado")
+  let timerLlegadas = null;
   let resolverListo;
   const listo = new Promise((ok) => { resolverListo = ok; });
 
@@ -194,11 +266,26 @@ export function iniciarSondeo({
 
   function programar(ms = espera()) {
     clearTimeout(timer);
-    timer = detenido ? null : setTimeout(consultar, ms);
+    timer = detenido || perdido ? null : setTimeout(consultar, ms);
+  }
+
+  /** Completa lo que llegó de otro tablero: pocas tarjetas, una por una; si no, una recarga (con espera). */
+  function completarLlegadas(llegadas) {
+    const plan = planLlegadas(llegadas);
+    if (plan.recargar) {
+      clearTimeout(timerLlegadas);
+      timerLlegadas = setTimeout(() => { if (!detenido) llamar(alReset); }, RECARGA_LLEGADAS_MS);
+      return;
+    }
+    for (const id of plan.tarjetas) {
+      pedir('GET', `/api/cards/${enc(id)}`, undefined, { senal: control?.signal })
+        .then((r) => { if (!detenido) store.aplicar(r, 'cards'); })
+        .catch(() => { /* se borró o se fue de nuevo: lo dirá el próximo cambio */ });
+    }
   }
 
   async function consultar() {
-    if (detenido || enVuelo) return;
+    if (detenido || perdido || enVuelo) return;
     enVuelo = true;
     clearTimeout(timer);
     try {
@@ -206,7 +293,6 @@ export function iniciarSondeo({
       const r = normalizarCambios(await pedir('GET', url, undefined, { senal: control?.signal }));
       if (detenido) return;
       errores = 0;
-      avisoPerdido = false;
       if (cursor === null) {
         cursor = r.cursor ?? '0';
         resolverListo();
@@ -222,6 +308,7 @@ export function iniciarSondeo({
       const res = aplicarCambios(store, [...diferidos, ...r.cambios], { boardId: tablero });
       diferidos = res.diferidos.slice(-DIFERIDOS_MAX);
       if (r.cursor !== null) cursor = r.cursor;
+      if (res.llegadas.length) completarLlegadas(res.llegadas);
       if (res.aplicados || res.quitadas.cards.length || res.quitadas.lists.length) llamar(alAplicar, res);
     } catch (err) {
       if (detenido || err?.name === 'AbortError') return;
@@ -230,9 +317,11 @@ export function iniciarSondeo({
         inicioFallido = true;
         resolverListo();
       }
-      // El tablero dejó de existir o me sacaron: la pantalla se recarga (y muestra "no encontrado").
-      if (tablero !== null && (err?.status === 404 || err?.status === 403) && !avisoPerdido) {
-        avisoPerdido = true;
+      // El tablero dejó de existir o me sacaron: se deja de consultar y la pantalla se recarga ("no encontrado").
+      if (tablero !== null && (err?.status === 404 || err?.status === 403)) {
+        perdido = true;
+        clearTimeout(timerEspejos);
+        if (cursor === null) resolverListo();
         llamar(alReset);
       }
     } finally {
@@ -242,16 +331,17 @@ export function iniciarSondeo({
   }
 
   async function traerExtras() {
-    if (!detenido && esVisible()) {
+    if (!detenido && !perdido && esVisible()) {
       try {
-        store.aplicar(await pedir('GET', `/api/x/boards/${enc(tablero)}`, undefined, { senal: control?.signal }));
+        const r = await pedir('GET', `/api/x/boards/${enc(tablero)}`, undefined, { senal: control?.signal });
+        if (!detenido) aplicarExtras(store, tablero, r);
       } catch { /* la próxima vuelta lo intenta de nuevo */ }
     }
-    if (!detenido) timerEspejos = setTimeout(traerExtras, espejos);
+    if (!detenido && !perdido) timerEspejos = setTimeout(traerExtras, espejos);
   }
 
   function alCambiarVisibilidad() {
-    if (detenido) return;
+    if (detenido || perdido) return;
     if (esVisible()) {
       if (enVuelo) clearTimeout(timer); // al terminar programa la próxima
       else consultar();
@@ -269,6 +359,7 @@ export function iniciarSondeo({
     detenido = true;
     clearTimeout(timer);
     clearTimeout(timerEspejos);
+    clearTimeout(timerLlegadas);
     documento?.removeEventListener?.('visibilitychange', alCambiarVisibilidad);
     control?.abort();
     resolverListo();

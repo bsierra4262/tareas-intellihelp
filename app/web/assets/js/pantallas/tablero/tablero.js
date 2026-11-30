@@ -433,6 +433,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     if (control.signal.aborted) return;
     estadoCarga = 'listo';
     pintar();
+    if (recargaPendiente) { recargaPendiente = false; recargar(); } // un resync llegó mientras cargaba
     requestAnimationFrame(() => {
       try {
         performance.measure('tablero:primer-pintado', `tablero:cargar:${boardId}`);
@@ -454,9 +455,14 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
   quitar.push(alCambiarCarga(() => { if (estadoCarga === 'listo') pintar(); }));
 
   /** Resync de /changes (se perdieron cambios): recarga sin esqueleto, así quedan el scroll y lo abierto. */
+  // Si llega mientras se carga (el cursor salió tarde) o mientras otra recarga sigue en vuelo, se hace al terminar.
+  let recargaPendiente = false;
+  let recargando = false;
   async function recargar() {
     if (estadoCarga === 'error') { cargar(); return; }
+    if (estadoCarga === 'cargando' || recargando) { recargaPendiente = true; return; }
     if (estadoCarga !== 'listo') return;
+    recargando = true;
     try {
       await cargarTablero(boardId, store, { senal: control.signal });
     } catch (e) {
@@ -464,6 +470,9 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
       if (e?.status !== 404 && e?.status !== 403) { console.error(e); return; }
       estadoCarga = 'noEncontrado';
       pintarEstado();
+    } finally {
+      recargando = false;
+      if (recargaPendiente && estadoCarga === 'listo' && !control.signal.aborted) { recargaPendiente = false; recargar(); }
     }
   }
   if (alResync) quitar.push(alResync(recargar));
