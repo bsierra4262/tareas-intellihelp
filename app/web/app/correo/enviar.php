@@ -9,7 +9,7 @@ require_once __DIR__ . '/smtp.php';
 // ============================================================
 //  Entrega de los correos encolados en correo_cola (los llenan notificaciones.php y recordatorios.php).
 //  Lo vacía el cron. Sin correo.clave_app el correo está apagado: no se manda ni se toca la cola.
-//  Con correo.solo_a (instalaciones de prueba) todo va a esa dirección, con el destinatario real en el asunto.
+//  Con correo.solo_a (instalaciones de prueba) todo va a esa dirección (lo hace smtp_enviar, por donde pasa todo envío).
 //  Las pruebas reemplazan el SMTP con $GLOBALS['_smtp_conexion'] (callable(host, puerto)).
 // ============================================================
 
@@ -27,14 +27,8 @@ function enviar_correos_pendientes(int $max = 20, ?float $limite = null): int {
         $fila = ['id' => $id, 'intentos' => 0];
         try {
             $fila = q1('SELECT * FROM correo_cola WHERE id = ?', [$id]) ?? $fila;
-            $para = (string)$fila['para'];
-            $asunto = (string)$fila['asunto'];
-            $soloA = trim((string)($cfg['solo_a'] ?? ''));
-            if ($soloA !== '') {
-                $asunto = '[para: ' . smtp_limpiar_cabecera($para) . '] ' . $asunto;
-                $para = $soloA;
-            }
-            smtp_enviar($cfg, $para, $asunto, (string)$fila['html'], (string)$fila['texto'], $GLOBALS['_smtp_conexion'] ?? null);
+            // correo.solo_a (instalaciones de prueba) lo aplica smtp_enviar.
+            smtp_enviar($cfg, (string)$fila['para'], (string)$fila['asunto'], (string)$fila['html'], (string)$fila['texto'], $GLOBALS['_smtp_conexion'] ?? null);
             cola_ok('correo_cola', $id);
             $enviados++;
         } catch (Throwable $e) {

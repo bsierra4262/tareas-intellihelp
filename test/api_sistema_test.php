@@ -82,6 +82,15 @@ igual(400, $r->status, 'config PATCH: puerto fuera de rango da 400');
 $r = fx_llamar('PATCH', '/api/config', 1, ['smtpHost' => '']);
 igual(400, $r->status, 'config PATCH: host vacío da 400');
 
+// ---- arrastre T24: presentar_config con lista blanca (una columna nueva de config nunca sale) ----
+q('ALTER TABLE config ADD COLUMN clave_nueva_x TEXT NULL');
+q("UPDATE config SET clave_nueva_x = 'secreto' WHERE id = 1");
+$r = fx_llamar('GET', '/api/config', 1);
+$claves = array_keys($r->cuerpo['item'] ?? []);
+sort($claves);
+igual(['createdAt', 'id', 'updatedAt'], $claves, 'test_config_lista_blanca: solo id, createdAt y updatedAt');
+q('ALTER TABLE config DROP COLUMN clave_nueva_x');
+
 // ---- test_test_smtp_403 ----
 $r = fx_llamar('POST', '/api/config/test-smtp', 1);
 igual([403, ['code' => 'E_FORBIDDEN', 'message' => 'Not available']], [$r->status, $r->cuerpo], 'test_test_smtp_403');
@@ -148,6 +157,28 @@ sis_falso_oidc($claims, 'nonce-1');
 $r = sis_llamar('POST', '/api/access-tokens/debug-oidc', ['code' => 'c', 'nonce' => 'nonce-1']);
 igual(200, $r->status, 'debug-oidc: 200 con debug');
 ok(array_key_exists('item', $r->cuerpo) && $r->cuerpo['item'] === null && str_contains(implode("\n", $r->cuerpo['included']['logs'] ?? []), 'api@x.com'), 'debug-oidc: item null y logs con los claims');
+unset($GLOBALS['_config_app']['oidc']['debug']);
+
+// ---- arrastre T24: email no verificado y bloqueo por IP en el canje y en debug-oidc ----
+q('DELETE FROM api_falla');
+sis_falso_oidc(['sub' => 's-nv', 'email' => 'nv@x.com', 'email_verified' => false, 'name' => 'NV', 'roles' => ['usuario']], 'nonce-1');
+$r = sis_llamar('POST', '/api/access-tokens/exchange-with-oidc', ['code' => 'c1', 'nonce' => 'nonce-1']);
+igual([403, ['code' => 'E_FORBIDDEN', 'message' => 'Email not verified']], [$r->status, $r->cuerpo], 'test_exchange_email_no_verificado: 403');
+igual(0, (int)qv("SELECT COUNT(*) FROM user_account WHERE email = 'nv@x.com'"), 'test_exchange_email_no_verificado: no crea usuario');
+$GLOBALS['_config_app']['oidc']['debug'] = true;
+sis_falso_oidc($claims, 'otro-nonce');
+$antes = (int)qv('SELECT COUNT(*) FROM api_falla');
+$r = sis_llamar('POST', '/api/access-tokens/debug-oidc', ['code' => 'c', 'nonce' => 'nonce-1']);
+igual(200, $r->status, 'test_debug_oidc_bloqueo: un canje fallido sigue dando los logs');
+igual($antes + 1, (int)qv('SELECT COUNT(*) FROM api_falla'), 'test_debug_oidc_bloqueo: el canje fallido cuenta como falla de la IP');
+$ipSis = $_SERVER['REMOTE_ADDR'];
+for ($i = 0; $i < AUTH_MAX_FALLAS; $i++) { registrar_falla($ipSis); }
+sis_falso_oidc($claims, 'nonce-1');
+$r = sis_llamar('POST', '/api/access-tokens/debug-oidc', ['code' => 'c', 'nonce' => 'nonce-1']);
+igual(429, $r->status, 'test_debug_oidc_bloqueo: IP bloqueada da 429 en debug-oidc');
+$r = sis_llamar('POST', '/api/access-tokens/exchange-with-oidc', ['code' => 'c1', 'nonce' => 'nonce-1']);
+igual(429, $r->status, 'test_exchange_bloqueo: IP bloqueada da 429 en exchange-with-oidc');
+q('DELETE FROM api_falla');
 unset($GLOBALS['_config_app']['oidc']['debug']);
 
 // ---- test_logout_api_key_404 ----

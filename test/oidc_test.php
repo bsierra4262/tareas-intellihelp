@@ -301,4 +301,66 @@ igual('pepe.u', $u['name'], 'nombre: sin name usa preferred_username');
 $u = resolver_usuario_oidc('ithub', 'sub-ln', ['email' => 'laura.gomez@x.com', 'email_verified' => true, 'roles' => ['usuario']]);
 igual('laura.gomez', $u['name'], 'nombre: sin name ni preferred_username usa la parte local del correo');
 
+// ---- test_backchannel: logout_token RS256 verificado con el JWKS (clave de prueba generada acá) ----
+$cnf = tempnam(sys_get_temp_dir(), 'cnf');
+file_put_contents($cnf, "[req]\ndistinguished_name=dn\n[dn]\n");   // el PHP de Windows no trae openssl.cnf
+$bcNueva = fn() => openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => $cnf]);
+$bcClave = $bcNueva();
+$bcOtra = $bcNueva();
+$bcRsa = openssl_pkey_get_details($bcClave)['rsa'];
+$GLOBALS['_oidc_jwks'] = fn() => ['keys' => [['kty' => 'RSA', 'kid' => 'k1', 'use' => 'sig', 'alg' => 'RS256',
+    'n' => b64url($bcRsa['n']), 'e' => b64url($bcRsa['e'])]]];
+/** logout_token firmado con $clave; $claims pisa los de un token válido (null borra la clave). */
+$bcToken = function (array $claims = [], $clave = null, array $cab = []) use (&$bcClave): string {
+    $base = ['iss' => OIDC_T_ISSUER, 'aud' => 'tareas', 'iat' => time(), 'exp' => time() + 120, 'jti' => bin2hex(random_bytes(8)),
+             'sub' => 'sub-bc', 'events' => ['http://schemas.openid.net/event/backchannel-logout' => new stdClass()]];
+    $c = array_filter(array_merge($base, $claims), fn($v) => $v !== null);
+    $h = b64url(json_encode(array_merge(['alg' => 'RS256', 'typ' => 'logout+jwt', 'kid' => 'k1'], $cab)));
+    $p = b64url(json_encode($c));
+    openssl_sign("$h.$p", $firma, $clave ?? $bcClave, OPENSSL_ALGO_SHA256);
+    return "$h.$p." . b64url($firma);
+};
+$bcLlamar = function (?string $tok): RespuestaApi {
+    $_SERVER = ['REMOTE_ADDR' => '6.6.6.6', 'REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oidc-backchannel-logout'];
+    $GLOBALS['_cuerpo_request'] = $tok === null ? [] : ['logout_token' => $tok];
+    try { web_oidc_backchannel_logout(); } catch (RespuestaApi $r) { return $r; }
+    throw new RuntimeException('el back-channel no respondió');
+};
+fx_usuario(60, 'boardUser', ['email' => 'bc@x.com']);
+fx_usuario(61, 'boardUser', ['email' => 'otro-bc@x.com']);
+fx_insertar('identity_provider_user', ['id' => 6000, 'user_id' => 60, 'issuer' => OIDC_T_ISSUER, 'sub' => 'sub-bc', 'created_at' => '2026-01-01 10:00:00.000']);
+$_SERVER = ['REMOTE_ADDR' => '6.6.6.6'];
+$t1 = iniciar_sesion(['id' => 60], false); $t2 = iniciar_sesion(['id' => 60], false); $t3 = iniciar_sesion(['id' => 61], false);
+$bcVivas = fn(int $u) => (int)qv('SELECT COUNT(*) FROM session WHERE user_id = ? AND deleted_at IS NULL', [$u]);
+q('DELETE FROM api_falla');
+
+igual(400, $bcLlamar($bcToken([], $bcOtra))->status, 'test_backchannel: firma de otra clave da 400');
+igual(2, $bcVivas(60), 'test_backchannel: con la firma mal no cierra nada');
+$malo = $bcToken(); $malo = substr($malo, 0, -4) . (substr($malo, -4) === 'AAAA' ? 'BBBB' : 'AAAA');
+igual(400, $bcLlamar($malo)->status, 'test_backchannel: firma alterada da 400');
+igual(400, $bcLlamar($bcToken(['iss' => 'https://otro.test']))->status, 'test_backchannel: otro iss da 400');
+igual(400, $bcLlamar($bcToken(['aud' => 'otro-cliente']))->status, 'test_backchannel: aud sin el client_id da 400');
+igual(400, $bcLlamar($bcToken(['nonce' => 'n']))->status, 'test_backchannel: con nonce da 400');
+igual(400, $bcLlamar($bcToken(['events' => ['otro' => new stdClass()]]))->status, 'test_backchannel: sin el evento de logout da 400');
+igual(400, $bcLlamar($bcToken(['exp' => time() - 600]))->status, 'test_backchannel: vencido da 400');
+igual(400, $bcLlamar($bcToken(['sub' => null]))->status, 'test_backchannel: sin sub da 400');
+igual(400, $bcLlamar($bcToken([], null, ['alg' => 'HS256']))->status, 'test_backchannel: alg distinto de RS256 da 400');
+igual(400, $bcLlamar($bcToken([], null, ['kid' => 'k2']))->status, 'test_backchannel: kid desconocido da 400');
+igual(400, $bcLlamar(null)->status, 'test_backchannel: sin logout_token da 400');
+igual(2, $bcVivas(60), 'test_backchannel: ningún token malo cerró sesiones');
+q('DELETE FROM api_falla');
+$r = $bcLlamar($bcToken());
+igual(200, $r->status, 'test_backchannel: token válido da 200');
+igual(0, $bcVivas(60), 'test_backchannel: cierra todas las sesiones del usuario del sub');
+igual(1, $bcVivas(61), 'test_backchannel: las de otro usuario siguen');
+igual(200, $bcLlamar($bcToken(['aud' => ['x', 'tareas']]))->status, 'test_backchannel: aud como lista con el client_id vale');
+igual(200, $bcLlamar($bcToken(['sub' => 'sub-que-no-existe']))->status, 'test_backchannel: sub sin usuario da 200 sin cerrar nada');
+for ($i = 0; $i < AUTH_MAX_FALLAS; $i++) { registrar_falla('6.6.6.6'); }
+igual(429, $bcLlamar($bcToken())->status, 'test_backchannel: IP con demasiadas fallas da 429');
+q('DELETE FROM api_falla');
+$jwk = ['kty' => 'RSA', 'n' => b64url($bcRsa['n']), 'e' => b64url($bcRsa['e'])];
+igual(openssl_pkey_get_details($bcClave)['key'], jwk_a_pem($jwk), 'test_backchannel: jwk_a_pem arma el mismo PEM que OpenSSL');
+unset($GLOBALS['_oidc_jwks']); $GLOBALS['_cuerpo_request'] = null;
+@unlink($cnf);
+
 $_COOKIE = []; $_GET = []; $_POST = []; unset($GLOBALS['_config_app']);

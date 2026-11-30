@@ -329,5 +329,27 @@ ce_vence(5);
 encolar_recordatorios();
 ok(!str_contains((string)qv('SELECT html FROM correo_cola'), '<script>'), 'test_recordatorio_escapa: el nombre de la tarjeta va escapado en el HTML');
 
+
+// ---- arrastre T24: solo_a vive en smtp_enviar (ningún llamador directo lo saltea) ----
+$sv = new SmtpFalso();
+ce_enviar(['solo_a' => 'prueba@intellihelp.test'] + $CFG, 'real@cliente.com', 'Directo', $sv);
+ok(in_array('RCPT TO:<prueba@intellihelp.test>', $sv->comandos, true) && !in_array('RCPT TO:<real@cliente.com>', $sv->comandos, true),
+    'test_solo_a_en_smtp_enviar: un llamador directo también va a solo_a');
+preg_match('/Subject:(.*?)\r\nDate:/s', $sv->datos, $m);
+preg_match_all('/=\?UTF-8\?B\?([^?]+)\?=/', $m[1] ?? '', $ps);
+$asuntoVisto = $ps[1] !== [] ? implode('', array_map('base64_decode', $ps[1])) : trim($m[1] ?? '');
+igual('[para: real@cliente.com] Directo', $asuntoVisto, 'test_solo_a_en_smtp_enviar: asunto con el destinatario real');
+$src = (string)file_get_contents(__DIR__ . '/../app/web/app/correo/enviar.php');
+ok(!str_contains($src, 'solo_a\''), 'test_solo_a_en_smtp_enviar: enviar.php ya no redirige por su cuenta (no hay redirección doble)');
+
+// ---- arrastre T24: sin clave_app no se encolan recordatorios ----
+ce_base();
+fx_insertar('card_membership', ['id' => 1, 'card_id' => 1, 'user_id' => 2, 'created_at' => '2026-01-01 10:00:00.000']);
+ce_vence(5);
+$GLOBALS['_config_app'] = ['correo' => ['clave_app' => ''] + $CFG, 'recordatorios' => ['horas_antes' => 24], 'base_url' => 'https://t.test'];
+igual(0, encolar_recordatorios(), 'test_recordatorio_correo_apagado: no encola');
+igual(0, $cuenta('1=1'), 'test_recordatorio_correo_apagado: correo_cola vacía');
+igual(0, (int)qv('SELECT COUNT(*) FROM recordatorio_enviado'), 'test_recordatorio_correo_apagado: tampoco lo marca como avisado');
+
 unset($GLOBALS['_config_app'], $GLOBALS['_smtp_conexion']);
 ini_set('error_log', (string)$logPrevio);

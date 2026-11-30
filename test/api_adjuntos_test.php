@@ -252,4 +252,16 @@ mkdir(dir_uploaded_file('attachment', $ufid2), 0775, true);
 soltar_uploaded_file($ufid2);
 ok(!is_dir(dir_uploaded_file('attachment', $ufid2)), 'test_soltar_fuera_de_transaccion: borra en el momento');
 
+
+// ---- arrastre T24: una imagen llamada exactamente "thumbnails" no choca con la carpeta de miniaturas ----
+$r = fx_llamar('POST', '/api/cards/2/attachments', 3, ['type' => 'file', 'name' => 'Rara'], aj_subida('thumbnails', "$IMG/foto.jpg"));
+igual(200, $r->status, 'test_adjunto_llamado_thumbnails: 200, no 500');
+$dataT = json_decode((string)qv('SELECT data FROM attachment WHERE id = ?', [(string)($r->cuerpo['item']['id'] ?? '0')]), true);
+igual('thumbnails_', $dataT['filename'] ?? null, 'test_adjunto_llamado_thumbnails: se guarda como thumbnails_');
+ok(is_file(dir_uploaded_file('attachment', (string)($dataT['uploadedFileId'] ?? 'x')) . '/thumbnails_')
+    && is_dir(dir_uploaded_file('attachment', (string)($dataT['uploadedFileId'] ?? 'x')) . '/thumbnails'),
+    'test_adjunto_llamado_thumbnails: el archivo y la carpeta de miniaturas conviven');
+$r = fx_llamar('GET', '/attachments/' . ($r->cuerpo['item']['id'] ?? '0') . '/download/thumbnails_', 3);
+ok($r instanceof RespuestaArchivo, 'test_adjunto_llamado_thumbnails: se descarga');
+
 aj_borrar_dir($DATOS);

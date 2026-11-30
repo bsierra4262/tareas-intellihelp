@@ -8,37 +8,7 @@ require_once __DIR__ . '/comun.php';
 //  posiciones (insertToPositionables de Planka) y caminos hasta el proyecto.
 // ============================================================
 
-/**
- * Corre $f dentro de una transacción (commit si termina, rollback si tira). Los ids se generan ANTES de llamar.
- * Lo que $f deje en cola con tras_commit() corre después del commit y se descarta si hay rollback.
- */
-function en_transaccion(callable $f): mixed {
-    $GLOBALS['_tras_commit'] = [];
-    db()->beginTransaction();
-    try {
-        $r = $f();
-        db()->commit();
-    } catch (Throwable $e) {
-        if (db()->inTransaction()) { db()->rollBack(); }
-        $GLOBALS['_tras_commit'] = [];
-        throw $e;
-    }
-    $pendientes = $GLOBALS['_tras_commit'];
-    $GLOBALS['_tras_commit'] = [];
-    foreach ($pendientes as $pendiente) {
-        try { $pendiente(); } catch (Throwable $e) { error_log('tras_commit: ' . $e->getMessage()); }   // la escritura ya se hizo
-    }
-    return $r;
-}
-
-/**
- * Efectos que no se pueden deshacer (borrar archivos del disco): dentro de una transacción esperan al commit;
- * si se revierte, no corren. Fuera de una transacción corren en el momento.
- */
-function tras_commit(callable $f): void {
-    if (db()->inTransaction()) { $GLOBALS['_tras_commit'][] = $f; }
-    else { $f(); }
-}
+// en_transaccion() y tras_commit() viven en db.php (las usa también archivos.php).
 
 /**
  * Corre $f; si la base rechaza por clave duplicada (SQLSTATE 23000, código 1062) responde 409 con $mensaje.
@@ -180,11 +150,6 @@ function aplicar_reposiciones(string $tabla, array $reposiciones): void {
 /** Fila del usuario si existe y está activo; si no, null. */
 function usuario_activo(string $id): ?array {
     return q1('SELECT * FROM user_account WHERE id = ? AND is_deactivated = 0', [$id]);
-}
-
-/** 404 sin mensaje (el res.notFound() pelado de Planka). */
-function no_encontrado_pelado(): never {
-    json(404, ['code' => 'E_NOT_FOUND']);
 }
 
 /** ['board' => ..., 'project' => ...] de un board, o null (getPathToProjectById). */

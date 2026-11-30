@@ -37,6 +37,33 @@ function aviso_ip_prohibida(string $ip): bool {
 }
 
 /**
+ * ¿Es un host en forma canónica? Una IP literal válida, o un nombre con solo [A-Za-z0-9.-], etiquetas no vacías y
+ * una letra en la última (el TLD). Así "2130706433", "0177.0.0.1" o "0x7f.1", que el resolvedor del sistema puede
+ * leer como 127.0.0.1, nunca llegan al DNS. Un punto final ("ejemplo.com.") se acepta.
+ */
+function aviso_host_canonico(string $host): bool {
+    if (filter_var($host, FILTER_VALIDATE_IP) !== false) { return true; }
+    $h = str_ends_with($host, '.') ? substr($host, 0, -1) : $host;
+    if ($h === '' || !preg_match('/^[A-Za-z0-9.-]+$/D', $h)) { return false; }
+    $etiquetas = explode('.', $h);
+    foreach ($etiquetas as $e) { if ($e === '') { return false; } }
+    return preg_match('/[A-Za-z]/', end($etiquetas)) === 1;
+}
+
+/** Opciones de curl de un aviso (pura): sin proxy del entorno, sin redirecciones y conectando a la IP ya verificada. */
+function aviso_opciones_curl(string $host, int $puerto, string $ip, string $cuerpo, array $headers, int $timeout): array {
+    return [
+        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $cuerpo, CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+        // Un http_proxy/https_proxy del entorno mandaría el pedido a otro lado y saltearía la verificación de la IP.
+        CURLOPT_PROXY => '',
+        // Se conecta a la IP ya verificada (evita que el DNS cambie entre la verificación y el envío).
+        CURLOPT_RESOLVE => ["$host:$puerto:" . (str_contains($ip, ':') ? "[$ip]" : $ip)],
+    ];
+}
+
+/**
  * POST de $cuerpo (JSON) a $url. Devuelve ['status' => int, 'cuerpo' => string]; status 0 = error de red
  * (cuerpo = el motivo). Solo http/https y nunca hacia IPs privadas o reservadas (un servicio es una URL que
  * escribe el usuario: no puede apuntar a la red interna del hosting). Destino prohibido = 403 sin reintento.
@@ -48,7 +75,7 @@ function aviso_http(string $url, string $cuerpo, array $headers, int $timeout = 
     if (preg_match('/[\\x00-\\x20\\x7f\\\\]/', $url)) { return ['status' => 403, 'cuerpo' => 'destino no permitido']; }
     $p = parse_url($url);
     $host = trim((string)($p['host'] ?? ''), '[]');
-    if (!in_array($p['scheme'] ?? '', ['http', 'https'], true) || $host === '') {
+    if (!in_array($p['scheme'] ?? '', ['http', 'https'], true) || $host === '' || !aviso_host_canonico($host)) {
         return ['status' => 403, 'cuerpo' => 'destino no permitido'];
     }
     $puerto = (int)($p['port'] ?? (($p['scheme'] ?? '') === 'https' ? 443 : 80));
@@ -62,13 +89,7 @@ function aviso_http(string $url, string $cuerpo, array $headers, int $timeout = 
         if (aviso_ip_prohibida($ip)) { return ['status' => 403, 'cuerpo' => 'destino no permitido']; }
     }
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $cuerpo, CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-        // Se conecta a la IP ya verificada (evita que el DNS cambie entre la verificación y el envío).
-        CURLOPT_RESOLVE => ["$host:$puerto:" . (str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0])],
-    ]);
+    curl_setopt_array($ch, aviso_opciones_curl($host, $puerto, $ips[0], $cuerpo, $headers, $timeout));
     $r = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $error = curl_error($ch);

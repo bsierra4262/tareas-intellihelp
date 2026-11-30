@@ -32,6 +32,7 @@ require_once __DIR__ . '/pages/inicio.php';
 ruta('GET', '/', 'web_inicio');
 ruta('GET', '/oidc-callback', 'web_oidc_callback');
 ruta('POST', '/logout', 'web_logout');
+ruta('POST', '/oidc-backchannel-logout', 'web_oidc_backchannel_logout');   // ITHub avisa que el usuario salió
 
 ruta('GET', '/api/projects', 'api_proyectos_index');
 ruta('GET', '/api/boards/:id', 'api_tablero_ver');

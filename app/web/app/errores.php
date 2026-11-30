@@ -36,10 +36,19 @@ function instalar_apagado_json(): void {
         if ($e === null || !($e['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR))) { return; }
         if (headers_sent()) { return; }
         error_log("PHP fatal {$e['message']} en {$e['file']}:{$e['line']}");
-        http_response_code(500);
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store');
-        header('X-Content-Type-Options: nosniff');
-        echo '{"code":"E_INTERNAL","message":"Internal server error"}';
+        responder_500_crudo();
     });
+}
+
+/** Cabeceras del 500 crudo (pura): JSON, sin caché y sin sniffing, las mismas que el 500 de emitir_respuesta. */
+function cabeceras_500_crudo(): array {
+    return ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'DENY', 'Content-Security-Policy' => "frame-ancestors 'none'", 'Referrer-Policy' => 'same-origin'];
+}
+
+/** 500 JSON escrito a mano, sin depender de ningún otro archivo (fatales y bootstrap que no cargó). */
+function responder_500_crudo(): void {
+    http_response_code(500);
+    foreach (cabeceras_500_crudo() as $k => $v) { header("$k: $v"); }
+    echo '{"code":"E_INTERNAL","message":"Internal server error"}';
 }

@@ -27,12 +27,50 @@ function error_api(int $status, string $code, string $msg): never {
     json($status, ['code' => $code, 'message' => $msg]);
 }
 
+/** 404 sin mensaje (el res.notFound() pelado de Planka). */
+function no_encontrado_pelado(): never {
+    json(404, ['code' => 'E_NOT_FOUND']);
+}
+
+/** ¿El request llegó por HTTPS? (Hostinger termina el TLS en el mismo servidor: HTTPS=on o puerto 443.) */
+function request_https(): bool {
+    $h = strtolower((string)($_SERVER['HTTPS'] ?? ''));
+    return ($h !== '' && $h !== 'off') || (string)($_SERVER['SERVER_PORT'] ?? '') === '443';
+}
+
+/**
+ * Cabeceras de seguridad de toda respuesta (pura, se prueba por su resultado). $tipo: 'api' (JSON), 'web' (HTML)
+ * o 'archivo' (descargas: un solo CSP con sandbox, ruling F12). HSTS solo si el request vino por HTTPS.
+ * @return array<string,string>
+ */
+function cabeceras_seguridad(string $tipo, bool $https): array {
+    $csp = match ($tipo) {
+        // style-src con 'unsafe-inline': las páginas del servidor (pages/inicio.php) llevan su <style> adentro; scripts, ninguno.
+        'web' => "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        'archivo' => "sandbox; default-src 'none'; frame-ancestors 'none'",
+        default => "frame-ancestors 'none'",
+    };
+    $h = [
+        'X-Frame-Options' => 'DENY',
+        'Content-Security-Policy' => $csp,
+        'Referrer-Policy' => 'same-origin',
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+    if ($https) { $h['Strict-Transport-Security'] = 'max-age=31536000'; }
+    return $h;
+}
+
+/** Manda las cabeceras de un array nombre => valor. */
+function mandar_cabeceras(array $h): void {
+    foreach ($h as $k => $v) { header("$k: $v"); }
+}
+
 /** Manda al cliente la respuesta (la única función que escribe la salida HTTP). */
 function emitir_respuesta(RespuestaApi $r): void {
     http_response_code($r->status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
-    header('X-Content-Type-Options: nosniff');
+    mandar_cabeceras(cabeceras_seguridad('api', request_https()));
     // UTF-8 inválido se reemplaza (U+FFFD) en vez de devolver false y dejar el cuerpo vacío.
     echo json_encode($r->cuerpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
 }
@@ -73,8 +111,7 @@ function emitir_web(RespuestaWeb $r): void {
     http_response_code($r->status);
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-store');
-    header('X-Content-Type-Options: nosniff');
-    header('Referrer-Policy: same-origin');
+    mandar_cabeceras(cabeceras_seguridad('web', request_https()));
     foreach ($r->headers as $k => $v) { header("$k: $v"); }
     foreach ($GLOBALS['_set_cookies'] ?? [] as $c) {
         setcookie($c['nombre'], $c['valor'], [

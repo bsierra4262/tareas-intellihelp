@@ -226,6 +226,18 @@ foreach (['http://exam ple.com/x', 'http://a.com\@127.0.0.1/', "http://a.com/\x0
     igual(403, aviso_http($u, '{}', [])['status'], 'test_aviso_http_destino_prohibido: url con caracteres raros');
 }
 ok(!aviso_ip_prohibida('8.8.8.8') && !aviso_ip_prohibida('::ffff:8.8.8.8') && !aviso_ip_prohibida('100.128.0.1') && !aviso_ip_prohibida('2001:4860:4860::8888'), 'test_aviso_http_destino_prohibido: las públicas pasan');
+// Arrastre T24: hosts no canónicos (el resolvedor del sistema los puede leer como IPs) y proxy del entorno.
+foreach (['2130706433', '0177.0.0.1', '0x7f.1', '127.1', 'ex_ample.com', 'ejemplo.com.123', 'ñandú.com', 'a..b.com'] as $h) {
+    ok(!aviso_host_canonico($h), "test_aviso_host_no_canonico: $h se rechaza");
+    igual(403, aviso_http("http://$h/x", '{}', [])['status'], "test_aviso_host_no_canonico: aviso_http a $h da 403");
+}
+foreach (['ejemplo.com', 'api.telegram.org', 'mi-host.ejemplo.com.ar', 'ejemplo.com.', '8.8.8.8', '2001:4860:4860::8888'] as $h) {
+    ok(aviso_host_canonico($h), "test_aviso_host_no_canonico: $h pasa");
+}
+$opc = aviso_opciones_curl('ejemplo.com', 443, '93.184.216.34', '{}', [], 15);
+igual('', $opc[CURLOPT_PROXY] ?? null, 'test_aviso_sin_proxy: CURLOPT_PROXY vacío (ignora http_proxy del entorno)');
+igual(['ejemplo.com:443:93.184.216.34'], $opc[CURLOPT_RESOLVE] ?? null, 'test_aviso_sin_proxy: sigue fijando la IP verificada');
+igual(false, $opc[CURLOPT_FOLLOWLOCATION] ?? null, 'test_aviso_sin_proxy: sin seguir redirecciones');
 
 // ---- test_cola_ok_solo_enviando ----
 q('DELETE FROM servicio_envio');

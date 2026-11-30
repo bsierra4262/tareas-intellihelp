@@ -129,11 +129,18 @@ function smtp_paso(object $con, ?string $comando, array $esperados, string $secr
 
 /**
  * Manda un correo por SMTP con STARTTLS y AUTH LOGIN. $cfg = config correo (host, puerto, usuario, remitente,
- * nombre_remitente, clave_app). $conexion(host, puerto) devuelve el objeto de conexión: las pruebas pasan un
+ * nombre_remitente, clave_app, solo_a). $conexion(host, puerto) devuelve el objeto de conexión: las pruebas pasan un
  * servidor falso; si es null se usa $GLOBALS['_smtp_conexion'] (pruebas) o el socket real.
  * Tira RuntimeException (code = código SMTP, 0 si fue de red) o InvalidArgumentException (dirección inválida).
  */
 function smtp_enviar(array $cfg, string $para, string $asunto, string $html, string $texto, ?callable $conexion = null): void {
+    // correo.solo_a (instalaciones de prueba): todo va a esa dirección, con el destinatario real en el asunto. Vive acá,
+    // por donde pasa todo envío (cola, --probar-correo), para que ningún llamador lo saltee.
+    $soloA = trim((string)($cfg['solo_a'] ?? ''));
+    if ($soloA !== '') {
+        $asunto = '[para: ' . smtp_limpiar_cabecera($para) . '] ' . $asunto;
+        $para = $soloA;
+    }
     $host = (string)($cfg['host'] ?? '') ?: 'smtp.gmail.com';
     $puerto = (int)($cfg['puerto'] ?? 0) ?: 587;
     $de = smtp_direccion((string)($cfg['remitente'] ?? ''));

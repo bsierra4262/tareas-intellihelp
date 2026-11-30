@@ -2,6 +2,18 @@
 Options -Indexes
 RewriteEngine On
 
+# Cabeceras de seguridad para los archivos estáticos (lo que no pasa por PHP). index.php manda las suyas
+# (cabeceras_seguridad() de app/respuesta.php, con el CSP propio de cada tipo de respuesta), así que acá no se tocan.
+<IfModule mod_headers.c>
+  <FilesMatch "^(?!index\.php$)">
+    Header always set X-Frame-Options "DENY"
+    Header always set Content-Security-Policy "frame-ancestors 'none'"
+    Header always set Referrer-Policy "same-origin"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+  </FilesMatch>
+</IfModule>
+
 # Que el header Authorization (API key / Bearer) llegue a PHP también en CGI/FastCGI.
 # Va primero: las reglas con [L] de más abajo cortan el procesamiento.
 RewriteCond %{HTTP:Authorization} .

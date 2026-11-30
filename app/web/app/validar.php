@@ -41,13 +41,20 @@ function exigir_id_o_me(string $nombre, string $valor): string {
 //  `inputs` de Sails. Cualquier problema corta con el 400 E_MISSING_OR_INVALID_PARAMS de Sails.
 // ============================================================
 
-/** Cuerpo JSON del request como array ([] si no hay o no es un objeto). Los tests lo pisan con $GLOBALS['_cuerpo_request']. */
+/** Cuerpo del request como array ([] si no hay). Los tests lo pisan con $GLOBALS['_cuerpo_request']. */
 function cuerpo_request(): array {
     if (is_array($GLOBALS['_cuerpo_request'] ?? null)) { return $GLOBALS['_cuerpo_request']; }
-    if ($_POST !== []) { return $_POST; }   // multipart/form-data y formularios: los campos llegan acá, no en php://input
-    $crudo = (string)file_get_contents('php://input');
+    return cuerpo_de((string)file_get_contents('php://input'), $_POST);
+}
+
+/**
+ * Parte pura de cuerpo_request(): primero el cuerpo crudo si es un objeto JSON (un cliente que manda JSON con
+ * Content-Type de formulario no se rompe); si no, $post (formularios; en multipart/form-data el input llega vacío).
+ */
+function cuerpo_de(string $crudo, array $post): array {
     $d = $crudo === '' ? null : json_decode($crudo, true);
-    return is_array($d) && !array_is_list($d) ? $d : [];
+    if (is_array($d) && ($d === [] ? str_starts_with(ltrim($crudo), '{') : !array_is_list($d))) { return $d; }
+    return $post;
 }
 
 /** 400 de Sails con la lista de problemas. */

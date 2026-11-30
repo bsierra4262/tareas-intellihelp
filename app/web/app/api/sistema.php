@@ -23,9 +23,6 @@ const RUTAS_PUBLICAS = [
     'GET /swagger.json', 'GET /api/docs',
 ];
 
-/** Campos de config que Planka omite cuando el SMTP viene de la configuración del servidor (SMTP_FIELD_NAMES). */
-const CAMPOS_SMTP = ['smtpHost', 'smtpPort', 'smtpName', 'smtpSecure', 'smtpTlsRejectUnauthorized', 'smtpUser', 'smtpPassword', 'smtpFrom'];
-
 // ---------- bootstrap y términos ----------
 
 /** Bloque `oidc` del bootstrap (getBootstrap del hook oidc): null si el cliente no está configurado. */
@@ -95,9 +92,12 @@ function config_principal(): array {
     return q1('SELECT * FROM config WHERE id = 1');
 }
 
-/** Config presentada sin los campos smtp*: el SMTP es de la config del servidor (present-one.js con SMTP_HOST). */
+/** Claves de config que se exponen: las de Planka sin los smtp* (present-one.js con SMTP_HOST), que son de la config del servidor. */
+const CAMPOS_CONFIG_PUBLICOS = ['id', 'createdAt', 'updatedAt'];
+
+/** Config presentada con lista blanca: una columna nueva de la tabla nunca sale sola por la API. */
 function presentar_config(array $fila): array {
-    return array_diff_key(presentar('config', $fila), array_flip(CAMPOS_SMTP));
+    return array_intersect_key(presentar('config', $fila), array_flip(CAMPOS_CONFIG_PUBLICOS));
 }
 
 /** GET /api/config */
@@ -195,6 +195,7 @@ function logs_debug_oidc(string $code, string $nonce): array {
     $logs[] = 'Exchanging authorization code...';
     $canje = oidc_canjear($code, $nonce);
     if (isset($canje['error'])) {
+        registrar_falla(ip_cliente());   // igual que el canje real: un code malo cuenta contra la IP
         return [...$logs, $canje['error'] === 'userinfo' ? 'Failed to fetch user claims.' : 'Failed to exchange authorization code.',
             'Hint: Check redirect URI, client secret, and nonce handling.'];
     }
@@ -211,6 +212,7 @@ function logs_debug_oidc(string $code, string $nonce): array {
 function api_token_debug_oidc(array $params): never {
     $in = leer_entrada($params, reglas_canje_oidc());
     if (empty(oidc_cfg()['debug'])) { error_api(403, 'E_FORBIDDEN', 'Not enough rights'); }
+    if (bloqueada(ip_cliente())) { error_api(429, 'E_TOO_MANY_REQUESTS', 'Too many requests'); }
     json(200, ['item' => null, 'included' => ['logs' => logs_debug_oidc($in['code'], $in['nonce'])]]);
 }
 

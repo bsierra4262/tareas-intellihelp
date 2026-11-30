@@ -73,6 +73,8 @@ function mover_subida(string $tmp, string $destino): void {
  * nombre seguro y, si es una imagen raster, las miniaturas outside-360 y outside-720. Devuelve [data, uploadedFileId].
  */
 function guardar_archivo_adjunto(array $subida): array {
+    // Un archivo llamado "thumbnails" chocaría con la carpeta de miniaturas que vive al lado: se renombra.
+    if (strcasecmp($subida['nombre'], 'thumbnails') === 0) { $subida['nombre'] .= '_'; }
     $uploadedId = crear_uploaded_file('attachment', $subida['mime'], $subida['tamano']);
     try {
         $dir = dir_uploaded_file('attachment', $uploadedId);

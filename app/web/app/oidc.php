@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/ids.php';
 require_once __DIR__ . '/respuesta.php';
 require_once __DIR__ . '/sesion.php';
+require_once __DIR__ . '/validar.php';   // cuerpo_request (back-channel logout)
 require_once __DIR__ . '/pages/inicio.php';
 
 // ============================================================
@@ -238,4 +239,108 @@ function web_oidc_callback(array $p = []): void {
 
     iniciar_sesion(resolver_usuario_oidc($c['issuer'], $sub, $claims));
     redirigir('/');
+}
+
+// ============================================================
+//  Back-channel logout (OpenID Connect Back-Channel Logout 1.0). ITHub lo anuncia en su discovery
+//  (backchannel_logout_supported: true): cuando el usuario sale de ITHub, ITHub hace un POST a
+//  /oidc-backchannel-logout con un logout_token (JWT RS256 firmado con sus claves del JWKS) y acá se
+//  cierran todas las sesiones de ese usuario. El JWKS se pide por oidc_jwks(), reemplazable en tests
+//  con $GLOBALS['_oidc_jwks'].
+// ============================================================
+
+const EVENTO_BACKCHANNEL = 'http://schemas.openid.net/event/backchannel-logout';
+
+/** Claves públicas de ITHub ({keys: [...]}); [] si no hay conexión o no es JSON. */
+function oidc_jwks(): array {
+    if (isset($GLOBALS['_oidc_jwks'])) { return ($GLOBALS['_oidc_jwks'])(); }
+    $c = oidc_cfg();
+    $url = (string)($c['jwks_uri'] ?? '') ?: $c['issuer'] . '/oauth/jwks';
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+    ]);
+    $res = curl_exec($ch);
+    curl_close($ch);
+    $d = is_string($res) ? json_decode($res, true) : null;
+    return is_array($d) ? $d : [];
+}
+
+/** Largo DER (forma corta o larga). */
+function der_largo(int $n): string {
+    if ($n < 0x80) { return chr($n); }
+    $b = ltrim(pack('N', $n), "\0");
+    return chr(0x80 | strlen($b)) . $b;
+}
+
+/** INTEGER DER positivo a partir de sus bytes big-endian. */
+function der_entero(string $bytes): string {
+    $bytes = ltrim($bytes, "\0");
+    if ($bytes === '' || (ord($bytes[0]) & 0x80)) { $bytes = "\0" . $bytes; }
+    return "\x02" . der_largo(strlen($bytes)) . $bytes;
+}
+
+/** PEM de una clave pública RSA de un JWK (n, e en base64url); null si no es una clave RSA usable. */
+function jwk_a_pem(array $jwk): ?string {
+    if (($jwk['kty'] ?? '') !== 'RSA' || !is_string($jwk['n'] ?? null) || !is_string($jwk['e'] ?? null)) { return null; }
+    $n = b64url_dec($jwk['n']);
+    $e = b64url_dec($jwk['e']);
+    if ($n === '' || $e === '') { return null; }
+    $rsa = der_entero($n) . der_entero($e);
+    $rsa = "\x30" . der_largo(strlen($rsa)) . $rsa;
+    $alg = "\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00";   // rsaEncryption + NULL
+    $bits = "\x03" . der_largo(strlen($rsa) + 1) . "\0" . $rsa;
+    $spki = "\x30" . der_largo(strlen($alg . $bits)) . $alg . $bits;
+    return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
+}
+
+/**
+ * Claims de un logout_token válido, o null. Exige: RS256 con una clave del JWKS de ITHub (la del kid, si viene),
+ * iss igual al issuer, aud con el client_id, iat, exp no vencido (si viene; 60 s de tolerancia), events con la
+ * clave de back-channel logout, sin nonce y con sub (sin sub no hay a quién cerrarle la sesión: no se guarda el sid).
+ */
+function oidc_logout_token_valido(string $jwt): ?array {
+    $partes = explode('.', $jwt);
+    if (count($partes) !== 3) { return null; }
+    [$h64, $p64, $f64] = $partes;
+    $cab = json_decode(b64url_dec($h64), true);
+    $claims = json_decode(b64url_dec($p64), true);
+    $firma = b64url_dec($f64);
+    if (!is_array($cab) || !is_array($claims) || $firma === '' || ($cab['alg'] ?? '') !== 'RS256') { return null; }
+
+    $c = oidc_cfg();
+    if (!oidc_id_token_valido($claims, $c['issuer'], (string)($c['client_id'] ?? '')) || (string)($c['client_id'] ?? '') === '') { return null; }
+    if (!is_numeric($claims['iat'] ?? null) || array_key_exists('nonce', $claims)) { return null; }
+    if (!is_array($claims['events'] ?? null) || !array_key_exists(EVENTO_BACKCHANNEL, $claims['events'])) { return null; }
+    if (!is_string($claims['sub'] ?? null) || $claims['sub'] === '') { return null; }
+
+    $kid = $cab['kid'] ?? null;
+    foreach ((array)(oidc_jwks()['keys'] ?? []) as $jwk) {
+        if (!is_array($jwk) || ($kid !== null && ($jwk['kid'] ?? null) !== $kid)) { continue; }
+        if (isset($jwk['use']) && $jwk['use'] !== 'sig') { continue; }
+        $pem = jwk_a_pem($jwk);
+        if ($pem !== null && openssl_verify("$h64.$p64", $firma, $pem, OPENSSL_ALGO_SHA256) === 1) { return $claims; }
+    }
+    return null;
+}
+
+/**
+ * POST /oidc-backchannel-logout {logout_token} (formulario, lo manda ITHub servidor a servidor): cierra todas
+ * las sesiones del usuario vinculado al sub. 200 si el token vale (aunque no haya sesiones), 400 si no.
+ * Una IP con demasiados tokens malos recibe 429, como el ingreso de la API.
+ */
+function web_oidc_backchannel_logout(array $p = []): never {
+    $ip = ip_cliente();
+    if (bloqueada($ip)) { error_api(429, 'E_TOO_MANY_REQUESTS', 'Too many requests'); }
+    $tok = cuerpo_request()['logout_token'] ?? null;
+    $claims = is_string($tok) ? oidc_logout_token_valido($tok) : null;
+    if ($claims === null) {
+        registrar_falla($ip);
+        json(400, ['error' => 'invalid_request', 'error_description' => 'Invalid logout_token']);
+    }
+    q('UPDATE session SET deleted_at = UTC_TIMESTAMP(3)
+       WHERE deleted_at IS NULL AND user_id IN (SELECT user_id FROM identity_provider_user WHERE issuer = ? AND sub = ?)',
+        [oidc_cfg()['issuer'], $claims['sub']]);
+    json(200, []);
 }

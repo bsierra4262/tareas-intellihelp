@@ -105,7 +105,7 @@ function usuario_api(): array {
     if (!$porCookie) {
         $ruta = substr((string)preg_split('/[?#]/', (string)($_SERVER['REQUEST_URI'] ?? ''), 2)[0], 0, 255);
         q('INSERT INTO api_uso (user_id, ip, ruta, ts) VALUES (?, ?, ?, UTC_TIMESTAMP(3))', [$usuario['id'], $ip, $ruta]);
-        if (random_int(1, USO_PURGA_UNA_DE) === 1) { purgar_api_uso(); }
+        purgar_api_uso_a_veces();
     }
     return $usuario;
 }
@@ -126,4 +126,17 @@ function usuario_api_opcional(): ?array {
 /** Borra de api_uso lo anterior a USO_RETENCION_DIAS. Devuelve cuántas filas borró. */
 function purgar_api_uso(): int {
     return q('DELETE FROM api_uso WHERE ts < UTC_TIMESTAMP(3) - INTERVAL ' . USO_RETENCION_DIAS . ' DAY')->rowCount();
+}
+
+/**
+ * Purga api_uso en 1 de cada $unaDe llamadas. Un error al purgar (tabla bloqueada, etc.) va al log y nunca rompe
+ * el request que lo disparó. $purga reemplaza a purgar_api_uso() en las pruebas.
+ */
+function purgar_api_uso_a_veces(int $unaDe = USO_PURGA_UNA_DE, ?callable $purga = null): void {
+    if (random_int(1, max(1, $unaDe)) !== 1) { return; }
+    try {
+        ($purga ?? 'purgar_api_uso')();
+    } catch (Throwable $e) {
+        error_log('purgar_api_uso: ' . $e->getMessage());
+    }
 }

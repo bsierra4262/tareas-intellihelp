@@ -31,9 +31,7 @@ try {
     if (class_exists('RespuestaApi', false)) {
         emitir_respuesta(new RespuestaApi(500, ['code' => 'E_INTERNAL', 'message' => 'Internal server error']));
     } else {
-        // El bootstrap ni cargó: se responde a mano.
-        http_response_code(500);
-        header('Content-Type: application/json; charset=utf-8');
-        echo '{"code":"E_INTERNAL","message":"Internal server error"}';
+        // El bootstrap ni cargó: se responde a mano (con no-store y nosniff, igual que el apagado de errores.php).
+        responder_500_crudo();
     }
 }

@@ -13,8 +13,10 @@ require_once __DIR__ . '/correo/plantillas.php';
 //  recordatorio_enviado (card, user, tipo, due_date) evita repetir; si cambia el due_date, avisa de nuevo.
 // ============================================================
 
-/** Encola los recordatorios que correspondan. Devuelve cuántos correos encoló. */
+/** Encola los recordatorios que correspondan (nada si el correo está apagado). Devuelve cuántos correos encoló. */
 function encolar_recordatorios(): int {
+    // Correo apagado (sin clave_app): no se encola ni se marca nada, así al prenderlo se avisa lo que corresponda.
+    if ((string)(config_app()['correo']['clave_app'] ?? '') === '') { return 0; }
     $horas = max(1, (int)((config_app()['recordatorios']['horas_antes'] ?? 0) ?: 24));
     $tramos = [
         'antes' => ['c.due_date > UTC_TIMESTAMP(3) AND c.due_date <= DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? HOUR)', $horas],

@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
-require_once __DIR__ . '/api/escritura.php';
 
 // ============================================================
 //  Archivos subidos: recepción, miniaturas con GD, filas de uploaded_file y
@@ -294,14 +293,12 @@ function servir_archivo(string $ruta, string $mime, bool $enLinea, string $cache
 
 /** Cabeceras de un archivo servido (pura, para poder probarla). */
 function cabeceras_archivo(RespuestaArchivo $r, int $largo): array {
+    // Un solo CSP (cabeceras_seguridad): el sandbox neutraliza scripts de un SVG o HTML subido y frame-ancestors impide embeberlo.
     $h = [
         'Content-Type' => $r->mime,
         'Content-Length' => (string)$largo,
-        'X-Content-Type-Options' => 'nosniff',
-        // Un solo CSP: el sandbox neutraliza scripts de un SVG o HTML subido y frame-ancestors impide embeberlo.
-        'Content-Security-Policy' => "sandbox; default-src 'none'; frame-ancestors 'none'",
         'Cache-Control' => $r->cache,
-    ];
+    ] + cabeceras_seguridad('archivo', request_https());
     if (!$r->enLinea) {
         $nombre = $r->nombre ?? basename($r->ruta);
         $ascii = preg_replace('/[^\x20-\x7e]|["\\\\%;]/', '_', $nombre) ?? 'archivo';
