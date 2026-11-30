@@ -127,6 +127,41 @@ export function tarjetasSinFecha(estado, boardId, filtro = null) {
     .sort((a, b) => (orden.get(a.listId) - orden.get(b.listId)) || porPosicion(a, b));
 }
 
+/** Cuántos días de calendario hay de la clave `a` a la `b` (negativo si `b` es antes). */
+function diasEntre(a, b) {
+  const x = fechaDeClave(a);
+  const y = fechaDeClave(b);
+  return x && y ? Math.round((y.getTime() - x.getTime()) / DIA) : 0;
+}
+
+/**
+ * Fechas nuevas al soltar la tarjeta (`{dueDate, startDate}` en ISO o null) que estaba en el día `origen` (clave
+ * del tramo agarrado; '' = sin vencimiento) en el día `destino`. El vencimiento se corre los mismos días (misma
+ * hora local); sin vencimiento previo, vence `destino` a las 12:00. Devuelve `{dueDate}` y, sólo si el inicio
+ * quedaría después del vencimiento nuevo, también `startDate` (corrido lo mismo, o null si no había vencimiento).
+ * null si `destino` no es un día. Pura.
+ */
+export function vencimientoMovido({ dueDate = null, startDate = null } = {}, origen, destino) {
+  if (!fechaDeClave(destino)) return null;
+  const antes = fechaValida(dueDate);
+  const dias = antes && origen ? diasEntre(origen, destino) : 0;
+  const nuevo = antes && origen ? sumarDias(antes, dias).toISOString() : nuevoVencimiento(dueDate, destino);
+  const fuera = { dueDate: nuevo };
+  const inicio = fechaValida(startDate);
+  if (inicio && inicio.getTime() > new Date(nuevo).getTime()) fuera.startDate = antes ? sumarDias(inicio, dias).toISOString() : null;
+  return fuera;
+}
+
+/** Cuántas tarjetas sin vencimiento hay (lo mismo que tarjetasSinFecha().length, sin ordenarlas). Pura. */
+export function contarSinFecha(estado, boardId, filtro = null) {
+  const listas = new Set(listasVisibles(estado, boardId).map((l) => l.id));
+  let n = 0;
+  for (const c of estado.cards?.values() ?? []) {
+    if (c.boardId === boardId && listas.has(c.listId) && !fechaValida(c.dueDate) && (!filtro || filtro(c))) n++;
+  }
+  return n;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Navegador
 
@@ -138,12 +173,6 @@ const fechaMedia = (d) => formato({ day: 'numeric', month: 'long' }).format(d);
 const hora = (d) => formato({ hour: '2-digit', minute: '2-digit', ...(idioma() === 'es' ? { hourCycle: 'h23' } : {}) }).format(d);
 let contador = 0;
 
-/** Cuántos días hay de la clave `a` a la `b` (negativo si `b` es antes). */
-function diasEntre(a, b) {
-  const x = fechaDeClave(a);
-  const y = fechaDeClave(b);
-  return x && y ? Math.round((y.getTime() - x.getTime()) / DIA) : 0;
-}
 
 /**
  * Crea la vista. ctx = {store, boardId, caps(): {editar, …}, ocultaPorFiltro(card)}.
@@ -160,6 +189,7 @@ export function crearCalendario(ctx) {
   let ultimo = null; // [estado, comun] de la última pintada (para repintar al soltar o al navegar)
   let pendiente = false;
   let soltadoEn = -Infinity;
+  let enfocar = null; // {dia, cardId}: la tarjeta movida con el teclado, para enfocarla al pintar
   let listaElegida = null; // la última lista elegida al crear desde un día
   const sortables = [];
   const celdas = new Map(); // clave → {li, ul, mas}
@@ -333,18 +363,26 @@ export function crearCalendario(ctx) {
         mas.setAttribute('aria-label', `${mas.textContent} · ${mas.title}`);
       }
     }
-    const sin = tarjetasSinFecha(estado, boardId, comun.cumple ?? null);
-    sinFechaTitulo.textContent = plural('vistas.calendario.sinFecha', sin.length);
-    sinFecha.hidden = !sin.length;
-    // La lista de las sin vencimiento se arma sólo abierta (puede ser larga).
-    reconciliar(sinFechaUl, sinFecha.open ? sin : [], (c) => c.id, (c) => {
+    // La lista de las sin vencimiento se arma (y se ordena) sólo abierta: puede ser larga. Cerrada, sólo se cuentan.
+    const sin = sinFecha.open ? tarjetasSinFecha(estado, boardId, comun.cumple ?? null) : [];
+    const cuantas = sinFecha.open ? sin.length : contarSinFecha(estado, boardId, comun.cumple ?? null);
+    sinFechaTitulo.textContent = plural('vistas.calendario.sinFecha', cuantas);
+    sinFecha.hidden = !cuantas;
+    reconciliar(sinFechaUl, sin, (c) => c.id, (c) => {
       const li = crearChip(c.id);
       pintarChip(li, { card: c, inicio: true, fin: true, varios: false, desde: '', hasta: '' }, comun, editar);
       return li;
     }, (li, c) => pintarChip(li, { card: c, inicio: true, fin: true, varios: false, desde: '', hasta: '' }, comun, editar));
   }
 
+  /** Pinta en el próximo cuadro (varias pintadas seguidas del tablero se juntan en una). */
+  let cuadro = 0;
   function pintar(estado, comun) {
+    ultimo = [estado, comun];
+    if (!cuadro) cuadro = requestAnimationFrame(() => { cuadro = 0; pintarYa(...ultimo); });
+  }
+
+  function pintarYa(estado, comun) {
     ultimo = [estado, comun];
     if (hayArrastre()) { pendiente = true; return; } // Sortable tiene el DOM: se pinta al soltar
     pendiente = false;
@@ -358,34 +396,30 @@ export function crearCalendario(ctx) {
     }
     el.classList.toggle('calendario--lector', !editar);
     pintarDias(estado, comun, editar);
+    if (enfocar) {
+      const { dia, cardId } = enfocar;
+      enfocar = null;
+      el.querySelector(`.cal-dia__tarjetas[data-dia="${dia}"] .cal-tarjeta__enlace[data-card-id="${CSS.escape(cardId)}"]`)?.focus();
+    }
   }
 
+  /** Navegar o cambiar de modo responde ya (sin esperar al cuadro). */
   function repintar() {
-    if (ultimo) pintar(...ultimo);
+    if (ultimo) pintarYa(...ultimo);
   }
 
   // ---------- mover el vencimiento ----------
-  /** Vencimiento nuevo al pasar la tarjeta del día `origen` (clave del tramo; '' = sin fecha) al `destino`. */
-  function vencimientoMovido(card, origen, destino) {
-    const antes = fechaValida(card.dueDate);
-    if (!antes || !origen) return { due: nuevoVencimiento(card.dueDate, destino), dias: 0 };
-    const dias = diasEntre(origen, destino);
-    return { due: sumarDias(antes, dias).toISOString(), dias };
-  }
-
   async function cambiarVencimiento(cardId, origen, destino) {
     const card = store.estado.cards.get(cardId);
     if (!card || esTemporal(cardId) || !ctx.caps().editar) return;
-    const { due, dias: corrimiento } = vencimientoMovido(card, origen, destino);
+    const nuevas = vencimientoMovido({ dueDate: card.dueDate, startDate: store.estado.xCards?.get(cardId)?.startDate }, origen, destino);
+    const due = nuevas?.dueDate;
     if (!due || due === card.dueDate) return;
     const escribir = ctxTarjeta({ store, cardId, caps: ctx.caps });
     const cambios = card.dueDate ? { dueDate: due } : { dueDate: due, isDueCompleted: false };
     const llamadas = [escribir.actualizar(cambios)];
     // El inicio no puede quedar después del vencimiento: se corre lo mismo (sin vencimiento previo, se saca).
-    const inicio = fechaValida(store.estado.xCards?.get(cardId)?.startDate);
-    if (inicio && inicio.getTime() > new Date(due).getTime()) {
-      llamadas.push(escribir.actualizarX({ startDate: card.dueDate ? sumarDias(inicio, corrimiento).toISOString() : null }));
-    }
+    if ('startDate' in nuevas) llamadas.push(escribir.actualizarX({ startDate: nuevas.startDate }));
     const nueva = new Date(due);
     anunciar(t('vistas.calendario.movida', { nombre: card.name ?? '', fecha: `${fechaLarga(nueva)} ${hora(nueva)}` }));
     await Promise.allSettled(llamadas);
@@ -423,11 +457,10 @@ export function crearCalendario(ctx) {
     e.preventDefault();
     const cardId = enlace.dataset.cardId;
     const destino = claveDia(sumarDias(fechaDeClave(origen), delta));
+    // El foco pasa a la tarjeta en su día nuevo en la pintada que la mueve.
+    enfocar = { dia: destino, cardId };
     cambiarVencimiento(cardId, origen, destino);
     if (!celdas.has(destino)) irA(fechaDeClave(destino));
-    requestAnimationFrame(() => {
-      el.querySelector(`.cal-dia__tarjetas[data-dia="${destino}"] .cal-tarjeta__enlace[data-card-id="${CSS.escape(cardId)}"]`)?.focus();
-    });
   }
   el.addEventListener('keydown', alTeclear);
 
@@ -489,6 +522,7 @@ export function crearCalendario(ctx) {
   }
 
   function destruir() {
+    cancelAnimationFrame(cuadro);
     destruirSortables();
     quitarAlSoltar();
     el.removeEventListener('click', alClic, true);

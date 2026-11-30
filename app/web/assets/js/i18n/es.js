@@ -1129,6 +1129,8 @@ export default {
       hechoDe: '«{nombre}» hecha',
       sinValor: 'Sin valor',
       cargando: 'Cargando las tarjetas de los tableros…',
+      actualizado: 'Actualizado {cuando}',
+      actualizar: 'Actualizar',
       fallaron: {
         one: 'No pudimos cargar {n} tablero.',
         other: 'No pudimos cargar {n} tableros.',

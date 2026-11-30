@@ -1,10 +1,9 @@
 // Lo que comparten las vistas del tablero (Task 21): la lista de vistas, cuál se muestra, la clave de un día y
 // las escrituras de una tarjeta fuera de su detalle (las mismas que hace el detalle: PATCH optimista).
-import { pedir } from '../../nucleo/api.js';
 import { avisar } from '../../nucleo/avisos.js';
 import { mensajeError } from '../tablero/lista.js';
+import { escrituraTarjeta } from '../tarjeta/contexto.js';
 
-const enc = encodeURIComponent;
 const dos = (n) => String(n).padStart(2, '0');
 
 /** Vistas del tablero (`?vista=`). `lista: false` = todavía no existe (se muestra deshabilitada en el selector). */
@@ -36,44 +35,18 @@ export function claveDia(fecha) {
 /**
  * Contexto de escritura de una tarjeta para los selectores del detalle (abrirEtiquetas, abrirMiembros,
  * abrirFechas): `{store, cardId, card(), boardId(), caps(), error(e), actualizar(cambios), actualizarX(cambios)}`.
- * `actualizar` = PATCH /api/cards/:id optimista; `actualizarX` = PATCH /api/x/cards/:id (fecha de inicio)
- * optimista. Si fallan, avisan y tiran el error.
+ * Las escrituras son las del detalle (tarjeta/contexto.js): optimistas; si fallan, avisan y tiran el error.
  */
 export function ctxTarjeta({ store, cardId, caps }) {
   cardId = String(cardId);
-  const ctx = {
+  const error = (e) => avisar(mensajeError(e), { tipo: 'error' });
+  return {
     store,
     cardId,
     card: () => store.estado.cards.get(cardId),
     boardId: () => store.estado.cards.get(cardId)?.boardId ?? null,
     caps,
-    error: (e) => avisar(mensajeError(e), { tipo: 'error' }),
-    async actualizar(cambios) {
-      try {
-        const r = await store.optimista('cards', cardId, cambios, pedir('PATCH', `/api/cards/${enc(cardId)}`, cambios));
-        // La respuesta no trae isSubscribed: se mezcla con lo que había.
-        if (r?.item) store.upsert('cards', { ...store.estado.cards.get(cardId), ...r.item });
-        return r;
-      } catch (e) {
-        console.error(e);
-        ctx.error(e);
-        throw e;
-      }
-    },
-    async actualizarX(cambios) {
-      if (!store.estado.xCards?.has(cardId)) {
-        store.upsert('xCards', { id: cardId, cardId, startDate: null, coverColor: null, isTemplate: false });
-      }
-      try {
-        const r = await store.optimista('xCards', cardId, cambios, pedir('PATCH', `/api/x/cards/${enc(cardId)}`, cambios));
-        if (r?.item) store.upsert('xCards', { ...r.item, id: String(r.item.id ?? cardId) });
-        return r;
-      } catch (e) {
-        console.error(e);
-        ctx.error(e);
-        throw e;
-      }
-    },
+    error,
+    ...escrituraTarjeta({ store, cardId, error }),
   };
-  return ctx;
 }

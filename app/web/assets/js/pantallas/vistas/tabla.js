@@ -178,7 +178,7 @@ export function crearTabla(ctx) {
 
   function ordenar(campo) {
     orden = orden?.campo === campo ? { campo, dir: orden.dir === 'asc' ? 'desc' : 'asc' } : { campo, dir: 'asc' };
-    if (ultimo) pintar(...ultimo);
+    if (ultimo) pintarYa(...ultimo);
     encabezados.get(campo)?.boton.focus();
   }
 
@@ -315,7 +315,14 @@ export function crearTabla(ctx) {
     }
   }
 
+  /** Pinta en el próximo cuadro (varias pintadas seguidas se juntan en una). */
+  let cuadro = 0;
   function pintar(estado, comun) {
+    ultimo = [estado, comun];
+    if (!cuadro) cuadro = requestAnimationFrame(() => { cuadro = 0; pintarYa(...ultimo); });
+  }
+
+  function pintarYa(estado, comun) {
     ultimo = [estado, comun];
     const ahora = comun.ahora ?? new Date();
     const ids = ctx.boardIds();
@@ -333,5 +340,5 @@ export function crearTabla(ctx) {
     caja.hidden = !filas.length;
   }
 
-  return { el, pintar, destruir: () => {} };
+  return { el, pintar, destruir: () => cancelAnimationFrame(cuadro) };
 }

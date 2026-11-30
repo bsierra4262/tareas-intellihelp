@@ -21,6 +21,7 @@ import { abrirModal } from '../../componentes/modal.js';
 import { abrirPopover } from '../../componentes/popover.js';
 import { COLORES_GRILLA, nombreColor } from '../../componentes/selector_etiquetas.js';
 import { editarEnLugar, mensajeError } from '../tablero/lista.js';
+import { escrituraTarjeta } from './contexto.js';
 import { crearMiembros, abrirMiembros, alternarMiembro, esMiembro } from './miembros.js';
 import { crearEtiquetas, abrirEtiquetas } from './etiquetas.js';
 import { crearFechas, abrirFechas } from './fechas.js';
@@ -124,33 +125,8 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     caps: () => caps,
     cerrar: () => instancia.cerrar(),
     error: (e) => avisar(mensajeError(e), { tipo: 'error' }),
-    /** PATCH /api/cards/:id optimista; si falla, avisa y tira el error. */
-    async actualizar(cambios) {
-      try {
-        const r = await store.optimista('cards', cardId, cambios, pedir('PATCH', `/api/cards/${enc(cardId)}`, cambios));
-        // La respuesta no trae isSubscribed: se mezcla con lo que había.
-        if (r?.item) store.upsert('cards', { ...store.estado.cards.get(cardId), ...r.item });
-        return r;
-      } catch (e) {
-        console.error(e);
-        ctx.error(e);
-        throw e;
-      }
-    },
-    /** PATCH /api/x/cards/:id (fecha de inicio, color de portada) optimista sobre xCards. */
-    async actualizarX(cambios) {
-      const previo = store.estado.xCards?.get(cardId) ?? { id: cardId, cardId, startDate: null, coverColor: null, isTemplate: false };
-      if (!store.estado.xCards?.has(cardId)) store.upsert('xCards', previo);
-      try {
-        const r = await store.optimista('xCards', cardId, cambios, pedir('PATCH', `/api/x/cards/${enc(cardId)}`, cambios));
-        if (r?.item) store.upsert('xCards', { ...r.item, id: String(r.item.id ?? cardId) });
-        return r;
-      } catch (e) {
-        console.error(e);
-        ctx.error(e);
-        throw e;
-      }
-    },
+    // PATCH /api/cards/:id y /api/x/cards/:id optimistas (contexto.js); si fallan, avisan y tiran el error.
+    ...escrituraTarjeta({ store, cardId, error: (e) => ctx.error(e) }),
   };
 
   // ---------- cabecera: portada, título, ubicación ----------

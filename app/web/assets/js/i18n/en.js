@@ -1129,6 +1129,8 @@ export default {
       hechoDe: '“{nombre}” done',
       sinValor: 'No value',
       cargando: 'Loading the cards of the boards…',
+      actualizado: 'Updated {cuando}',
+      actualizar: 'Refresh',
       fallaron: {
         one: 'We could not load {n} board.',
         other: 'We could not load {n} boards.',

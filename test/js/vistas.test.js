@@ -149,3 +149,77 @@ test('urlConVista: cambia la vista y deja los filtros', async () => {
   assert.equal(urlConVista('100', { vista: 'tabla', texto: 'a b' }, 'kanban'), '/boards/100?texto=a+b');
   assert.equal(urlConVista('100', {}, 'kanban'), '/boards/100');
 });
+
+test('zona horaria: un vencimiento a las 23:30 locales (02:30 UTC del día siguiente) va en su día local', async () => {
+  const { tarjetasPorDia: porDia } = await import('../../app/web/assets/js/pantallas/vistas/calendario.js');
+  const store = crearStore();
+  const tarde = local(2026, 11, 3, 23, 30);
+  assert.equal(tarde, '2026-12-04T02:30:00.000Z'); // UTC-3 (bin/test-js.sh)
+  store.lote(() => {
+    store.upsert('lists', { id: 'l', boardId: 'z', type: 'active', position: 1 });
+    store.upsert('cards', { id: 'n', boardId: 'z', listId: 'l', dueDate: tarde });
+  });
+  assert.deepEqual([...porDia(store.estado, 'z', new Date(2026, 11, 1), new Date(2026, 11, 7), null).keys()], ['2026-12-03']);
+  // Moverla conserva las 23:30 locales en el día nuevo.
+  assert.equal(nuevoVencimiento(tarde, '2026-12-10'), local(2026, 11, 10, 23, 30));
+  assert.equal(nuevoVencimiento(tarde, '2026-12-10'), '2026-12-11T02:30:00.000Z');
+});
+
+test('vencimientoMovido: corre los días del tramo, conserva la hora y corre el inicio sólo si hace falta', async () => {
+  const { vencimientoMovido } = await import('../../app/web/assets/js/pantallas/vistas/calendario.js');
+  const vence = local(2026, 11, 3, 23, 30);
+  const inicio = local(2026, 11, 1, 9);
+  // El día del vencimiento al 10: misma hora; el inicio queda antes, no se toca.
+  assert.deepEqual(vencimientoMovido({ dueDate: vence, startDate: inicio }, '2026-12-03', '2026-12-10'), { dueDate: local(2026, 11, 10, 23, 30) });
+  // Agarrada del medio (2/12) y soltada el 4/12: dos días más.
+  assert.deepEqual(vencimientoMovido({ dueDate: vence, startDate: inicio }, '2026-12-02', '2026-12-04'), { dueDate: local(2026, 11, 5, 23, 30) });
+  // Hacia atrás, antes del inicio: el inicio se corre lo mismo (3 días antes).
+  assert.deepEqual(vencimientoMovido({ dueDate: vence, startDate: inicio }, '2026-12-03', '2026-11-28'),
+    { dueDate: local(2026, 10, 28, 23, 30), startDate: local(2026, 10, 26, 9) });
+  // Sin vencimiento: a las 12:00; un inicio posterior se saca.
+  assert.deepEqual(vencimientoMovido({ dueDate: null, startDate: null }, '', '2026-12-10'), { dueDate: local(2026, 11, 10, 12) });
+  assert.deepEqual(vencimientoMovido({ dueDate: null, startDate: local(2026, 11, 20, 9) }, '', '2026-12-10'),
+    { dueDate: local(2026, 11, 10, 12), startDate: null });
+  assert.equal(vencimientoMovido({ dueDate: vence }, '2026-12-03', 'nada'), null);
+});
+
+test('contarSinFecha cuenta lo mismo que tarjetasSinFecha', async () => {
+  const { contarSinFecha, tarjetasSinFecha } = await import('../../app/web/assets/js/pantallas/vistas/calendario.js');
+  const estado = estadoBase();
+  assert.deepEqual(tarjetasSinFecha(estado, 'b', null).map((c) => c.id), ['c2']);
+  assert.equal(contarSinFecha(estado, 'b', null), 1);
+  assert.equal(contarSinFecha(estado, 'b', (c) => c.id !== 'c2'), 0);
+});
+
+test('escrituraTarjeta: si el PATCH falla, el store vuelve atrás, avisa y tira el error', async () => {
+  const { escrituraTarjeta } = await import('../../app/web/assets/js/pantallas/tarjeta/contexto.js');
+  const store = crearStore();
+  const antes = { id: 'c', boardId: 'b', listId: 'l', name: 'A', dueDate: '2026-12-01T15:00:00.000Z' };
+  store.upsert('cards', antes);
+  const errores = [];
+  let rechazar;
+  const pedidos = [];
+  const pedir = (metodo, ruta, cuerpo) => { pedidos.push([metodo, ruta, cuerpo]); return new Promise((_, no) => { rechazar = no; }); };
+  const escribir = escrituraTarjeta({ store, cardId: 'c', error: (e) => errores.push(e), pedir });
+  const viejoConsole = console.error;
+  console.error = () => {};
+  try {
+    const promesa = escribir.actualizar({ dueDate: '2026-12-09T15:00:00.000Z' });
+    assert.equal(store.estado.cards.get('c').dueDate, '2026-12-09T15:00:00.000Z'); // optimista: ya se ve
+    assert.deepEqual(pedidos[0], ['PATCH', '/api/cards/c', { dueDate: '2026-12-09T15:00:00.000Z' }]);
+    const falla = Object.assign(new Error('no'), { status: 403 });
+    rechazar(falla);
+    await assert.rejects(promesa, (e) => e === falla);
+    assert.equal(store.estado.cards.get('c').dueDate, antes.dueDate);
+    assert.equal(store.esPendiente('cards', 'c'), false);
+    assert.deepEqual(errores, [falla]);
+    // actualizarX: sin fila previa crea la de valores por defecto y, si falla, vuelve a ella.
+    const px = escribir.actualizarX({ startDate: '2026-12-01T12:00:00.000Z' });
+    assert.equal(store.estado.xCards.get('c').startDate, '2026-12-01T12:00:00.000Z');
+    rechazar(falla);
+    await assert.rejects(px);
+    assert.equal(store.estado.xCards.get('c').startDate, null);
+  } finally {
+    console.error = viejoConsole;
+  }
+});
