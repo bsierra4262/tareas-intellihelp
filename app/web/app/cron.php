@@ -29,6 +29,10 @@ const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'purgas', 
 /** Pasados estos segundos de la corrida no se arranca ningún envío más: un destino lento no puede estirar la corrida más allá del minuto. */
 const CRON_LIMITE_ENVIOS_SEG = 40;
 
+/** Cada cola tiene su parte del plazo (segundos desde el inicio de la corrida): un SMTP lento no deja sin turno a webhooks y avisos. */
+const CRON_LIMITE_CORREO_SEG = 20;
+const CRON_LIMITE_WEBHOOKS_SEG = 30;
+
 /** Minutos de espera antes de reintentar una tarea horaria o diaria que tiró. */
 const CRON_ESPERA_FALLA_MIN = 60;
 
@@ -60,16 +64,16 @@ function cron_correr(DateTimeImmutable $ahora, ?string $solo = null): array {
 
 /** Las tareas en sí, ya con el lock tomado. */
 function cron_tareas(DateTimeImmutable $ahora, ?string $solo): array {
-    $limite = microtime(true) + CRON_LIMITE_ENVIOS_SEG;
+    $inicio = microtime(true);
     $cfgCorreo = (array)(config_app()['correo'] ?? []);
     $correoPrendido = (string)($cfgCorreo['clave_app'] ?? '') !== '';
 
     $tareas = [   // nombre => [frecuencia, función]
         'correo' => ['minuto', fn() => $correoPrendido
-            ? enviar_correos_pendientes(20, $limite)
+            ? enviar_correos_pendientes(20, $inicio + CRON_LIMITE_CORREO_SEG)
             : colas_descartar_correo((int)($cfgCorreo['descartar_dias'] ?? 0) ?: 7)],
-        'webhooks' => ['minuto', fn() => enviar_webhooks_pendientes(50, $limite)],
-        'avisos' => ['minuto', fn() => enviar_avisos_pendientes(50, $limite)],
+        'webhooks' => ['minuto', fn() => enviar_webhooks_pendientes(50, $inicio + CRON_LIMITE_WEBHOOKS_SEG)],
+        'avisos' => ['minuto', fn() => enviar_avisos_pendientes(50, $inicio + CRON_LIMITE_ENVIOS_SEG)],
         'recordatorios' => ['minuto', fn() => encolar_recordatorios()],
         'purgas' => ['hora', 'cron_purgas'],
         'backup' => ['dia', function () { hacer_backup(); return 1; }],
@@ -147,13 +151,19 @@ function cron_purgar_archivos(): int {
                 ORDER BY id LIMIT 500')->fetchAll();
     $n = 0;
     foreach ($filas as $f) {
-        try { $dir = dir_uploaded_file((string)$f['type'], (string)$f['id']); }
-        catch (InvalidArgumentException) { continue; }   // tipo que no guarda carpeta propia: se deja
-        borrar_directorio($dir);
-        if (is_dir($dir)) { error_log('cron: no pude borrar ' . $dir); continue; }
-        $n += q('DELETE FROM uploaded_file WHERE id = ? AND references_total = 0', [$f['id']])->rowCount();
+        if (cron_purgar_archivo($f)) { $n++; }
     }
     return $n;
+}
+
+/** Borra un uploaded_file huérfano ($f = id y type leídos antes). Primero la fila, con la condición: si alguien lo volvió a enganchar mientras tanto, no se toca la carpeta. */
+function cron_purgar_archivo(array $f): bool {
+    try { $dir = dir_uploaded_file((string)$f['type'], (string)$f['id']); }
+    catch (InvalidArgumentException) { return false; }   // tipo que no guarda carpeta propia: se deja
+    if (q('DELETE FROM uploaded_file WHERE id = ? AND references_total = 0', [$f['id']])->rowCount() !== 1) { return false; }
+    borrar_directorio($dir);
+    if (is_dir($dir)) { error_log('cron: no pude borrar ' . $dir); }
+    return true;
 }
 
 /**
@@ -188,6 +198,10 @@ function cron_main(array $argv, string $sapi = PHP_SAPI): int {
 
 /** --probar-correo <email>: manda un correo de prueba con la config real. Sin clave_app dice "correo apagado". */
 function cron_probar_correo(string $para): int {
+    if (filter_var($para, FILTER_VALIDATE_EMAIL) === false) {
+        echo "Falta una dirección válida: --probar-correo <email>\n";
+        return 1;
+    }
     $cfg = (array)(config_app()['correo'] ?? []);
     if ((string)($cfg['clave_app'] ?? '') === '') {
         echo "correo apagado\n";

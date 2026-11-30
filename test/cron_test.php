@@ -208,6 +208,13 @@ try {
 }
 
 // --- qué borra la purga ---
+// (la condición de la fila manda: un archivo que se volvió a referenciar no pierde su carpeta)
+cr_base();
+fx_insertar('uploaded_file', ['id' => 'reenganchado', 'references_total' => 1, 'created_at' => '2026-01-01 10:00:00.000', 'type' => 'attachment', 'size' => 3]);
+mkdir(dir_uploaded_file('attachment', 'reenganchado'), 0777, true);
+file_put_contents(dir_uploaded_file('attachment', 'reenganchado') . '/a.txt', 'abc');
+igual(false, cron_purgar_archivo(['id' => 'reenganchado', 'type' => 'attachment']), 'test_purga: un archivo que volvió a tener referencias no se borra');
+ok(is_file(dir_uploaded_file('attachment', 'reenganchado') . '/a.txt') && qv("SELECT COUNT(*) FROM uploaded_file WHERE id = 'reenganchado'") == 1, 'test_purga: conserva su carpeta y su fila');
 cr_base();
 foreach (COLAS as $t) {
     cr_cola($t, 'enviado', 'UTC_TIMESTAMP(3)', 'UTC_TIMESTAMP(3) - INTERVAL 31 DAY');
@@ -284,6 +291,26 @@ $dir = hacer_backup();
 $sql = (string)file_get_contents('compress.zlib://' . "$dir/base.sql.gz");
 igual(3, preg_match_all('/^INSERT INTO `api_uso` /m', $sql), 'test_backup_restaurable: 1203 filas salen en 3 INSERT de a 500');
 
+// Un lote se vuelca también al pasar ~1 MB: 3 filas de 600 KB salen en 2 INSERT.
+q('DELETE FROM cambio');
+for ($i = 0; $i < 3; $i++) { q("INSERT INTO cambio (evento, datos, creado) VALUES ('x', ?, UTC_TIMESTAMP(3))", [str_repeat('a', 600000)]); }
+$dir = hacer_backup();
+$sql = (string)file_get_contents('compress.zlib://' . "$dir/base.sql.gz");
+igual(2, preg_match_all('/^INSERT INTO `cambio` /m', $sql), 'test_backup_restaurable: el lote también se corta por tamaño (~1 MB)');
+q('DELETE FROM cambio');
+
+// --- el backup no puede ir en el webroot ni en datos_dir ---
+borrar_arbol($BACKUPS);
+$webroot = dirname(__DIR__) . '/app/web';
+foreach (['dentro de datos_dir' => $DATOS . '/bk', 'dentro del webroot' => $webroot . '/bk_prueba_cron', 'el propio webroot' => $webroot] as $que => $malo) {
+    $GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $malo, 'dias' => 14]]);
+    try { hacer_backup(); ok(false, "test_backup_dir_prohibido: $que se rechaza"); }
+    catch (RuntimeException $e) { ok(str_contains($e->getMessage(), 'no puede estar dentro'), "test_backup_dir_prohibido: $que se rechaza"); }
+}
+ok(!is_dir($DATOS . '/bk') && !is_dir($webroot . '/bk_prueba_cron'), 'test_backup_dir_prohibido: no creó nada antes de rechazar');
+$GLOBALS['_config_app'] = $cfg();
+ok(is_dir(hacer_backup()), 'test_backup_dir_prohibido: un dir fuera de ambos sí sirve');
+
 // --- test_backup_rota_viejos ---
 borrar_arbol($BACKUPS);
 $GLOBALS['_config_app'] = $cfg(['backup' => ['dir' => $BACKUPS, 'dias' => 2]]);
@@ -335,6 +362,13 @@ $GLOBALS['_smtp_conexion'] = function () use (&$conex) { $conex++; return new Cr
 ob_start(); $rc = cron_main(['cron.php', '--app', '/x', '--probar-correo', 'a@b.com'], 'cli'); $sal = ob_get_clean();
 igual([0, 1], [$rc, $conex], 'test_probar_correo: con clave manda 1 correo de prueba');
 ok(str_contains($sal, 'a@b.com') && !str_contains($sal, 'clave-xyz'), 'test_probar_correo: avisa el destino y no imprime la clave');
+unset($GLOBALS['_smtp_conexion']);
+$conex = 0;
+$GLOBALS['_smtp_conexion'] = function () use (&$conex) { $conex++; return new CronSmtpFalso(); };
+foreach (['', 'no-es-mail', 'a@b.com, c@d.com'] as $malo) {
+    ob_start(); $rc = cron_main(['cron.php', '--app', '/x', '--probar-correo', $malo], 'cli'); $sal = ob_get_clean();
+    igual([1, 0], [$rc, $conex], 'test_probar_correo: dirección ' . json_encode($malo) . ' da error y no conecta');
+}
 unset($GLOBALS['_smtp_conexion']);
 ob_start(); $rc = cron_main(['cron.php', '--app', '/x', '--solo', 'nada'], 'cli'); $sal = ob_get_clean();
 igual(2, $rc, 'test_cron_solo: --solo con nombre desconocido sale con 2');

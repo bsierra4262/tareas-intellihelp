@@ -15,6 +15,7 @@ require_once __DIR__ . '/archivos.php';
 // ============================================================
 
 const BACKUP_FILAS_POR_INSERT = 500;
+const BACKUP_BYTES_POR_INSERT = 1048576;   // también se vuelca el lote al pasar ~1 MB (filas con textos grandes)
 const BACKUP_DIAS_DEFECTO = 14;
 const BACKUP_ZIP_REABRIR_CADA = 200;   // ZipArchive mantiene abierto cada archivo hasta close(): se cierra seguido para no pasar el límite de descriptores
 
@@ -37,11 +38,40 @@ function backup_fecha(): string {
     return (new DateTimeImmutable('now', new DateTimeZone('America/Argentina/Buenos_Aires')))->format('Y-m-d');
 }
 
+/** Ruta absoluta y sin enlaces, aunque el último tramo todavía no exista (se resuelve el ancestro que sí existe). */
+function backup_ruta_real(string $ruta): string {
+    $ruta = rtrim(str_replace('\\', '/', $ruta), '/');
+    $resto = [];
+    $real = false;
+    while ($ruta !== '' && ($real = realpath($ruta)) === false) {
+        $resto[] = basename($ruta);
+        $siguiente = dirname($ruta);
+        if ($siguiente === $ruta) { break; }
+        $ruta = $siguiente;
+    }
+    $raiz = $real !== false ? str_replace('\\', '/', $real) : $ruta;
+    $r = rtrim($raiz . '/' . implode('/', array_reverse($resto)), '/');
+    return DIRECTORY_SEPARATOR === '\\' ? strtolower($r) : $r;
+}
+
+/** Los backups nunca van dentro del webroot (se bajarían por HTTP) ni dentro de datos_dir (entrarían en su propio zip). Tira antes de escribir nada. */
+function backup_exigir_dir_privado(string $base): void {
+    $real = backup_ruta_real($base) . '/';
+    $prohibidos = ['el webroot' => dirname(__DIR__)];
+    $datos = rtrim((string)(config_app()['datos_dir'] ?? ''), '/\\');
+    if ($datos !== '') { $prohibidos['datos_dir'] = $datos; }
+    foreach ($prohibidos as $nombre => $dir) {
+        if (str_starts_with($real, backup_ruta_real($dir) . '/')) { throw new RuntimeException("backup.dir no puede estar dentro de $nombre"); }
+    }
+}
+
 /** Hace el backup de hoy y devuelve su carpeta. Tira RuntimeException si algo falla (queda <fecha>.incompleto). */
 function hacer_backup(): string {
     $base = backup_dir();
     $fecha = backup_fecha();
+    backup_exigir_dir_privado($base);
     if (!is_dir($base) && !@mkdir($base, 0700, true) && !is_dir($base)) { throw new RuntimeException('backup: no puedo crear ' . $base); }
+    @chmod($base, 0700);
     $tmp = "$base/$fecha.tmp";
     borrar_directorio($tmp);
     if (!@mkdir($tmp, 0700)) { throw new RuntimeException('backup: no puedo crear ' . $tmp); }
@@ -69,6 +99,8 @@ function backup_base(string $destino): void {
     $pdo = db();
     $buffer = $pdo->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
     try {
+        // Una foto única de la base: todas las tablas salen del mismo instante aunque la app siga escribiendo.
+        $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
         backup_escribir($gz, "-- Backup de tareas-intellihelp, " . gmdate('Y-m-d H:i:s') . " UTC\nSET NAMES utf8mb4;\nSET time_zone = '+00:00';\nSET FOREIGN_KEY_CHECKS = 0;\n");
         $tablas = [];
         foreach ($pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM) as $t) {
@@ -82,13 +114,16 @@ function backup_base(string $destino): void {
             $st = $pdo->query("SELECT * FROM `$t`");
             try {
                 $lote = [];
+                $bytes = 0;
                 $columnas = '';
                 while (($fila = $st->fetch(PDO::FETCH_ASSOC)) !== false) {
                     if ($columnas === '') { $columnas = implode(', ', array_map(fn($c) => "`$c`", array_keys($fila))); }
                     $lote[] = '(' . implode(', ', array_map(fn($v) => backup_valor($pdo, $v), $fila)) . ')';
-                    if (count($lote) >= BACKUP_FILAS_POR_INSERT) {
+                    $bytes += strlen($lote[count($lote) - 1]);
+                    if (count($lote) >= BACKUP_FILAS_POR_INSERT || $bytes >= BACKUP_BYTES_POR_INSERT) {
                         backup_escribir($gz, "INSERT INTO `$t` ($columnas) VALUES " . implode(', ', $lote) . ";\n");
                         $lote = [];
+                        $bytes = 0;
                     }
                 }
                 if ($lote !== []) { backup_escribir($gz, "INSERT INTO `$t` ($columnas) VALUES " . implode(', ', $lote) . ";\n"); }
@@ -99,6 +134,7 @@ function backup_base(string $destino): void {
         }
         backup_escribir($gz, "\nSET FOREIGN_KEY_CHECKS = 1;\n");
     } finally {
+        try { $pdo->exec('COMMIT'); } catch (Throwable) {}
         gzclose($gz);
     }
 }
@@ -120,22 +156,36 @@ function backup_archivos(string $destino): void {
     if (!is_dir($raiz)) { throw new RuntimeException("datos_dir no existe: $raiz"); }
     $zip = new ZipArchive();
     if ($zip->open($destino, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) { throw new RuntimeException("no puedo crear $destino"); }
+    $lote = [];   // rel => ruta de lo agregado desde el último close()
     $n = 0;
-    $cerrar = function () use ($zip, $destino): void {
+    $total = 0;
+    $cerrar = function () use ($zip, $destino, &$lote): void {
+        if ($zip->close()) { $lote = []; return; }
+        // Un archivo que desapareció entre el listado y el cierre (un adjunto borrado justo ahora): se rehace el tramo sin él.
+        $zip->unchangeAll();
+        @$zip->close();
+        if ($zip->open($destino) !== true) { throw new RuntimeException("no puedo reabrir $destino"); }
+        foreach ($lote as $rel => $ruta) {
+            if (is_file($ruta)) { $zip->addFile($ruta, $rel); }
+        }
+        $lote = [];
         if (!$zip->close()) { throw new RuntimeException("no pude cerrar $destino"); }
     };
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($raiz, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::LEAVES_ONLY);
     foreach ($it as $archivo) {
-        if (!$archivo->isFile()) { continue; }
-        $rel = str_replace('\\', '/', substr($archivo->getPathname(), strlen($raiz) + 1));
+        $ruta = $archivo->getPathname();
+        $rel = str_replace('\\', '/', substr($ruta, strlen($raiz) + 1));
         if ($rel === 'cron.lock') { continue; }
-        if (!$archivo->isReadable() || !$zip->addFile($archivo->getPathname(), $rel)) { throw new RuntimeException("no puedo leer $rel"); }
+        if (!is_file($ruta)) { continue; }   // se borró recién
+        if (!is_readable($ruta) || !$zip->addFile($ruta, $rel)) { throw new RuntimeException("no puedo leer $rel"); }
+        $lote[$rel] = $ruta;
+        $total++;
         if (++$n % BACKUP_ZIP_REABRIR_CADA === 0) {
             $cerrar();
             if ($zip->open($destino) !== true) { throw new RuntimeException("no puedo reabrir $destino"); }
         }
     }
-    if ($n === 0) { $zip->addFromString('LEEME.txt', 'datos_dir estaba vacío'); }
+    if ($total === 0) { $zip->addFromString('LEEME.txt', 'datos_dir estaba vacío'); }
     $cerrar();
 }
 
