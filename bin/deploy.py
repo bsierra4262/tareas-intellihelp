@@ -532,6 +532,10 @@ def cmd_test(cli) -> None:
     mkdirs(sftp, remoto + "/bin")
     for nombre in ("migrar_planka.php", "generar_meta_presentar.php", "cron.php"):
         sftp.put(str(RAIZ / "bin" / nombre), f"{remoto}/bin/{nombre}")
+    # schema_test compara el codigo con config.example.php (solo ese, nunca las configs reales).
+    mkdirs(sftp, remoto + "/app/server-config")
+    sftp.put(str(RAIZ / "app" / "server-config" / "config.example.php"),
+             remoto + "/app/server-config/config.example.php")
     sftp.close()
     # Si una version vieja del comando la subio, se borra (y se verifica que no quede).
     grabado = shlex.quote(f"{remoto}/test/contrato/grabado")
