@@ -82,9 +82,9 @@ $sqlMini = __DIR__ . '/casos/mini_planka.sql';
 $origenDatos = sys_get_temp_dir() . '/mig_origen_' . getmypid();
 $destinoDatos = sys_get_temp_dir() . '/mig_destino_' . getmypid();
 mig_rm($origenDatos); mig_rm($destinoDatos);
-mkdir($origenDatos . '/public/user-avatars', 0777, true);
+mkdir($origenDatos . '/protected/user-avatars', 0777, true);
 mkdir($origenDatos . '/private/attachments/x', 0777, true);
-file_put_contents($origenDatos . '/public/user-avatars/a.png', "PNG\0datos");
+file_put_contents($origenDatos . '/protected/user-avatars/a.png', "PNG\0datos");
 file_put_contents($origenDatos . '/private/attachments/x/b.txt', 'hola');
 
 $res = migrar_planka($pdo, $sqlMini, ['datos' => $origenDatos, 'destino_datos' => $destinoDatos]);
@@ -106,7 +106,7 @@ igual('["cardCreate","card Update"]', $pdo->query('SELECT CAST(events AS CHAR) F
 igual('2026-07-20 15:39:14.471', $pdo->query("SELECT SUBSTRING(CAST(created_at AS CHAR), 1, 23) FROM card WHERE id = 1823434694511822128")->fetchColumn(), 'mini: milisegundos conservados');
 igual(1, (int)$pdo->query('SELECT is_closed FROM card WHERE id = 1823434694511822129')->fetchColumn(), 'mini: boolean t -> 1');
 igual(1.5e-05, (float)$pdo->query('SELECT position FROM card WHERE id = 1823434694511822130')->fetchColumn(), 'mini: double conservado');
-igual("PNG\0datos", (string)file_get_contents($destinoDatos . '/public/user-avatars/a.png'), 'datos: copia binaria con ruta relativa');
+igual("PNG\0datos", (string)file_get_contents($destinoDatos . '/protected/user-avatars/a.png'), 'datos: copia binaria con ruta relativa');
 igual('hola', (string)file_get_contents($destinoDatos . '/private/attachments/x/b.txt'), 'datos: copia recursiva');
 igual(2, $res['archivos'], 'datos: cuenta de archivos copiados');
 mig_rm($origenDatos); mig_rm($destinoDatos);

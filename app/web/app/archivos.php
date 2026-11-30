@@ -7,14 +7,14 @@ require_once __DIR__ . '/bootstrap.php';
 //  Archivos subidos: recepción, miniaturas con GD, filas de uploaded_file y
 //  rutas de archivos públicos (avatares, fondos, favicons) con sesión.
 //  Los archivos viven FUERA del webroot, en datos_dir, con las carpetas de Planka:
-//    public/user-avatars/<id>/  public/background-images/<id>/  public/favicons/
+//    protected/user-avatars/<id>/  protected/background-images/<id>/  protected/favicons/
 //    private/attachments/<id>/
 //  y se sirven por PHP (RespuestaArchivo -> emitir_archivo).
 // ============================================================
 
 const SUBIDA_MAX_BYTES_DEFECTO = 26214400;   // 25 MB
 const IMAGEN_MAX_PROCESAR = 26214400;        // no se abre con GD una imagen de más bytes que esto
-const IMAGEN_MAX_PIXELES = 64000000;         // ni una de más píxeles (la memoria de GD sale de acá)
+const IMAGEN_MAX_PIXELES = 25000000;         // ni una de más píxeles (la memoria de GD sale de acá)
 const NOMBRE_MAX_BYTES = 128;
 const CACHE_ARCHIVO_PUBLICO = 'private, max-age=31536000, immutable';
 
@@ -28,8 +28,8 @@ function datos_dir(): string {
 /** Carpeta en disco de un uploaded_file (la misma estructura que Planka). */
 function dir_uploaded_file(string $tipo, string $id): string {
     $sub = match ($tipo) {
-        'userAvatar' => 'public/user-avatars',
-        'backgroundImage' => 'public/background-images',
+        'userAvatar' => 'protected/user-avatars',
+        'backgroundImage' => 'protected/background-images',
         'attachment' => 'private/attachments',
         default => throw new InvalidArgumentException("Tipo de uploaded_file inválido: $tipo"),
     };
@@ -329,21 +329,25 @@ const MIME_POR_EXTENSION = [
     'gif' => 'image/gif', 'webp' => 'image/webp', 'ico' => 'image/x-icon',
 ];
 
-/** Sirve public/<sub>/[<archivoId>/]<nombre> si existe; si no, 404 pelado. */
+/** Sirve protected/<sub>/[<archivoId>/]<nombre> si existe; si no, 404 pelado. */
 function servir_publico(string $sub, ?string $archivoId, string $nombre): never {
     usuario_api();   // sin credenciales: 401
     $ext = strtolower(pathinfo($nombre, PATHINFO_EXTENSION));
-    if (!preg_match('/^[a-z0-9-]+\.[a-z0-9]+$/D', $nombre)
+    // Favicons: Planka guarda ${hostname}.png (con puntos); avatares y fondos: <variante>.<ext> estricto.
+    $nombreOk = $archivoId === null
+        ? (bool)preg_match('/^[a-z0-9][a-z0-9.-]*\.png$/D', $nombre) && !str_contains($nombre, '..')
+        : (bool)preg_match('/^[a-z0-9-]+\.[a-z0-9]+$/D', $nombre);
+    if (!$nombreOk
         || ($archivoId !== null && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D', $archivoId))
         || !isset(MIME_POR_EXTENSION[$ext])) {
         no_encontrado_pelado();
     }
-    $ruta = datos_dir() . "/public/$sub/" . ($archivoId !== null ? "$archivoId/" : '') . $nombre;
+    $ruta = datos_dir() . "/protected/$sub/" . ($archivoId !== null ? "$archivoId/" : '') . $nombre;
     if (!is_file($ruta)) { no_encontrado_pelado(); }
     servir_archivo($ruta, MIME_POR_EXTENSION[$ext], true, CACHE_ARCHIVO_PUBLICO);
 }
 
 function api_avatar_servir(array $p): never { servir_publico('user-avatars', (string)$p['archivoId'], (string)$p['nombre']); }
 function api_fondo_servir(array $p): never { servir_publico('background-images', (string)$p['archivoId'], (string)$p['nombre']); }
-// Los favicons de enlaces no se bajan de internet: se sirve el de public/favicons/ si existe (decisión propia).
+// Los favicons de enlaces no se bajan de internet: se sirve el de protected/favicons/ si existe (decisión propia).
 function api_favicon_servir(array $p): never { servir_publico('favicons', null, (string)$p['nombre']); }

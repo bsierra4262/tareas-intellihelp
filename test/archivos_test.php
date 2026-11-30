@@ -146,8 +146,8 @@ igual(false, isset($r->cuerpo['message']), 'avatar_inexistente_404: sin mensaje 
 $r = fx_llamar('GET', '/favicons/nada.png', 1);
 igual(404, $r->status ?? null, 'favicon inexistente 404');
 
-mkdir("$DATOS/public/user-avatars/$uuid", 0775, true);
-copy("$IMG/chico.png", "$DATOS/public/user-avatars/$uuid/cover-180.png");
+mkdir("$DATOS/protected/user-avatars/$uuid", 0775, true);
+copy("$IMG/chico.png", "$DATOS/protected/user-avatars/$uuid/cover-180.png");
 $r = fx_llamar('GET', "/user-avatars/$uuid/cover-180.png", 1);
 ok($r instanceof RespuestaArchivo, 'avatar existente: se sirve el archivo');
 if ($r instanceof RespuestaArchivo) {
@@ -159,14 +159,20 @@ $r = fx_llamar('GET', '/user-avatars/no-es-uuid/original.png', 1);
 igual(404, $r->status ?? null, 'archivoId que no es UUID: 404');
 $r = fx_llamar('GET', "/user-avatars/$uuid/Original.PNG", 1);
 igual(404, $r->status ?? null, 'nombre en mayúsculas: 404');
-mkdir("$DATOS/public/background-images/$uuid", 0775, true);
-copy("$IMG/chico.png", "$DATOS/public/background-images/$uuid/original.png");
+mkdir("$DATOS/protected/background-images/$uuid", 0775, true);
+copy("$IMG/chico.png", "$DATOS/protected/background-images/$uuid/original.png");
 $r = fx_llamar('GET', "/background-images/$uuid/original.png", 1);
 ok($r instanceof RespuestaArchivo, 'fondo existente: se sirve');
-mkdir("$DATOS/public/favicons", 0775, true);
-copy("$IMG/chico.png", "$DATOS/public/favicons/ejemplo-com.png");
-$r = fx_llamar('GET', '/favicons/ejemplo-com.png', 1);
+mkdir("$DATOS/protected/favicons", 0775, true);
+copy("$IMG/chico.png", "$DATOS/protected/favicons/ejemplo.com.png");
+$r = fx_llamar('GET', '/favicons/ejemplo.com.png', 1);
 ok($r instanceof RespuestaArchivo, 'favicon existente: se sirve');
+$r = fx_llamar('GET', '/favicons/..x.png', 1);
+igual(404, $r->status ?? null, 'favicon con .. : 404');
+$r = fx_llamar('GET', '/favicons/.oculto.png', 1);
+igual(404, $r->status ?? null, 'favicon con punto inicial: 404');
+$r = fx_llamar('GET', "/user-avatars/$uuid/a.b.png", 1);
+igual(404, $r->status ?? null, 'avatar con puntos en el nombre: 404 (regex estricto)');
 $r = fx_llamar('GET', '/favicons/chico.png', null);
 igual(401, $r->status ?? null, 'favicon sin sesión 401');
 
