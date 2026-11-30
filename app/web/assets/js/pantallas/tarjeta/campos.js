@@ -260,6 +260,8 @@ function abrirFormCampo(ancla, ctx, grupo, campo = null) {
   tipo.addEventListener('change', actualizarVista);
   actualizarVista();
   const guardar = h('button', { type: 'submit', class: 'boton boton--primario boton--chico' }, campo ? t('accion.guardar') : t('accion.agregar'));
+  // Campo nuevo ya creado en un intento anterior (falló el tipo): reintentar no lo vuelve a crear.
+  let creadoId = null;
   const borrar = campo ? h('button', { type: 'button', class: 'boton boton--chico campos__borrar', onClick: async () => {
     pop.cerrar();
     const ok = await confirmar(t('campos.confirmarBorrarCampo', { nombre: campo.name }), { peligro: true, aceptar: t('accion.borrar') });
@@ -279,14 +281,15 @@ function abrirFormCampo(ancla, ctx, grupo, campo = null) {
     }
     guardar.disabled = true;
     try {
-      let id = campo?.id;
-      if (!campo) {
+      const existente = campo ?? (creadoId ? store.estado.customFields.get(creadoId) ?? null : null);
+      let id = existente?.id ?? creadoId;
+      if (!id) {
         const hermanos = camposDeGrupo(store.estado, grupo);
         const r = await pedir('POST', `/api/custom-field-groups/${enc(grupo.id)}/custom-fields`,
           { position: posicionEntre(hermanos.at(-1)?.position ?? null, null), name, showOnFrontOfCard: frente.checked });
         store.aplicar(r, 'customFields');
-        id = String(r.item.id);
-      } else if (name !== campo.name || frente.checked !== !!campo.showOnFrontOfCard) {
+        id = creadoId = String(r.item.id);
+      } else if (existente && (name !== existente.name || frente.checked !== !!existente.showOnFrontOfCard)) {
         const cambios = { name, showOnFrontOfCard: frente.checked };
         const r = await store.optimista('customFields', id, cambios, pedir('PATCH', `/api/custom-fields/${enc(id)}`, cambios));
         if (r?.item) store.upsert('customFields', r.item);

@@ -360,10 +360,19 @@ export function crearChecklists(ctx) {
     let lista = listaInicial;
     let editandoNombre = false;
     let componiendo = false;
+    let ocultarLocal = null; // quien lee: "ocultar hechos" sólo en esta vista (null = lo guardado en la checklist)
+    const ocultando = () => (caps.editar ? !!lista.hideCompletedTasks : (ocultarLocal ?? !!lista.hideCompletedTasks));
     const filas = new WeakMap(); // li → controlador
     const titulo = h('h3', { class: 'detalle__seccion-titulo checklist__titulo' });
     const ocultar = h('button', { type: 'button', class: 'boton boton--chico checklist__ocultar', 'aria-pressed': 'false',
-      onClick: () => actualizarLista(ctx, lista.id, { hideCompletedTasks: !lista.hideCompletedTasks }).catch(() => {}) });
+      onClick: () => {
+        if (caps.editar) {
+          actualizarLista(ctx, lista.id, { hideCompletedTasks: !lista.hideCompletedTasks }).catch(() => {});
+        } else {
+          ocultarLocal = !ocultando();
+          pintarS(lista);
+        }
+      } });
     const menu = h('button', { type: 'button', class: 'boton-icono checklist__menu', 'aria-haspopup': 'menu',
       'aria-label': t('checklist.acciones'), title: t('checklist.acciones'), onClick: () => abrirMenuLista() }, icono('ellipsis'));
     const cabecera = h('div', { class: 'detalle__seccion-cabecera' },
@@ -377,7 +386,7 @@ export function crearChecklists(ctx) {
     const botonAgregar = h('button', { type: 'button', class: 'boton boton--chico checklist__agregar', onClick: () => abrirComposer() },
       icono('plus'), t('checklist.agregarItem'));
     const composer = h('div', { class: 'checklist__composer' }, botonAgregar);
-    const elS = h('section', { class: 'detalle__seccion checklist', 'data-task-list-id': lista.id }, cabecera, progresoEl, ul, ocultos, composer);
+    const elS = h('div', { class: 'detalle__seccion checklist', role: 'group', 'data-task-list-id': lista.id }, cabecera, progresoEl, ul, ocultos, composer);
 
     function pintarS(l) {
       lista = l;
@@ -399,12 +408,13 @@ export function crearChecklists(ctx) {
       barra.setAttribute('aria-valuenow', String(p.porcentaje));
       barra.setAttribute('aria-label', t('checklist.progreso', { nombre: l.name, hechas: p.hechas, total: p.total }));
       progresoEl.hidden = p.total === 0;
-      // Es una preferencia guardada en la checklist (para todos): sólo quien edita la cambia.
-      ocultar.hidden = !caps.editar || (p.hechas === 0 && !l.hideCompletedTasks);
-      ocultar.setAttribute('aria-pressed', String(!!l.hideCompletedTasks));
-      ocultar.textContent = l.hideCompletedTasks ? t('checklist.mostrarHechos', { n: p.hechas }) : t('checklist.ocultarHechos');
+      // Quien edita cambia la preferencia guardada (para todos); quien lee, sólo su vista.
+      const oculta = ocultando();
+      ocultar.hidden = p.hechas === 0 && !oculta;
+      ocultar.setAttribute('aria-pressed', String(oculta));
+      ocultar.textContent = oculta ? t('checklist.mostrarHechos', { n: p.hechas }) : t('checklist.ocultarHechos');
       menu.hidden = !caps.editar;
-      const visibles = l.hideCompletedTasks ? todas.filter((x) => !x.isCompleted) : todas;
+      const visibles = oculta ? todas.filter((x) => !x.isCompleted) : todas;
       reconciliar(ul, visibles, (x) => x.id, (x) => {
         const f = crearFila(x);
         filas.set(f.el, f);
@@ -466,7 +476,10 @@ export function crearChecklists(ctx) {
         const name = campo.value.replace(/\s+/g, ' ').trim();
         if (!name) { campo.focus(); return; }
         campo.value = '';
-        crearTarea(ctx, lista.id, name).catch(() => {});
+        crearTarea(ctx, lista.id, name).catch(() => {
+          // No se pierde lo escrito: vuelve al campo si sigue abierto y vacío.
+          if (campo.isConnected && !campo.value.trim()) campo.value = name;
+        });
         campo.focus();
       }
       campo.addEventListener('keydown', (e) => {
@@ -487,6 +500,9 @@ export function crearChecklists(ctx) {
     function crearFila(tareaInicial) {
       let tarea = tareaInicial;
       let editando = false;
+      let firmaNombre = '';
+      let firmaVence = '';
+      let firmaResponsable = '';
       const asa = h('span', { class: 'tarea__asa', 'aria-hidden': 'true', title: t('checklist.arrastrar') }, icono('grip-vertical'));
       const casilla = h('input', { type: 'checkbox', class: 'tarea__casilla', onChange: () => {
         actualizarTarea(ctx, tarea.id, { isCompleted: casilla.checked }).catch(() => { casilla.checked = !!store.estado.tasks.get(tarea.id)?.isCompleted; });
@@ -521,7 +537,9 @@ export function crearChecklists(ctx) {
         casilla.checked = !!x.isCompleted;
         casilla.disabled = !editable || vinculada;
         casilla.setAttribute('aria-label', texto);
-        if (!editando) {
+        const nuevaFirmaNombre = JSON.stringify([vinculada, editable, texto, x.linkedCardId]);
+        if (!editando && nuevaFirmaNombre !== firmaNombre) {
+          firmaNombre = nuevaFirmaNombre;
           const conFoco = nombre.contains(document.activeElement);
           let nodo;
           if (vinculada) {
@@ -539,35 +557,52 @@ export function crearChecklists(ctx) {
         const fecha = xTask?.dueDate ?? null;
         const situacion = vencimientoTarea(x, xTask);
         const textoVence = fecha ? textoFecha(fecha) : '';
-        for (const v of [vence, venceFijo]) {
-          v.className = ['tarea__vence', v === venceFijo && 'tarea__vence--fijo', fecha && 'tarea__vence--con', situacion && `tarea__vence--${situacion}`]
-            .filter(Boolean).join(' ');
-        }
         vence.hidden = !editable || vinculada;
         venceFijo.hidden = !vence.hidden || !fecha;
-        vence.replaceChildren(...[icono('clock'), fecha ? h('span', {}, textoVence) : null].filter(Boolean));
-        venceFijo.replaceChildren(icono('clock'), h('span', {}, textoVence));
-        const estadoTexto = situacion && situacion !== 'futuro' ? ` (${t(`fechas.estado.${situacion}`)})` : '';
-        vence.setAttribute('aria-label', fecha ? t('checklist.venceEl', { fecha: textoVence }) + estadoTexto : t('checklist.ponerVencimiento'));
-        vence.title = vence.getAttribute('aria-label');
-        venceFijo.title = fecha ? t('checklist.venceEl', { fecha: textoVence }) + estadoTexto : '';
+        const nuevaFirmaVence = JSON.stringify([fecha, situacion, textoVence]);
+        if (nuevaFirmaVence !== firmaVence) {
+          firmaVence = nuevaFirmaVence;
+          pintarVence(fecha, situacion, textoVence);
+        }
         // Responsable
         const u = x.assigneeUserId != null ? store.estado.users?.get(String(x.assigneeUserId)) : null;
         responsable.hidden = !editable || vinculada;
         responsableFijo.hidden = !responsable.hidden || !u;
-        responsable.classList.toggle('tarea__responsable--con', !!u);
-        responsable.replaceChildren(u ? avatar(u, { tamano: 'chico' }) : icono('user'));
-        responsableFijo.replaceChildren(u ? avatar(u, { tamano: 'chico', etiqueta: t('checklist.responsableEs', { nombre: nombreDe(u) }) }) : '');
-        responsable.setAttribute('aria-label', u ? t('checklist.responsableEs', { nombre: nombreDe(u) }) : t('checklist.asignar'));
-        responsable.title = responsable.getAttribute('aria-label');
+        const nuevaFirmaResponsable = JSON.stringify(u ? [u.id, nombreDe(u), u.avatar?.url ?? null] : null);
+        if (nuevaFirmaResponsable !== firmaResponsable) {
+          firmaResponsable = nuevaFirmaResponsable;
+          pintarResponsable(u);
+        }
         menuT.hidden = !editable;
         menuT.setAttribute('aria-label', t('checklist.accionesItem', { nombre: texto }));
         menuT.title = t('checklist.accionesItem', { nombre: texto });
         menuT.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
       }
 
+      function pintarVence(fecha, situacion, textoVence) {
+        for (const v of [vence, venceFijo]) {
+          v.className = ['tarea__vence', v === venceFijo && 'tarea__vence--fijo', fecha && 'tarea__vence--con', situacion && `tarea__vence--${situacion}`]
+            .filter(Boolean).join(' ');
+        }
+        vence.replaceChildren(...[icono('clock'), fecha ? h('span', {}, textoVence) : null].filter(Boolean));
+        venceFijo.replaceChildren(icono('clock'), h('span', {}, textoVence));
+        const estadoTexto = situacion && situacion !== 'futuro' ? ` (${t(`fechas.estado.${situacion}`)})` : '';
+        vence.setAttribute('aria-label', fecha ? t('checklist.venceEl', { fecha: textoVence }) + estadoTexto : t('checklist.ponerVencimiento'));
+        vence.title = vence.getAttribute('aria-label');
+        venceFijo.title = fecha ? t('checklist.venceEl', { fecha: textoVence }) + estadoTexto : '';
+      }
+
+      function pintarResponsable(u) {
+        responsable.classList.toggle('tarea__responsable--con', !!u);
+        responsable.replaceChildren(u ? avatar(u, { tamano: 'chico' }) : icono('user'));
+        responsableFijo.replaceChildren(u ? avatar(u, { tamano: 'chico', etiqueta: t('checklist.responsableEs', { nombre: nombreDe(u) }) }) : '');
+        responsable.setAttribute('aria-label', u ? t('checklist.responsableEs', { nombre: nombreDe(u) }) : t('checklist.asignar'));
+        responsable.title = responsable.getAttribute('aria-label');
+      }
+
       function renombrarTarea() {
         editando = true;
+        firmaNombre = ''; // editarEnLugar reemplaza el nombre: al terminar se vuelve a armar
         editarEnLugar(nombre, {
           valor: tarea.name ?? '', etiqueta: t('checklist.nombreItem'), maximo: MAX_NOMBRE_TAREA, clase: 'tarea__campo',
           guardar: (name) => { actualizarTarea(ctx, tarea.id, { name }).catch(() => {}); },
@@ -586,11 +621,18 @@ export function crearChecklists(ctx) {
           vencimiento: fecha, hecho: !!tarea.isCompleted, conInicio: false,
           alGuardar: async ({ vencimiento, hecho }) => {
             const mismo = (fecha ? new Date(fecha).getTime() : null) === (vencimiento ? new Date(vencimiento).getTime() : null);
-            const llamadas = [];
-            if (!mismo) llamadas.push(actualizarVencimiento(ctx, tarea.id, vencimiento));
+            const id = tarea.id;
+            if (!mismo) await actualizarVencimiento(ctx, id, vencimiento);
             // "Hecho" del selector = el ítem tildado (sólo cuando queda una fecha: "Quitar" no lo destilda).
-            if (vencimiento && !!hecho !== !!tarea.isCompleted) llamadas.push(actualizarTarea(ctx, tarea.id, { isCompleted: !!hecho }));
-            await Promise.all(llamadas);
+            if (vencimiento && !!hecho !== !!store.estado.tasks.get(id)?.isCompleted) {
+              try {
+                await actualizarTarea(ctx, id, { isCompleted: !!hecho });
+              } catch (e) {
+                // Sin estado a medias: la fecha vuelve a la de antes.
+                if (!mismo) await actualizarVencimiento(ctx, id, fecha).catch(() => {});
+                throw e;
+              }
+            }
           },
         });
       }

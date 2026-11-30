@@ -40,3 +40,34 @@ test('vencimientoTarea: como el de la tarjeta, con el ítem tildado = hecho', ()
   assert.equal(vencimientoTarea({ isCompleted: true }, { dueDate: '2026-11-30T12:00:00Z' }, ahora), 'hecho');
   assert.equal(vencimientoTarea({ isCompleted: false }, { dueDate: '2026-12-10T12:00:00Z' }, ahora), 'futuro');
 });
+
+test('casillas dibujadas: legibles y deshabilitadas igual de visibles', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { contraste } = await import('../../app/web/assets/js/nucleo/colores.js');
+  const raiz = new URL('../../app/web/assets/css/', import.meta.url);
+  const css = readFileSync(new URL('tarjeta_secciones.css', raiz), 'utf8');
+  const tokens = readFileSync(new URL('tokens.css', raiz), 'utf8');
+  const regla = (selector) => {
+    const i = css.indexOf(`${selector} {`);
+    assert.notEqual(i, -1, `falta ${selector}`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  const base = regla('.tarea__casilla, .campo__casilla');
+  assert.match(base, /appearance: none/);
+  assert.match(base, /border: 2px solid var\(--borde-control\)/);
+  const tildada = regla('.tarea__casilla:checked, .campo__casilla:checked');
+  assert.match(tildada, /background-color: var\(--acento\)/);
+  const marca = /stroke='%23([0-9A-F]{6})'/i.exec(tildada)?.[1];
+  const deshabilitada = regla('.tarea__casilla:disabled, .campo__casilla:disabled');
+  assert.match(deshabilitada, /opacity: 1/);
+  assert.doesNotMatch(deshabilitada, /color|background|border/);
+  // En cada tema: la marca es --sobre-acento (>= 4.5 sobre --acento) y el borde >= 3 sobre la superficie.
+  for (const sel of [':root, [data-tema=claro]', '[data-tema=oscuro]']) {
+    const i = tokens.indexOf(`${sel} {`);
+    const b = tokens.slice(i, tokens.indexOf('}', i));
+    const v = (n) => new RegExp(`--${n}:\\s*(#[0-9A-Fa-f]{6})`).exec(b)[1];
+    assert.equal(`#${marca}`.toUpperCase(), v('sobre-acento').toUpperCase(), `marca = --sobre-acento (${sel})`);
+    assert.ok(contraste(`#${marca}`, v('acento')) >= 4.5, sel);
+    assert.ok(contraste(v('borde-control'), v('superficie')) >= 3, sel);
+  }
+});

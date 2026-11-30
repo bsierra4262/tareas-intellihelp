@@ -52,6 +52,9 @@ button.checklist__nombre:hover { background: var(--fondo); }
 
 /* Ítems */
 .checklist__tareas { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+/* Mientras se arrastra, una checklist vacía tiene lugar donde soltar. */
+.arrastrando .checklist__tareas { min-height: 40px; }
+.arrastrando .checklist__tareas:empty { border: 2px dashed var(--borde-control); border-radius: var(--radio-sm); }
 .tarea {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
@@ -73,7 +76,27 @@ button.checklist__nombre:hover { background: var(--fondo); }
 }
 .tarea__asa[hidden] { display: none; }
 .tarea__asa .icono { width: 16px; height: 16px; }
-.tarea__casilla { width: 20px; height: 20px; margin: 6px .25rem 0; accent-color: var(--acento); }
+/* Casillas dibujadas (ítems y campos): borde --borde-control (>= 3:1), tildada en --acento con la marca en
+   --sobre-acento (#FFF en los dos temas). Deshabilitada se ve igual (sólo cambia el cursor): quien lee o un
+   ítem vinculado tiene que poder leer el estado. */
+.tarea__casilla, .campo__casilla {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px solid var(--borde-control);
+  border-radius: 4px;
+  background: var(--superficie) center / 14px 14px no-repeat;
+  cursor: pointer;
+}
+.tarea__casilla:checked, .campo__casilla:checked {
+  background-color: var(--acento);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.tarea__casilla:disabled, .campo__casilla:disabled { opacity: 1; cursor: default; }
+.tarea__casilla { margin: 6px .25rem 0; }
 .tarea__asa { grid-column: 1; }
 .tarea__casilla { grid-column: 2; }
 .tarea__nombre { grid-column: 3; min-width: 0; }
@@ -98,7 +121,7 @@ button.tarea__texto:hover { background: var(--borde-fuerte); }
 .tarea__texto--vinculada .icono { flex: none; width: 14px; height: 14px; }
 .tarea--hecha .tarea__texto { color: var(--texto-3); text-decoration: line-through; }
 .tarea--hecha .tarea__texto--vinculada { text-decoration: line-through underline; }
-.tarea--pendiente { opacity: .6; }
+.tarea--pendiente .tarea__texto { font-style: italic; cursor: progress; }
 .tarea__campo { font-weight: 400; }
 
 .tarea__meta { grid-column: 4; display: flex; align-items: center; gap: .25rem; padding-top: 2px; }
@@ -181,7 +204,6 @@ button.tarea__vence--pronto:hover { background: var(--aviso); color: var(--fondo
 .campo__editor { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; min-width: 0; }
 .campo__control { width: 100%; min-height: 36px; padding: 0 .625rem; }
 .campo__editor--casilla { min-height: 36px; }
-.campo__casilla { width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
 .campo__viejo { color: var(--texto-3); font-size: var(--fs-chico); overflow-wrap: anywhere; }
 .campo__viejo[hidden] { display: none; }
 .campo__error { color: var(--peligro); font-size: var(--fs-chico); }
@@ -214,9 +236,9 @@ button.tarea__vence--pronto:hover { background: var(--aviso); color: var(--fondo
 @media (pointer: coarse), (max-width: 800px) {
   .tarea { min-height: 44px; }
   .tarea__asa { width: 32px; height: 40px; }
-  .tarea__casilla { width: 24px; height: 24px; margin-top: 8px; }
+  .tarea__casilla { width: 24px; height: 24px; margin-top: 8px; background-size: 16px 16px; }
   .tarea__texto, .tarea__vence, .tarea__responsable, .tarea__menu { min-height: 40px; height: auto; min-width: 40px; }
   .campo__control, .campo__configurar { min-height: 40px; }
   .campo__configurar { width: 40px; }
-  .campo__casilla { width: 24px; height: 24px; }
+  .campo__casilla { width: 24px; height: 24px; background-size: 16px 16px; }
 }
