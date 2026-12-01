@@ -270,6 +270,20 @@ q('UPDATE card SET due_date = ?, is_due_completed = 1 WHERE id = 304', [$ahora->
 cron_correr($ahora->modify('+3 minutes'), 'automatizacion');
 igual(2, $avisos(), 'test_vencimiento_una_vez: una tarjeta ya hecha no avisa');
 
+// ---- test_vencimiento_cero: "0 horas antes" corre al vencer (como "0 después"), una sola vez ----
+$desactivar_todo();
+q('UPDATE card SET due_date = ?, is_due_completed = 0 WHERE id = 304', [$ahora->modify('+1 hour')->format('Y-m-d H:i:s.v')]);
+$v0 = $crear(['type' => 'vencimiento', 'name' => 'Al vencer', 'trigger' => ['cuando' => 'antes', 'cantidad' => 0, 'unidad' => 'horas'],
+    'actions' => [['tipo' => 'comentar', 'texto' => 'Venció ahora']]]);
+$alVencer = fn() => $cuenta('comment', "card_id = 304 AND text = 'Venció ahora'");
+automatizacion_cron($ahora);
+igual(0, $alVencer(), 'test_vencimiento_cero: antes de la fecha no corre');
+automatizacion_cron($ahora->modify('+61 minutes'));
+igual(1, $alVencer(), 'test_vencimiento_cero: llegada la fecha corre');
+automatizacion_cron($ahora->modify('+62 minutes'));
+igual(1, $alVencer(), 'test_vencimiento_cero: y no repite');
+q('UPDATE x_regla SET activa = 0 WHERE id = ?', [$v0]);
+
 // ---- test_regla_json_invalido ----
 $base = ['type' => 'regla', 'name' => 'Mala', 'trigger' => ['evento' => 'tarjeta_movida', 'listId' => '201'], 'actions' => [['tipo' => 'archivar']]];
 $malos = [

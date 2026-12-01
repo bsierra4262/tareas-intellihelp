@@ -52,13 +52,15 @@ function automatizacion_cron(DateTimeImmutable $ahoraUtc, ?float $limite = null)
 /**
  * Tarjetas del tablero de la regla, sin hecho, en listas active/closed (o la del disparador), a las que les llegó
  * el momento: "antes": vence - cantidad <= ahora < vence; "despues": vence + cantidad <= ahora, dentro de la ventana.
+ * "0 antes" se trata como "0 después" (al vencer): la regla se guarda con cantidad 0..365 y tiene que correr.
  * Las que ya tienen corrida para su dueDate actual se descartan en x_regla_correr (UNIQUE).
  */
 function x_tarjetas_por_vencer(array $regla, DateTimeImmutable $ahoraUtc): array {
     $d = json_decode((string)$regla['disparador'], true) ?: [];
     $seg = (int)($d['cantidad'] ?? 0) * (($d['unidad'] ?? 'dias') === 'horas' ? 3600 : 86400);
     $ahora = $ahoraUtc->getTimestamp();
-    if (($d['cuando'] ?? 'antes') === 'antes') {
+    // "0 antes" = al vencer: va por la rama de "después" (con su ventana), si no la franja (ahora, ahora] queda vacía.
+    if (($d['cuando'] ?? 'antes') === 'antes' && $seg > 0) {
         $desde = $ahora; $hasta = $ahora + $seg;                     // vence en (ahora, ahora + cantidad]
     } else {
         $hasta = $ahora - $seg; $desde = $hasta - X_VENCIMIENTO_VENTANA_HORAS * 3600;   // venció hace cantidad (y no más de la ventana)
