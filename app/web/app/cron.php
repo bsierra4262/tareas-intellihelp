@@ -19,15 +19,16 @@ require_once __DIR__ . '/x/correo_tablero.php';
 // ============================================================
 //  Lo que corre bin/cron.php cada minuto (la lógica vive acá para poder probarla).
 //  Con un flock sobre datos_dir/cron.lock: dos cron nunca se pisan.
-//    cada minuto  correo, webhooks, avisos, recordatorios, automatizacion, correo_tablero   (antes, se rescatan las filas colgadas en `enviando`)
-//    cada hora    purgas (cambios, api_uso, api_falla, colas, session, uploaded_file huérfanos)
+//    cada minuto  correo, webhooks, avisos, recordatorios, automatizacion   (antes, se rescatan las filas colgadas en `enviando`)
+//    al final     correo_tablero (cada minuto, después de la diaria)
+//    cada hora    purgas (cambios, api_uso, api_falla, colas, session, uploaded_file huérfanos, x_correo_procesado)
 //    cada día     backup y chequeo de salud, después de las 03:00 de Buenos Aires
 //  Cada tarea va en su propio try/catch: una que tira no corta las demás ni se anota en cron_estado.
 //  Las tareas horarias y la diaria, si tiran, esperan una hora antes de reintentar.
 // ============================================================
 
 /** Nombres de las tareas (también los de --solo). */
-const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'automatizacion', 'correo_tablero', 'purgas', 'backup', 'salud'];
+const CRON_TAREAS = ['correo', 'webhooks', 'avisos', 'recordatorios', 'automatizacion', 'purgas', 'backup', 'salud', 'correo_tablero'];
 
 /** Horas sin un backup completo a partir de las cuales el chequeo de salud avisa. */
 const CRON_SALUD_HORAS_BACKUP = 36;
@@ -82,11 +83,12 @@ function cron_tareas(DateTimeImmutable $ahora, ?string $solo): array {
         'avisos' => ['minuto', fn() => enviar_avisos_pendientes(50, $inicio + CRON_LIMITE_ENVIOS_SEG)],
         'recordatorios' => ['minuto', fn() => encolar_recordatorios()],
         'automatizacion' => ['minuto', fn() => automatizacion_cron($ahora, $inicio + CRON_LIMITE_ENVIOS_SEG)],   // Plan 3, Task 24
-        // Plan 3, Task 26: apagado salvo config imap.activo = true (no se conecta a la casilla si no).
-        'correo_tablero' => ['minuto', fn() => correo_tablero_leer($inicio + CRON_LIMITE_ENVIOS_SEG)],
         'purgas' => ['hora', 'cron_purgas'],
         'backup' => ['dia', function () use ($ahora) { return hacer_backup($ahora) === null ? 0 : 1; }],
         'salud' => ['dia', fn() => cron_salud($ahora)],   // después del backup: mira cómo quedó
+        // Plan 3, Task 26: apagado salvo config imap.activo = true (no se conecta a la casilla si no). Va última: un
+        // correo pesado no puede dejar sin turno al backup ni al chequeo de salud.
+        'correo_tablero' => ['minuto', fn() => correo_tablero_leer($inicio + CRON_LIMITE_ENVIOS_SEG)],
     ];
 
     $res = [];
@@ -180,6 +182,7 @@ function cron_purgas(): int {
         fn() => q('DELETE FROM session WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL ' . SESION_VENCE_DIAS . ' DAY
                       OR deleted_at < UTC_TIMESTAMP(3) - INTERVAL 30 DAY')->rowCount(),
         'cron_purgar_archivos',
+        'correo_purgar',   // x_correo_procesado de más de 90 días (Task 26)
     ];
     $total = 0;
     $primera = null;

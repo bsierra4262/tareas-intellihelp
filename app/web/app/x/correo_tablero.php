@@ -11,31 +11,44 @@ require_once __DIR__ . '/automatizacion/acciones.php';   // x_posicion_en_lista
 // ============================================================
 //  Correo a tablero (Plan 3, Task 26): un correo a <casilla>+t<token>@<dominio> crea una tarjeta en el tablero
 //  de ese token, como el remitente, si el remitente es editor del tablero y el correo viene autenticado.
+//  Un correo a las direcciones de dos tableros crea una tarjeta en cada uno.
 //
 //  APAGADO por defecto (config imap.activo = false): la casilla es la de ITHOS. Con imap.activo = true, el cron
 //  (tarea correo_tablero) lee INBOX en sólo lectura, busca sólo los mensajes dirigidos a las direcciones +t<token>
 //  de los tableros que lo tienen activado, y nunca marca, mueve ni borra nada (ver x/imap.php). Lo procesado se
 //  recuerda en x_correo_procesado (token + Message-ID) y el último UID en x_cursor.
 //
-//  Seguridad (ruling P21): el From se falsifica fácil. Se exige que la PRIMERA cabecera Authentication-Results (la que
-//  pone Google al recibir, mx.google.com) diga dmarc=pass para el dominio del From, o spf=pass y dkim=pass alineados
-//  con ese dominio. Lo que no pasa se ignora sin contestar (no se rebota spam) y queda anotado con su resultado.
-//  El cuerpo se guarda como texto plano: el HTML se convierte a texto y todo signo de Markdown se escapa, así una
-//  imagen de rastreo, un enlace o HTML del correo se ven como texto y no se interpretan.
+//  Seguridad (ruling P21 y revisión de la Task 26):
+//    · Remitente: exactamente un From con exactamente una casilla; se quitan las comillas y los comentarios y se toma
+//      el addr-spec real (el del <…>, que tiene que ser el último). "<victima>" <atacante> da atacante.
+//    · Autenticación: sólo vale lo que escribió Google. Las cabeceras que agrega Gmail al recibir están ARRIBA de su
+//      "Received: … by mx.google.com" (ARC-Seal d=google.com y ARC-Authentication-Results de mx.google.com, con el
+//      mismo i=), y justo debajo, sin otro Received en el medio, su Authentication-Results. Todo lo que está más
+//      abajo lo escribió el remitente. Las dos (ARC-AR y AR) tienen que decir dmarc=pass para el dominio del From
+//      (o, si no hay dmarc, spf=pass y dkim=pass alineados); dmarc distinto de pass, dmarc o spf repetidos, o
+//      comillas/paréntesis desparejos: se rechaza.
+//    · Mensaje venenoso: se leen primero las cabeceras y el tamaño, se hacen todas las comprobaciones, se reclama el
+//      mensaje y se avanza el UID ANTES de bajar el cuerpo (a lo sumo una vez); el cuerpo se baja sólo si cabe en
+//      correo_max_bytes() y en la memoria que queda.
+//  Lo que no pasa se ignora sin contestar (no se rebota spam) y queda anotado con su resultado.
+//  El cuerpo se guarda como texto plano: el HTML se convierte a texto y los signos de Markdown se escapan, así una
+//  imagen de rastreo, un enlace, una lista o HTML del correo se ven como texto y no se interpretan.
 // ============================================================
 
 /** Quién pone la cabecera Authentication-Results en la que se confía (el servidor que recibe, Gmail). */
 const CORREO_AUTENTICADOR = 'mx.google.com';
 /** Adjuntos por correo (los demás se descartan). Cada uno, además, hasta el límite de subidas de la API. */
 const CORREO_MAX_ADJUNTOS = 10;
-/** Un correo más grande que esto no se baja (queda anotado como muy_grande). */
-const CORREO_MAX_BYTES = 41943040;
 /** Mensajes por corrida del cron. */
 const CORREO_MAX_POR_CORRIDA = 50;
 /** La primera vez (o si la casilla se renumera) se mira sólo lo de estos últimos días. */
 const CORREO_DIAS_PRIMERA_VEZ = 7;
+/** Días que se guardan las filas de x_correo_procesado (las purga cron_purgas). */
+const CORREO_DIAS_REGISTRO = 90;
 /** Largo máximo de la descripción (caracteres). */
 const CORREO_MAX_DESCRIPCION = 100000;
+/** Cuántas veces el tamaño del correo hace falta de memoria libre para procesarlo (crudo, partes, base64, temporal). */
+const CORREO_FACTOR_MEMORIA = 6;
 /** Caracteres que se escapan con "\" para que el texto del correo no se interprete como Markdown ni HTML. */
 const CORREO_MARKDOWN_ESPECIALES = '\\`*_[]<>!#|~&';
 
@@ -62,6 +75,17 @@ function correo_token_nuevo(): string {
     return bin2hex(random_bytes(8));
 }
 
+/** Tamaño máximo de un correo que se baja: el de una subida, en base64 (×1,4), más las cabeceras. */
+function correo_max_bytes(): int {
+    return (int)(subida_max_bytes() * 1.4) + XIMAP_BYTES_CABECERAS;
+}
+
+/** ¿Alcanza la memoria que queda para procesar un correo de $bytes? (sin memory_limit, sí) */
+function correo_memoria_alcanza(int $bytes): bool {
+    $limite = ini_a_bytes((string)ini_get('memory_limit'));
+    return $limite <= 0 || memory_get_usage(true) + $bytes * CORREO_FACTOR_MEMORIA < $limite;
+}
+
 /** Valor de x_cursor (null si no está). */
 function x_cursor_leer(string $nombre): ?string {
     $v = qv('SELECT valor FROM x_cursor WHERE nombre = ?', [$nombre]);
@@ -70,6 +94,132 @@ function x_cursor_leer(string $nombre): ?string {
 
 function x_cursor_poner(string $nombre, string $valor): void {
     q('INSERT INTO x_cursor (nombre, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [$nombre, $valor]);
+}
+
+// ------------------------------------------------------------
+//  Remitente y autenticación
+// ------------------------------------------------------------
+
+/**
+ * Quita las cadenas entre comillas (quedan como "") y los comentarios entre paréntesis (anidados, con escapes) de una
+ * cabecera estructurada. null si hay comillas o paréntesis sin cerrar o un ")" suelto.
+ */
+function correo_sin_comillas_ni_comentarios(string $v): ?string {
+    $out = '';
+    $n = strlen($v);
+    for ($i = 0; $i < $n; $i++) {
+        $c = $v[$i];
+        if ($c === '"') {
+            for ($i++; $i < $n && $v[$i] !== '"'; $i++) {
+                if ($v[$i] === '\\') { $i++; }
+            }
+            if ($i >= $n) { return null; }
+            $out .= '""';
+        } elseif ($c === '(') {
+            $hondo = 1;
+            for ($i++; $i < $n && $hondo > 0; $i++) {
+                if ($v[$i] === '\\') { $i++; continue; }
+                if ($v[$i] === '(') { $hondo++; } elseif ($v[$i] === ')') { $hondo--; }
+            }
+            if ($hondo > 0) { return null; }
+            $i--;   // el for de afuera vuelve a sumar
+            $out .= ' ';
+        } elseif ($c === ')') {
+            return null;
+        } else {
+            $out .= $c;
+        }
+    }
+    return $out;
+}
+
+/** addr-spec simple (sin comillas), en minúsculas; null si no es una dirección. */
+function correo_addr_spec(string $s): ?string {
+    $s = strtolower(trim($s));
+    $atomo = "[a-z0-9!#$%&'*+\\/=?^_`{|}~-]+";
+    $etiqueta = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+    return preg_match("/^$atomo(?:\\.$atomo)*@$etiqueta(?:\\.$etiqueta)+$/", $s) ? $s : null;
+}
+
+/**
+ * La dirección real del remitente: exactamente un From, con exactamente una casilla (sin grupos ni listas). Se quitan
+ * comillas y comentarios; si hay <…> tiene que ser uno solo y al final, y es esa. null si algo no cierra.
+ */
+function correo_remitente(string $cabeceras): ?string {
+    $from = array_values(array_filter(ximap_cabeceras_lista($cabeceras), fn($h) => $h[0] === 'from'));
+    if (count($from) !== 1) { return null; }
+    $v = correo_sin_comillas_ni_comentarios($from[0][1]);
+    if ($v === null || strpbrk($v, ',;:') !== false) { return null; }   // varias casillas o un grupo
+    if (strpbrk($v, '<>') !== false) {
+        if (substr_count($v, '<') !== 1 || substr_count($v, '>') !== 1 || !preg_match('/<([^<>]*)>\s*$/', $v, $m)) { return null; }
+        return correo_addr_spec($m[1]);
+    }
+    return correo_addr_spec($v);
+}
+
+/**
+ * Los resultados de autenticación que escribió Google al recibir: [ARC-Authentication-Results sin el "i=N;",
+ * Authentication-Results], o [] si la estructura no es la de Gmail (ver el comentario de arriba del archivo).
+ */
+function correo_autenticacion_google(string $cabeceras): array {
+    $recibido = false;
+    $arcAr = $arcSeal = $ar = null;
+    foreach (ximap_cabeceras_lista($cabeceras) as [$nombre, $valor]) {
+        if (!$recibido) {
+            if ($nombre === 'received' && preg_match('/\bby\s+mx\.google\.com\b/i', $valor)) { $recibido = true; }
+            elseif ($nombre === 'arc-authentication-results') { $arcAr ??= $valor; }
+            elseif ($nombre === 'arc-seal') { $arcSeal ??= $valor; }
+            continue;
+        }
+        if ($nombre === 'received') { return []; }   // otro Received antes del AR de Google: el AR que siga no es suyo
+        if ($nombre === 'authentication-results') { $ar = $valor; break; }
+    }
+    if ($ar === null || $arcAr === null || $arcSeal === null || !preg_match('/^\s*i\s*=\s*(\d+)\s*;(.*)$/s', $arcAr, $m)) { return []; }
+    $sello = [];
+    foreach (explode(';', $arcSeal) as $t) {
+        $par = explode('=', $t, 2);
+        if (count($par) === 2) { $sello[strtolower(trim($par[0]))] ??= strtolower(trim($par[1])); }
+    }
+    if (($sello['i'] ?? '') !== $m[1] || ($sello['d'] ?? '') !== 'google.com') { return []; }
+    return [trim($m[2]), $ar];
+}
+
+/**
+ * ¿Los resultados $ar (authserv-id; método=resultado propiedades; …) son de CORREO_AUTENTICADOR y prueban que el correo
+ * es de $dominio? dmarc=pass con header.from=$dominio, o (sin dmarc) spf=pass (smtp.mailfrom en $dominio) y dkim=pass
+ * (header.d o header.i en $dominio). Cierra ante la duda: comillas y comentarios se quitan antes de partir por ";",
+ * dmarc o spf repetidos, o un dmarc distinto de pass, rechazan (dkim puede repetirse: un correo trae varias firmas).
+ */
+function correo_autenticado(string $ar, string $dominio): bool {
+    $dominio = strtolower(trim($dominio));
+    $limpio = correo_sin_comillas_ni_comentarios($ar);
+    if ($dominio === '' || $limpio === null) { return false; }
+    $partes = array_map('trim', explode(';', strtolower($limpio)));
+    if (array_shift($partes) !== CORREO_AUTENTICADOR) { return false; }
+
+    $vistos = [];
+    $pasa = ['dmarc' => false, 'spf' => false, 'dkim' => false];
+    $dominioDe = fn(string $v) => str_contains($v, '@') ? substr($v, strrpos($v, '@') + 1) : $v;
+    foreach ($partes as $p) {
+        if (!preg_match('/^([a-z0-9-]+)\s*=\s*([a-z]+)(.*)$/s', $p, $m)) { continue; }
+        [, $metodo, $resultado, $resto] = $m;
+        if ($metodo === 'dmarc' || $metodo === 'spf') {
+            if (isset($vistos[$metodo])) { return false; }
+            $vistos[$metodo] = true;
+        }
+        if ($metodo === 'dmarc' && $resultado !== 'pass') { return false; }
+        if ($resultado !== 'pass' || !isset($pasa[$metodo])) { continue; }
+        preg_match_all('/([a-z.]+)\s*=\s*([^\s]+)/', $resto, $props, PREG_SET_ORDER);
+        $prop = [];
+        foreach ($props as $x) { $prop[$x[1]] ??= $x[2]; }
+        $alineado = match ($metodo) {
+            'dmarc' => ($prop['header.from'] ?? '') === $dominio,
+            'spf' => $dominioDe($prop['smtp.mailfrom'] ?? '') === $dominio,
+            'dkim' => ($prop['header.d'] ?? '') === $dominio || $dominioDe($prop['header.i'] ?? '') === $dominio,
+        };
+        if ($alineado) { $pasa[$metodo] = true; }
+    }
+    return $pasa['dmarc'] || (!isset($vistos['dmarc']) && $pasa['spf'] && $pasa['dkim']);
 }
 
 // ------------------------------------------------------------
@@ -92,8 +242,9 @@ function correo_message_id(string $cabeceras): string {
 }
 
 /**
- * Correo crudo (RFC 822) → {messageId, para: string[], de, asunto, autenticacion, texto, html, adjuntos: [{nombre, tipo, datos}]}.
- * `autenticacion` es la primera cabecera Authentication-Results; `datos` de un adjunto es null si pasa del límite de subidas.
+ * Correo crudo (RFC 822; también sólo sus cabeceras) → {messageId, para: string[], de, asunto, autenticacion: string[],
+ * texto, html, adjuntos: [{nombre, tipo, datos}]}. `de` = correo_remitente ('' si no es confiable); `autenticacion` =
+ * correo_autenticacion_google; `datos` de un adjunto es null si pasa del límite de subidas.
  */
 function correo_tablero_mensaje(string $crudo): array {
     [$cab] = ximap_mime_separar($crudo);
@@ -101,45 +252,13 @@ function correo_tablero_mensaje(string $crudo): array {
     return [
         'messageId' => correo_message_id($cab),
         'para' => correo_destinatarios($cab),
-        'de' => ximap_direccion(ximap_cabecera($cab, 'From')),
+        'de' => correo_remitente($cab) ?? '',
         'asunto' => ximap_texto(ximap_cabecera($cab, 'Subject')),
-        'autenticacion' => ximap_cabecera($cab, 'Authentication-Results'),
+        'autenticacion' => correo_autenticacion_google($cab),
         'texto' => $partes['texto'],
         'html' => $partes['html'],
         'adjuntos' => $partes['adjuntos'],
     ];
-}
-
-/**
- * ¿La cabecera Authentication-Results ($ar, la primera) es de CORREO_AUTENTICADOR y dice que el correo es de verdad de
- * $dominio? dmarc=pass con header.from=$dominio, o spf=pass (smtp.mailfrom en $dominio) y dkim=pass (header.d o
- * header.i en $dominio). Los comentarios entre paréntesis no cuentan.
- */
-function correo_autenticado(string $ar, string $dominio): bool {
-    $dominio = strtolower(trim($dominio));
-    if ($dominio === '') { return false; }
-    do {   // comentarios (pueden anidarse)
-        $antes = $ar;
-        $ar = preg_replace('/\([^()]*\)/', ' ', $ar) ?? '';
-    } while ($ar !== $antes);
-    $partes = array_map('trim', explode(';', strtolower($ar)));
-    if (array_shift($partes) !== CORREO_AUTENTICADOR) { return false; }
-
-    $pasa = ['dmarc' => false, 'spf' => false, 'dkim' => false];
-    $dominioDe = fn(string $v) => str_contains($v, '@') ? substr($v, strrpos($v, '@') + 1) : $v;
-    foreach ($partes as $p) {
-        if (!preg_match('/^(dmarc|spf|dkim)\s*=\s*pass\b(.*)$/s', $p, $m)) { continue; }
-        preg_match_all('/([a-z.]+)\s*=\s*([^\s;]+)/', $m[2], $props, PREG_SET_ORDER);
-        $prop = [];
-        foreach ($props as $x) { $prop[$x[1]] ??= trim($x[2], '"'); }
-        $alineado = match ($m[1]) {
-            'dmarc' => ($prop['header.from'] ?? '') === $dominio,
-            'spf' => $dominioDe($prop['smtp.mailfrom'] ?? '') === $dominio,
-            'dkim' => ($prop['header.d'] ?? '') === $dominio || $dominioDe($prop['header.i'] ?? '') === $dominio,
-        };
-        if ($alineado) { $pasa[$m[1]] = true; }
-    }
-    return $pasa['dmarc'] || ($pasa['spf'] && $pasa['dkim']);
 }
 
 /** HTML de un correo → texto plano (sin head, scripts, estilos, comentarios ni citas; párrafos y viñetas como líneas). */
@@ -166,9 +285,14 @@ function correo_texto_prolijo(string $texto): string {
     return trim(preg_replace('/\n{3,}/', "\n\n", $texto) ?? $texto);
 }
 
-/** Escapa con "\" los signos de Markdown/HTML (CORREO_MARKDOWN_ESPECIALES): el texto se ve tal cual. */
+/**
+ * Escapa con "\" los signos de Markdown/HTML (CORREO_MARKDOWN_ESPECIALES) y, a principio de línea, "-", "+", "=" y el
+ * punto o paréntesis de "1." / "1)" (listas y títulos subrayados): el texto se ve tal cual.
+ */
 function correo_markdown_neutro(string $texto): string {
-    return addcslashes($texto, CORREO_MARKDOWN_ESPECIALES);
+    $texto = addcslashes($texto, CORREO_MARKDOWN_ESPECIALES);
+    $texto = preg_replace('/^([ \t]*)([-+=])/m', '$1\\\\$2', $texto) ?? $texto;
+    return preg_replace('/^([ \t]*\d+)([.)])/m', '$1\\\\$2', $texto) ?? $texto;
 }
 
 /** Lista donde cae el correo: la elegida (si es activa y de este tablero) o la primera activa; null si no hay. */
@@ -185,55 +309,68 @@ function correo_lista_destino(string $boardId): ?string {
 //  Procesar un mensaje
 // ------------------------------------------------------------
 
-/** Token de la primera dirección de $para que es <casilla>+t<token>@<dominio> (la casilla de la config); null. */
-function correo_token_de(array $para): ?string {
+/** Tokens de las direcciones <casilla>+t<token>@<dominio> de $para (la casilla de la config), sin repetir. */
+function correo_tokens_de(array $para): array {
     $usuario = strtolower((string)(correo_cfg()['usuario'] ?? ''));
-    if (!str_contains($usuario, '@')) { return null; }
+    if (!str_contains($usuario, '@')) { return []; }
     [$local, $dominio] = explode('@', $usuario, 2);
     $patron = '/^' . preg_quote($local, '/') . '\+t([0-9a-f]{16})@' . preg_quote($dominio, '/') . '$/';
+    $tokens = [];
     foreach ($para as $d) {
-        if (preg_match($patron, strtolower((string)$d), $m)) { return $m[1]; }
+        if (preg_match($patron, strtolower((string)$d), $m)) { $tokens[$m[1]] = true; }
     }
-    return null;
+    return array_keys($tokens);
+}
+
+/** Anota el resultado de un correo reclamado. Devuelve $cardId. */
+function correo_anotar(string $clave, string $resultado, ?string $cardId = null): ?string {
+    q('UPDATE x_correo_procesado SET resultado = ?, card_id = ? WHERE clave = ?', [$resultado, $cardId, $clave]);
+    return $cardId;
 }
 
 /**
- * Crea la tarjeta de un correo ya leído (ver correo_tablero_mensaje) y devuelve su id, o null si no corresponde:
- * no va a ninguna dirección +t<token> de la casilla (ni se anota), ya se procesó (mismo token y Message-ID), el token
- * no es de ningún tablero, no está autenticado, el remitente no es un usuario activo o no es editor del tablero, o el
- * tablero no tiene listas activas. Cada caso queda anotado en x_correo_procesado.resultado; nunca se contesta.
- * La tarjeta (y sus adjuntos) se crean con api_interna() como el remitente: misma validación, actividad, avisos y
- * webhooks que si la creara desde la interfaz. No llamar dentro de una transacción.
+ * Reclama el correo para el tablero de $token (una fila por token + Message-ID: un correo nunca crea dos tarjetas en
+ * el mismo tablero) y hace las comprobaciones que no necesitan el cuerpo: token de un tablero, autenticación de Google,
+ * remitente usuario activo y editor. Devuelve {clave, boardId, usuario} o null (ya visto, o rechazado y anotado).
+ * Sirve con un mensaje armado sólo con las cabeceras.
  */
-function correo_tablero_procesar(array $mensaje): ?string {
-    $token = correo_token_de((array)($mensaje['para'] ?? []));
-    if ($token === null) { return null; }
+function correo_tablero_validar(array $mensaje, string $token): ?array {
     $messageId = (string)($mensaje['messageId'] ?? '');
-    if ($messageId === '') { $messageId = 'sin-id:' . hash('sha256', json_encode([$mensaje['de'] ?? '', $mensaje['asunto'] ?? '', $mensaje['texto'] ?? ''])); }
+    if ($messageId === '') { $messageId = 'sin-id:' . hash('sha256', json_encode([$mensaje['de'] ?? '', $mensaje['asunto'] ?? ''])); }
     $clave = hash('sha256', $token . "\n" . $messageId);
     $de = strtolower(trim((string)($mensaje['de'] ?? '')));
     $boardId = qv('SELECT board_id FROM x_tablero WHERE correo_token = ?', [$token]);
     $boardId = $boardId === null ? null : (string)$boardId;
 
-    // Se reclama antes de crear nada: dos corridas (o el mismo correo dos veces) nunca crean dos tarjetas.
     $nuevo = q('INSERT IGNORE INTO x_correo_procesado (clave, message_id, board_id, remitente, resultado, created_at)
                 VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))',
-        [$clave, mb_strcut($messageId, 0, 255, 'UTF-8'), $boardId, mb_strcut($de, 0, 255, 'UTF-8'), 'procesando'])->rowCount();
+        [$clave, mb_strcut($messageId, 0, 255, 'UTF-8'), $boardId, $de === '' ? null : mb_strcut($de, 0, 255, 'UTF-8'), 'procesando'])->rowCount();
     if ($nuevo !== 1) { return null; }
-    $anotar = function (string $resultado, ?string $cardId = null) use ($clave): ?string {
-        q('UPDATE x_correo_procesado SET resultado = ?, card_id = ? WHERE clave = ?', [$resultado, $cardId, $clave]);
-        return $cardId;
-    };
 
+    if ($boardId === null) { correo_anotar($clave, 'token_invalido'); return null; }
+    if ($de === '') { correo_anotar($clave, 'remitente_invalido'); return null; }
+    $dominio = substr($de, strrpos($de, '@') + 1);
+    $ars = (array)($mensaje['autenticacion'] ?? []);
+    if (count($ars) !== 2 || array_filter($ars, fn($ar) => !correo_autenticado((string)$ar, $dominio)) !== []) {
+        correo_anotar($clave, 'no_autenticado');
+        return null;
+    }
+    $usuario = q1('SELECT * FROM user_account WHERE LOWER(email) = ? AND is_deactivated = 0', [$de]);
+    if ($usuario === null) { correo_anotar($clave, 'remitente_ajeno'); return null; }
+    if (!puede_editar_board($usuario, $boardId)) { correo_anotar($clave, 'sin_permiso'); return null; }
+    return ['clave' => $clave, 'boardId' => $boardId, 'usuario' => $usuario];
+}
+
+/**
+ * Crea la tarjeta (y sus adjuntos) de un correo ya validado ($ctx de correo_tablero_validar) con api_interna() como el
+ * remitente: misma validación, actividad, avisos y webhooks que desde la interfaz. Devuelve su id o null (anotado).
+ * No llamar dentro de una transacción.
+ */
+function correo_tablero_crear(array $ctx, array $mensaje): ?string {
+    ['clave' => $clave, 'boardId' => $boardId, 'usuario' => $usuario] = $ctx;
     try {
-        if ($boardId === null) { return $anotar('token_invalido'); }
-        $dominio = str_contains($de, '@') ? substr($de, strrpos($de, '@') + 1) : '';
-        if (!correo_autenticado((string)($mensaje['autenticacion'] ?? ''), $dominio)) { return $anotar('no_autenticado'); }
-        $usuario = q1('SELECT * FROM user_account WHERE LOWER(email) = ? AND is_deactivated = 0', [$de]);
-        if ($usuario === null) { return $anotar('remitente_ajeno'); }
-        if (!puede_editar_board($usuario, $boardId)) { return $anotar('sin_permiso'); }
         $listId = correo_lista_destino($boardId);
-        if ($listId === null) { return $anotar('sin_lista'); }
+        if ($listId === null) { return correo_anotar($clave, 'sin_lista'); }
 
         $nombre = trim(preg_replace('/[\x00-\x1f\x7f]+|\s+/u', ' ', (string)($mensaje['asunto'] ?? '')) ?? '');
         $nombre = $nombre === '' ? '(sin asunto)' : mb_substr($nombre, 0, 1024);
@@ -250,15 +387,31 @@ function correo_tablero_procesar(array $mensaje): ?string {
         ], $usuario);
         if ($r->status !== 200) {
             error_log("correo_tablero: no se pudo crear la tarjeta en el tablero $boardId ({$r->status} " . ($r->cuerpo['message'] ?? '') . ')');
-            return $anotar('error');
+            return correo_anotar($clave, 'error');
         }
         $cardId = (string)$r->cuerpo['item']['id'];
         foreach ((array)($mensaje['adjuntos'] ?? []) as $a) { correo_adjuntar($cardId, $a, $usuario); }
-        return $anotar('ok', $cardId);
+        return correo_anotar($clave, 'ok', $cardId);
     } catch (Throwable $e) {
-        $anotar('error');
+        correo_anotar($clave, 'error');
         throw $e;
     }
+}
+
+/**
+ * Procesa un correo ya leído entero (ver correo_tablero_mensaje): una tarjeta en el tablero de cada dirección +t<token>
+ * a la que va. Devuelve el id de la primera tarjeta creada, o null si no creó ninguna (cada caso queda anotado en
+ * x_correo_procesado.resultado; un correo que no va a ninguna dirección +t<token> ni se anota). Nunca se contesta.
+ */
+function correo_tablero_procesar(array $mensaje): ?string {
+    $primera = null;
+    foreach (correo_tokens_de((array)($mensaje['para'] ?? [])) as $token) {
+        $ctx = correo_tablero_validar($mensaje, $token);
+        if ($ctx === null) { continue; }
+        $id = correo_tablero_crear($ctx, $mensaje);   // siempre: en cada tablero, no sólo hasta la primera
+        $primera ??= $id;
+    }
+    return $primera;
 }
 
 /** Sube un adjunto del correo a la tarjeta como $usuario (la API aplica el límite de subidas). Uno que falla se saltea. */
@@ -286,20 +439,18 @@ function correo_adjuntar(string $cardId, array $adjunto, array $usuario): void {
 /**
  * Tarea del cron: lee los correos nuevos dirigidos a los tableros y crea sus tarjetas. Devuelve cuántas creó.
  * No hace nada (ni se conecta) si imap.activo no es true, falta la clave o ningún tablero tiene el correo activado.
- * Busca por destinatario (una búsqueda por dirección +t<token>), vuelve a mirar los destinatarios en las cabeceras
- * antes de bajar un mensaje y nunca escribe en la casilla. $abrir(cfg): XimapBuzon (los tests pasan un doble).
- * Un error de la casilla corta la corrida sin avanzar el UID; uno al procesar un mensaje lo saltea (queda anotado).
+ * Por cada mensaje: busca por destinatario (una búsqueda por dirección +t<token>); baja sólo cabeceras y tamaño;
+ * exige la dirección exacta; avanza el UID; valida (remitente, autenticación, permisos) y reclama; recién entonces,
+ * si cabe en correo_max_bytes() y en la memoria, baja el cuerpo. Nunca escribe en la casilla. $abrir(cfg): XimapBuzon.
+ * Un error de la casilla corta la corrida (el mensaje en curso ya quedó reclamado: a lo sumo una vez); uno al
+ * procesar un mensaje lo saltea.
  */
 function correo_tablero_leer(?float $limite = null, ?callable $abrir = null): int {
     $cfg = correo_cfg();
     if (!correo_activo() || (string)($cfg['clave'] ?? '') === '') { return 0; }
     if ($limite !== null && microtime(true) >= $limite) { return 0; }
-    $direcciones = [];
-    foreach (q('SELECT correo_token FROM x_tablero WHERE correo_token IS NOT NULL ORDER BY board_id')->fetchAll(PDO::FETCH_COLUMN) as $t) {
-        $d = correo_direccion((string)$t);
-        if ($d !== null) { $direcciones[$d] = true; }
-    }
-    if ($direcciones === []) { return 0; }
+    $tokens = array_map('strval', q('SELECT correo_token FROM x_tablero WHERE correo_token IS NOT NULL ORDER BY board_id')->fetchAll(PDO::FETCH_COLUMN));
+    if ($tokens === []) { return 0; }
 
     /** @var XimapBuzon $buzon */
     $buzon = ($abrir ?? 'ximap_abrir')($cfg);
@@ -313,29 +464,40 @@ function correo_tablero_leer(?float $limite = null, ?callable $abrir = null): in
         $ultimo = (int)(x_cursor_leer('imap_uid') ?? 0);
         $desde = $ultimo === 0 ? gmdate('d-M-Y', time() - CORREO_DIAS_PRIMERA_VEZ * 86400) : null;
         $uids = [];
-        foreach (array_keys($direcciones) as $d) {
-            foreach ($buzon->buscar($d, $ultimo + 1, $desde) as $uid) {
+        foreach ($tokens as $t) {
+            foreach ($buzon->buscar((string)correo_direccion($t), $ultimo + 1, $desde) as $uid) {
                 if ($uid > $ultimo) { $uids[$uid] = true; }
             }
         }
         ksort($uids);
         foreach (array_slice(array_keys($uids), 0, CORREO_MAX_POR_CORRIDA) as $uid) {
             if ($limite !== null && microtime(true) >= $limite) { break; }
-            $cab = $buzon->cabeceras($uid);
-            // El servidor busca "parecido"; acá se exige la dirección exacta antes de bajar el mensaje.
-            if (array_intersect(correo_destinatarios($cab), array_keys($direcciones)) !== []) {
-                $crudo = $buzon->mensaje($uid, CORREO_MAX_BYTES);
+            ['cabeceras' => $cab, 'tamano' => $tamano] = $buzon->cabeceras($uid);
+            x_cursor_poner('imap_uid', (string)$uid);   // antes de procesar: un mensaje que rompe todo no se reintenta
+            // El servidor busca "parecido"; acá se exige la dirección exacta de un tablero activo.
+            $suyos = array_values(array_intersect(correo_tokens_de(correo_destinatarios($cab)), $tokens));
+            if ($suyos === []) { continue; }
+            try {
+                $previo = correo_tablero_mensaje($cab . "\r\n\r\n");
+                $validados = array_values(array_filter(array_map(fn($t) => correo_tablero_validar($previo, $t), $suyos)));
+                if ($validados === []) { continue; }
+                $motivo = $tamano <= 0 || $tamano > correo_max_bytes() ? 'muy_grande' : (correo_memoria_alcanza($tamano) ? null : 'sin_memoria');
+                $crudo = $motivo === null ? $buzon->mensaje($uid, correo_max_bytes()) : null;
                 if ($crudo === null) {
-                    correo_anotar_salteado($cab, 'muy_grande');
-                } else {
-                    try {
-                        if (correo_tablero_procesar(correo_tablero_mensaje($crudo)) !== null) { $creadas++; }
-                    } catch (Throwable $e) {
-                        error_log("correo_tablero: UID $uid salteado: " . $e->getMessage());
-                    }
+                    foreach ($validados as $v) { correo_anotar($v['clave'], $motivo ?? 'muy_grande'); }
+                    continue;
                 }
+                $mensaje = correo_tablero_mensaje($crudo);
+                unset($crudo);
+                foreach ($validados as $v) {
+                    if (correo_tablero_crear($v, $mensaje) !== null) { $creadas++; }
+                }
+            } catch (RuntimeException $e) {
+                if (str_starts_with($e->getMessage(), 'IMAP:')) { throw $e; }   // la casilla: se corta la corrida
+                error_log("correo_tablero: UID $uid salteado: " . $e->getMessage());
+            } catch (Throwable $e) {
+                error_log("correo_tablero: UID $uid salteado: " . $e->getMessage());
             }
-            x_cursor_poner('imap_uid', (string)$uid);
         }
     } finally {
         $buzon->cerrar();
@@ -343,13 +505,7 @@ function correo_tablero_leer(?float $limite = null, ?callable $abrir = null): in
     return $creadas;
 }
 
-/** Anota un correo que no se procesa entero (por ejemplo, muy grande) para que quede registro. */
-function correo_anotar_salteado(string $cabeceras, string $resultado): void {
-    $token = correo_token_de(correo_destinatarios($cabeceras));
-    if ($token === null) { return; }
-    $messageId = correo_message_id($cabeceras);
-    q('INSERT IGNORE INTO x_correo_procesado (clave, message_id, board_id, remitente, resultado, created_at)
-       VALUES (?, ?, (SELECT board_id FROM x_tablero WHERE correo_token = ?), ?, ?, UTC_TIMESTAMP(3))',
-        [hash('sha256', $token . "\n" . $messageId), $messageId, $token,
-         mb_strcut(ximap_direccion(ximap_cabecera($cabeceras, 'From')), 0, 255, 'UTF-8'), $resultado]);
+/** Borra el registro de correos procesados de más de CORREO_DIAS_REGISTRO días (lo llama cron_purgas). */
+function correo_purgar(): int {
+    return q('DELETE FROM x_correo_procesado WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL ' . CORREO_DIAS_REGISTRO . ' DAY')->rowCount();
 }

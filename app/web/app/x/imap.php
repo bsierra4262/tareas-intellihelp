@@ -20,6 +20,8 @@ declare(strict_types=1);
 const XIMAP_TOPE_ABSOLUTO = 67108864;
 /** Tope de las cabeceras de un mensaje. */
 const XIMAP_BYTES_CABECERAS = 262144;
+/** Partes MIME que se recorren por mensaje (contando las anidadas): un correo con miles de partes no traba el cron. */
+const XIMAP_MAX_PARTES = 100;
 
 /** La casilla de donde sale el correo a tablero. La implementa XimapSocket; los tests, un doble. */
 interface XimapBuzon {
@@ -27,8 +29,8 @@ interface XimapBuzon {
     public function uidvalidity(): int;
     /** UIDs (ascendentes, >= $desdeUid) de los mensajes de INBOX dirigidos a $direccion; $desde = 'd-M-Y' (SINCE) o null. */
     public function buscar(string $direccion, int $desdeUid, ?string $desde): array;
-    /** Cabeceras crudas del mensaje ('' si ya no está). */
-    public function cabeceras(int $uid): string;
+    /** Cabeceras crudas y tamaño (RFC822.SIZE) del mensaje, sin bajar el cuerpo: {cabeceras, tamano} ('' y 0 si ya no está). */
+    public function cabeceras(int $uid): array;
     /** El mensaje entero, o null si pasa de $maxBytes o no se pudo leer entero. */
     public function mensaje(int $uid, int $maxBytes): ?string;
     public function cerrar(): void;
@@ -95,10 +97,10 @@ final class XimapSocket implements XimapBuzon {
         return $uids;
     }
 
-    public function cabeceras(int $uid): string {
-        $r = ximap_cmd($this->fp, "UID FETCH $uid (BODY.PEEK[HEADER])", XIMAP_BYTES_CABECERAS + 65536);
-        if (!$r['ok']) { throw new RuntimeException('IMAP: no se pudieron leer las cabeceras'); }
-        return $r['literal'];
+    public function cabeceras(int $uid): array {
+        $r = ximap_cmd($this->fp, "UID FETCH $uid (RFC822.SIZE BODY.PEEK[HEADER])", XIMAP_BYTES_CABECERAS);
+        if (!$r['ok'] || $r['truncado']) { throw new RuntimeException('IMAP: no se pudieron leer las cabeceras'); }
+        return ['cabeceras' => $r['literal'], 'tamano' => preg_match('/RFC822\.SIZE (\d+)/i', $r['crudo'], $m) ? (int)$m[1] : 0];
     }
 
     public function mensaje(int $uid, int $maxBytes): ?string {
@@ -135,7 +137,8 @@ function ximap_abrir(array $cfg): XimapSocket {
     $fp = @stream_socket_client("tcp://$host:$port", $en, $es, 20, STREAM_CLIENT_CONNECT, $ctx);
     if (!$fp) { throw new RuntimeException("IMAP: no se pudo conectar a $host:$port ($es)"); }
     stream_set_timeout($fp, 30);
-    if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+    // Sólo TLS 1.2 o 1.3.
+    if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) {
         fclose($fp);
         throw new RuntimeException("IMAP: no se pudo establecer TLS con $host");
     }
@@ -151,7 +154,8 @@ function ximap_cita(string $v): string {
 /**
  * Manda un comando y lee la respuesta entera (líneas y literales {n}) hasta la línea con su etiqueta.
  * Lo que pasa de $limiteBytes se lee y se descarta (truncado=true) para no desfasar la conexión; pasado
- * XIMAP_TOPE_ABSOLUTO se abandona (sucio=true).
+ * XIMAP_TOPE_ABSOLUTO se abandona (sucio=true). Cada literal se guarda una sola vez (en `literales`): `crudo` y
+ * `lineas` sólo tienen las líneas de protocolo (con la marca {n}), no otra copia del mensaje.
  * @param resource $fp
  * @return array{ok:bool, texto:string, lineas:array<int,string>, crudo:string, literal:string, literales:array<int,string>, truncado:bool, sucio:bool}
  */
@@ -192,9 +196,8 @@ function ximap_cmd($fp, string $comando, int $limiteBytes = 8388608): array {
                 if (strlen($trozo) > max(0, $lugar)) { $truncado = true; }
             }
             $guardados += strlen($buf);
-            $crudo .= $buf;
             $literales[] = $buf;
-            $lineas[] = rtrim($linea, "\r\n") . "\n" . $buf;
+            $lineas[] = rtrim($linea, "\r\n");
             continue;
         }
         $lineas[] = rtrim($linea, "\r\n");
@@ -286,6 +289,19 @@ function ximap_cabecera(string $cabeceras, string $nombre): string {
     return '';
 }
 
+/** Las cabeceras en orden, de arriba hacia abajo, con las continuaciones unidas: list<[nombre en minúsculas, valor]>. */
+function ximap_cabeceras_lista(string $cabeceras): array {
+    $out = [];
+    foreach (preg_split('/\r?\n/', $cabeceras) ?: [] as $l) {
+        if ($l === '') { continue; }
+        if (($l[0] === ' ' || $l[0] === "\t") && $out !== []) { $out[count($out) - 1][1] .= ' ' . trim($l); continue; }
+        $dos = strpos($l, ':');
+        if ($dos === false || $dos === 0) { continue; }
+        $out[] = [strtolower(rtrim(substr($l, 0, $dos))), trim(substr($l, $dos + 1))];
+    }
+    return $out;
+}
+
 /** Todas las direcciones de un encabezado de direcciones (To, Cc, Delivered-To), en minúsculas y sin repetir. */
 function ximap_direcciones(string $cabecera): array {
     preg_match_all('/[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i', ximap_texto($cabecera), $m);
@@ -325,13 +341,19 @@ function ximap_mime_separar(string $crudo): array {
 /**
  * Recorre las partes de un correo (también anidadas, hasta 7 niveles) y devuelve el primer text/plain, el primer
  * text/html y los adjuntos: toda parte que no es texto para leer (Content-Disposition attachment, o con nombre de
- * archivo, o de otro tipo que text/*). Los adjuntos pasan de $maxAdjuntos se descartan; los de más de $maxBytes se
+ * archivo, o de otro tipo que text/*). A lo sumo XIMAP_MAX_PARTES partes en total. Los adjuntos que pasan de $maxAdjuntos se descartan; los de más de $maxBytes se
  * anotan con datos null (para que quien llama sepa que hubo uno y lo saltee).
  * @return array{texto:string, html:string, adjuntos:list<array{nombre:string, tipo:string, datos:?string}>}
  */
-function ximap_mime_partes(string $crudo, int $maxAdjuntos = 10, int $maxBytes = PHP_INT_MAX, int $profundidad = 0): array {
+function ximap_mime_partes(string $crudo, int $maxAdjuntos = 10, int $maxBytes = PHP_INT_MAX): array {
+    $partes = 0;
+    return ximap_mime_recorrer($crudo, $maxAdjuntos, $maxBytes, 0, $partes);
+}
+
+/** Recorrido de ximap_mime_partes; $partes cuenta las partes de todo el mensaje (tope XIMAP_MAX_PARTES). */
+function ximap_mime_recorrer(string $crudo, int $maxAdjuntos, int $maxBytes, int $profundidad, int &$partes): array {
     $out = ['texto' => '', 'html' => '', 'adjuntos' => []];
-    if ($profundidad > 6) { return $out; }
+    if ($profundidad > 6 || ++$partes > XIMAP_MAX_PARTES) { return $out; }
     [$cab, $cuerpo] = ximap_mime_separar($crudo);
     $tipoCrudo = ximap_cabecera($cab, 'Content-Type');
     $tipo = strtolower(trim(explode(';', $tipoCrudo, 2)[0])) ?: 'text/plain';
@@ -345,7 +367,8 @@ function ximap_mime_partes(string $crudo, int $maxAdjuntos = 10, int $maxBytes =
             if (str_starts_with($t, '--')) { break; }
             $t = (string)preg_replace('/^[ \t]*\r?\n/', '', $t, 1);
             if (str_ends_with($t, "\r")) { $t = substr($t, 0, -1); }
-            $p = ximap_mime_partes($t, $maxAdjuntos - count($out['adjuntos']), $maxBytes, $profundidad + 1);
+            if ($partes >= XIMAP_MAX_PARTES) { break; }
+            $p = ximap_mime_recorrer($t, $maxAdjuntos - count($out['adjuntos']), $maxBytes, $profundidad + 1, $partes);
             if ($out['texto'] === '' && $p['texto'] !== '') { $out['texto'] = $p['texto']; }
             if ($out['html'] === '' && $p['html'] !== '') { $out['html'] = $p['html']; }
             foreach ($p['adjuntos'] as $a) {

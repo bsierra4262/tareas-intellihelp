@@ -54,7 +54,9 @@ igual(CT_DIRECCION, $m['para'][0] ?? null, 'test_correo_mensaje: Delivered-To en
 igual(['u2@x.com', 'Revisar el presupuesto de diseño', '<texto-1@x.com>'], [$m['de'], $m['asunto'], $m['messageId']],
     'test_correo_mensaje: remitente en minúsculas, asunto decodificado (RFC 2047) y Message-ID');
 ok(str_contains($m['texto'], 'Acá va el detalle'), 'test_correo_mensaje: cuerpo quoted-printable decodificado');
-ok(str_starts_with($m['autenticacion'], 'mx.google.com;'), 'test_correo_mensaje: la PRIMERA cabecera Authentication-Results (la de Google)');
+igual(2, count($m['autenticacion']), 'test_correo_mensaje: ARC-Authentication-Results y Authentication-Results de Google');
+ok(str_starts_with($m['autenticacion'][0] ?? '', 'mx.google.com;') && str_starts_with($m['autenticacion'][1] ?? '', 'mx.google.com;'),
+    'test_correo_mensaje: las dos de mx.google.com (sin el i= del ARC); la de mx.otro.example de más abajo no cuenta');
 
 // ---- test_correo_crea_tarjeta ----
 $id = correo_tablero_procesar($msg('texto'));
@@ -100,7 +102,7 @@ ok(!str_contains($d, 'alert(1)</') && !str_contains($d, '<script') && !str_conta
     'test_correo_html: sin etiquetas, scripts ni estilos');
 ok(str_contains($d, '\<b\>no es HTML\</b\>'), 'test_correo_html: lo que era texto "<b>" queda escapado para Markdown');
 ok(str_contains($d, '\[enlace\](javascript:alert(1))'), 'test_correo_html: un enlace Markdown queda como texto');
-ok(str_contains($d, "- uno\n- dos"), 'test_correo_html: las viñetas quedan como líneas');
+ok(str_contains($d, "\\- uno\n\\- dos"), 'test_correo_html: las viñetas quedan como líneas (con el guion escapado)');
 ok(!str_contains($d, 'Texto citado viejo'), 'test_correo_html: sin la cita de Gmail');
 igual(['captura.png'], array_column(q('SELECT name FROM attachment WHERE card_id = ?', [$id ?? 0])->fetchAll(), 'name'),
     'test_correo_html: la imagen embebida queda como adjunto');
@@ -109,10 +111,12 @@ igual((string)qv('SELECT id FROM attachment WHERE card_id = ?', [$id ?? 0]), (st
 
 // ---- test_correo_markdown ----
 $id = correo_tablero_procesar($msg('texto', ['<texto-1@x.com>' => '<md-1@x.com>',
-    'Hola equipo,' => "![pixel](https://rastreo.example/p.png) <img src=x onerror=alert(1)> **ojo** `code` # título"]));
+    'Hola equipo,' => "![pixel](https://rastreo.example/p.png) <img src=x onerror=alert(1)> **ojo** `code` # título\n1. uno\n+ dos\n- tres\n=3D=3D=3D\n  2) cuatro"]));   // el cuerpo es quoted-printable: "=" va como =3D
 $d = (string)qv('SELECT description FROM card WHERE id = ?', [$id ?? 0]);
 ok(str_starts_with($d, '\!\[pixel\](https://rastreo.example/p.png) \<img src=x onerror=alert(1)\> \*\*ojo\*\* \`code\` \# título'),
     'test_correo_markdown: imágenes, HTML, énfasis y código quedan escapados (se ven tal cual)');
+ok(str_contains($d, "\n1\\. uno\n\\+ dos\n\\- tres\n\\===\n2\\) cuatro\n"), 'test_correo_markdown: listas y subrayados a principio de línea también');
+ok(str_contains($d, 'presupuesto antes del viernes. Acá'), 'test_correo_markdown: un punto en medio de la línea no se toca');
 
 // ---- test_correo_remitente_ajeno ----
 $antes = $cuenta('card');
@@ -126,17 +130,76 @@ igual('sin_permiso', $resultado('<u4-1@x.com>'), 'test_correo_remitente_ajeno: a
 // ---- test_correo_falsificado (P21) ----
 igual(null, correo_tablero_procesar($msg('falsificado')), 'test_correo_falsificado: From de un editor sin SPF/DMARC no crea nada');
 igual([$antes, 'no_autenticado'], [$cuenta('card'), $resultado('<falso-1@x.com>')], 'test_correo_falsificado: anotado no_autenticado');
-$sinAuth = $eml('texto', ['<texto-1@x.com>' => '<sinauth-1@x.com>']);
-$sinAuth = preg_replace('/^Authentication-Results: mx\.google\.com;.*?(?=^Authentication-Results: mx\.otro)/ms', '', $sinAuth);
-igual(null, correo_tablero_procesar(correo_tablero_mensaje($sinAuth)),
-    'test_correo_falsificado: sin la cabecera de Google cuenta la primera que hay (de otro servidor) y no alcanza');
+/** El texto.eml (dmarc=pass de verdad) con un Message-ID propio y el reemplazo por regex pedido. */
+$variante = function (string $id, string $patron, string $por) use ($eml) {
+    $c = preg_replace($patron, $por, $eml('texto', ['<texto-1@x.com>' => "<$id@x.com>"]), 1, $n);
+    ok($n === 1, "test_correo_falsificado: el caso $id se armó");
+    return correo_tablero_mensaje($c);
+};
+$rechaza = function (array $m, string $caso) use ($resultado) {
+    igual([null, 'no_autenticado'], [correo_tablero_procesar($m), $resultado($m['messageId'])], "test_correo_falsificado: $caso");
+};
+$rechaza($variante('sinsello', '/^ARC-Seal:.*?(?=^ARC-Authentication-Results)/ms', ''), 'sin ARC-Seal de Google se rechaza');
+$rechaza($variante('otrosello', '/d=google\.com; s=arc/', 'd=evil.com; s=arc'), 'un ARC-Seal que no es de google.com no vale');
+$rechaza($variante('otroi', '/^ARC-Seal: i=1/m', 'ARC-Seal: i=2'), 'ARC-Seal y ARC-Authentication-Results con distinto i= no valen');
+$rechaza($variante('sinar', '/^Authentication-Results: mx\.google\.com;.*?(?=^Received: from \[10)/ms', ''),
+    'sin el Authentication-Results de Google (el siguiente está debajo de otro Received, lo escribió el remitente)');
+$rechaza($variante('arfalla', '/(Received-SPF:.*?\n)(Authentication-Results: mx\.google\.com;.*?)dmarc=pass/s', '$1$2dmarc=fail'),
+    'si el Authentication-Results de Google no coincide con el ARC (dmarc=fail) se rechaza');
+$rechaza($variante('sinrecibido', '/^Received: from mail\.x\.com.*?(?=^Received-SPF)/ms', ''),
+    'sin el "Received … by mx.google.com" no hay bloque de Google');
+// El remitente agrega su propio bloque "de Google" con pass: queda debajo del Received real de Gmail y no cuenta.
+$falso = "ARC-Seal: i=1; a=rsa-sha256; cv=none; d=google.com; s=arc; b=x\r\nARC-Authentication-Results: i=1; mx.google.com; dmarc=pass header.from=x.com\r\n"
+    . "Received: from x by mx.google.com with ESMTPS id z\r\nAuthentication-Results: mx.google.com; dmarc=pass header.from=x.com\r\nFrom: Usuario Dos <u2@x.com>";
+$rechaza(correo_tablero_mensaje(str_replace("From: Usuario Dos <u2@x.com>", $falso,
+    $eml('falsificado', ['<falso-1@x.com>' => '<falso-2@x.com>']))), 'un bloque "de Google" escrito por el remitente no cuenta');
+igual($antes, $cuenta('card'), 'test_correo_falsificado: ninguna tarjeta');
+
+// ---- test_correo_remitente (From con trampas: P21 / revisión) ----
+foreach (['from_comillas' => '<comillas-1@otro.example>', 'from_comentario' => '<comentario-1@otro.example>'] as $caso => $mid) {
+    $m = $msg($caso);
+    igual('extrano@otro.example', $m['de'], "test_correo_remitente: $caso: el remitente es la dirección real, no la del nombre o comentario");
+    igual([null, 'remitente_ajeno'], [correo_tablero_procesar($m), $resultado($mid)], "test_correo_remitente: $caso: no crea nada como Usuario Dos");
+}
+$from = fn(string $v) => correo_remitente("To: x@y.com\r\nFrom: $v\r\nSubject: s");
+igual('u2@x.com', $from('"Usuario, Dos (x)" <U2@x.com>'), 'test_correo_remitente: comas y paréntesis dentro de comillas no confunden');
+igual('u2@x.com', $from('=?UTF-8?Q?Usuario_Dos?= <u2@x.com> (trabajo)'), 'test_correo_remitente: nombre codificado y comentario al final');
+igual(null, $from('u2@x.com, extrano@otro.example'), 'test_correo_remitente: dos casillas se rechazan');
+igual(null, $from('Equipo: u2@x.com;'), 'test_correo_remitente: un grupo se rechaza');
+igual(null, $from('Equipo:;'), 'test_correo_remitente: un grupo vacío se rechaza');
+igual(null, $from('<u2@x.com> <extrano@otro.example>'), 'test_correo_remitente: dos <…> se rechazan');
+igual(null, $from('<u2@x.com> extrano@otro.example'), 'test_correo_remitente: el <…> tiene que ser lo último');
+igual(null, $from('"sin cerrar <u2@x.com>'), 'test_correo_remitente: comillas sin cerrar se rechazan');
+igual(null, $from('extrano@otro.example (<u2@x.com>'), 'test_correo_remitente: paréntesis sin cerrar se rechaza');
+igual(null, $from('"x"@x.com'), 'test_correo_remitente: parte local entre comillas se rechaza (ante la duda, no)');
+igual(null, correo_remitente("From: u2@x.com\r\nFrom: extrano@otro.example\r\n"), 'test_correo_remitente: dos From se rechazan');
+igual(null, correo_remitente("To: u2@x.com\r\n"), 'test_correo_remitente: sin From, nada');
+igual(null, correo_tablero_procesar($msg('texto', ['<texto-1@x.com>' => '<dosfrom-1@x.com>', 'From: Usuario Dos <U2@x.com>' => "From: Usuario Dos <U2@x.com>\r\nFrom: otro@x.com"])),
+    'test_correo_remitente: con dos From no crea nada');
+igual('remitente_invalido', $resultado('<dosfrom-1@x.com>'), 'test_correo_remitente: anotado remitente_invalido');
 
 // ---- test_correo_autenticacion ----
 $ar = fn(string $resto) => "mx.google.com; $resto";
 igual(true, correo_autenticado($ar('dmarc=pass (p=NONE) header.from=x.com'), 'x.com'), 'test_correo_autenticacion: dmarc=pass alineado');
 igual(false, correo_autenticado($ar('dmarc=pass header.from=otro.com'), 'x.com'), 'test_correo_autenticacion: dmarc=pass de otro dominio no');
-igual(true, correo_autenticado($ar('dkim=pass header.i=@x.com; spf=pass smtp.mailfrom=a@x.com; dmarc=none header.from=x.com'), 'x.com'),
-    'test_correo_autenticacion: spf y dkim alineados alcanzan');
+igual(true, correo_autenticado($ar('dkim=pass header.i=@x.com; spf=pass smtp.mailfrom=a@x.com'), 'x.com'),
+    'test_correo_autenticacion: sin dmarc, spf y dkim alineados alcanzan');
+igual(false, correo_autenticado($ar('dkim=pass header.i=@x.com; spf=pass smtp.mailfrom=a@x.com; dmarc=none header.from=x.com'), 'x.com'),
+    'test_correo_autenticacion: con un dmarc que no es pass (none), no');
+igual(false, correo_autenticado($ar('dmarc=fail header.from=x.com; dmarc=pass header.from=x.com'), 'x.com'), 'test_correo_autenticacion: dmarc repetido no');
+igual(false, correo_autenticado($ar('spf=pass smtp.mailfrom=a@x.com; spf=fail smtp.mailfrom=a@x.com; dkim=pass header.d=x.com'), 'x.com'),
+    'test_correo_autenticacion: spf repetido no');
+igual(true, correo_autenticado($ar('dkim=pass header.d=mailer.example; dkim=pass header.d=x.com; spf=pass smtp.mailfrom=a@x.com'), 'x.com'),
+    'test_correo_autenticacion: dkim repetido sí (varias firmas)');
+igual(false, correo_autenticado($ar('spf=fail smtp.mailfrom="a;dmarc=pass header.from=x.com"@evil.com'), 'x.com'),
+    'test_correo_autenticacion: un ";dmarc=pass" dentro de una parte local entre comillas no cuenta');
+igual(false, correo_autenticado($ar('spf=fail smtp.mailfrom="a\";dmarc=pass header.from=x.com"@evil.com'), 'x.com'),
+    'test_correo_autenticacion: ni con comillas escapadas');
+igual(false, correo_autenticado($ar('dmarc=pass header.from=x.com (comentario sin cerrar'), 'x.com'), 'test_correo_autenticacion: paréntesis sin cerrar no');
+igual(false, correo_autenticado($ar('dmarc=pass header.from=x.com) x'), 'x.com'), 'test_correo_autenticacion: paréntesis suelto no');
+igual(false, correo_autenticado($ar('dmarc=pass header.from=x.com "sin cerrar'), 'x.com'), 'test_correo_autenticacion: comillas sin cerrar no');
+igual(true, correo_autenticado($ar('dmarc=pass ((anidado) header.from=evil.com; spf=fail) header.from=x.com'), 'x.com'),
+    'test_correo_autenticacion: comentarios anidados se quitan enteros');
 igual(false, correo_autenticado($ar('spf=pass smtp.mailfrom=a@x.com; dkim=fail header.i=@x.com'), 'x.com'),
     'test_correo_autenticacion: sólo spf no alcanza');
 igual(false, correo_autenticado($ar('dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=a@x.com'), 'x.com'),
@@ -221,7 +284,7 @@ igual(422, fx_llamar('POST', '/api/x/boards/101/email/regenerate', 2)->status, '
 igual(404, fx_llamar('POST', '/api/x/boards/101/email/regenerate', 4)->status, 'test_correo_direccion: no miembro 404');
 
 // ---- test_correo_leer (buzón falso: nada se marca, sólo se lee lo dirigido al tablero) ----
-final class BuzonFalso implements XimapBuzon {
+class BuzonFalso implements XimapBuzon {
     public array $llamadas = [];
     public int $validez = 7;
     /** @param array<int,string> $mensajes uid => crudo */
@@ -232,7 +295,11 @@ final class BuzonFalso implements XimapBuzon {
         // Como un servidor descuidado: devuelve también lo que no es para esa dirección (el cliente tiene que filtrar).
         return array_values(array_filter(array_keys($this->mensajes), fn($u) => $u >= $desdeUid));
     }
-    public function cabeceras(int $uid): string { $this->llamadas[] = "cabeceras $uid"; return ximap_mime_separar($this->mensajes[$uid])[0]; }
+    public array $tamanos = [];
+    public function cabeceras(int $uid): array {
+        $this->llamadas[] = "cabeceras $uid";
+        return ['cabeceras' => ximap_mime_separar($this->mensajes[$uid])[0], 'tamano' => $this->tamanos[$uid] ?? strlen($this->mensajes[$uid])];
+    }
     public function mensaje(int $uid, int $maxBytes): ?string { $this->llamadas[] = "mensaje $uid"; return $this->mensajes[$uid]; }
     public function cerrar(): void { $this->llamadas[] = 'cerrar'; }
 }
@@ -272,10 +339,61 @@ igual([0, 0], [correo_tablero_leer(null, $abrir), $abrio], 'test_correo_leer: si
 q('UPDATE x_tablero SET correo_token = ? WHERE board_id = 100', [CT_TOKEN]);
 igual(0, correo_tablero_leer(microtime(true) - 1, $abrir), 'test_correo_leer: pasado el plazo no procesa nada');
 
+// ---- test_correo_leer_veneno (cabeceras y tamaño primero; el cuerpo, sólo si pasa todo y cabe) ----
+$buzon->mensajes = [
+    20 => $eml('ajeno', ['<ajeno-1@otro.example>' => '<veneno-1@otro.example>']),   // remitente ajeno: no se baja
+    21 => $eml('texto', ['<texto-1@x.com>' => '<veneno-2@x.com>']),                  // enorme según RFC822.SIZE
+    22 => $eml('texto', ['<texto-1@x.com>' => '<veneno-3@x.com>']),                  // no alcanza la memoria
+    23 => $eml('texto', ['<texto-1@x.com>' => '<veneno-4@x.com>']),                  // bien
+];
+// En esta corrida las subidas pueden ser de 1 TB y la memoria es de 1 GB: 21 no cabe en el tope; 22 (512 MB) cabe en el
+// tope pero no en la memoria (×CORREO_FACTOR_MEMORIA).
+$memoria = ini_get('memory_limit');
+ini_set('memory_limit', '1G');
+$GLOBALS['_config_app']['subidas'] = ['max_bytes' => 1 << 40];
+$buzon->tamanos = [21 => correo_max_bytes() + 1, 22 => 512 * 1048576];
+$buzon->llamadas = [];
+igual(1, correo_tablero_leer(null, $abrir), 'test_correo_leer_veneno: sólo crea la del mensaje sano');
+unset($GLOBALS['_config_app']['subidas']);
+ini_set('memory_limit', (string)$memoria);
+igual(['mensaje 23'], array_values(array_filter($buzon->llamadas, fn($l) => str_starts_with($l, 'mensaje'))),
+    'test_correo_leer_veneno: baja sólo el cuerpo del mensaje que pasó todo');
+igual(['remitente_ajeno', 'muy_grande', 'sin_memoria', 'ok'],
+    [$resultado('<veneno-1@otro.example>'), $resultado('<veneno-2@x.com>'), $resultado('<veneno-3@x.com>'), $resultado('<veneno-4@x.com>')],
+    'test_correo_leer_veneno: cada uno anotado');
+ok(correo_max_bytes() < (int)(subida_max_bytes() * 1.5), 'test_correo_leer_veneno: el tope es ≈ el de una subida en base64');
+// Un mensaje que rompe al procesarse no se reintenta: el UID avanza y queda reclamado antes de bajar el cuerpo.
+$roto = new class([30 => $eml('texto', ['<texto-1@x.com>' => '<veneno-5@x.com>'])]) extends BuzonFalso {
+    public function mensaje(int $uid, int $maxBytes): ?string { throw new RuntimeException('IMAP: se cortó la conexión'); }
+};
+$roto->validez = 8;
+$falla = null;
+try { correo_tablero_leer(null, fn() => $roto); } catch (RuntimeException $e) { $falla = $e->getMessage(); }
+igual(['IMAP: se cortó la conexión', '30', 'procesando'], [$falla, x_cursor_leer('imap_uid'), $resultado('<veneno-5@x.com>')],
+    'test_correo_leer_veneno: un error de la casilla corta la corrida, pero el UID ya avanzó y el mensaje quedó reclamado');
+igual('cerrar', end($roto->llamadas), 'test_correo_leer_veneno: y cierra la sesión igual');
+igual(0, correo_tablero_leer(null, fn() => $roto), 'test_correo_leer_veneno: la corrida siguiente no lo reintenta');
+
+// ---- test_correo_dos_tableros ----
+q('INSERT INTO x_tablero (board_id, correo_token) VALUES (101, ?) ON DUPLICATE KEY UPDATE correo_token = VALUES(correo_token)', ['0123456789abcdef']);
+$antes = $cuenta('card');
+$id = correo_tablero_procesar($msg('texto', ['<texto-1@x.com>' => '<dos-1@x.com>',
+    'To: Tablero <ithos+t' . CT_TOKEN . '@intellihelp.tech>' => 'To: ithos+t' . CT_TOKEN . '@intellihelp.tech, ithos+t0123456789abcdef@intellihelp.tech']));
+igual([true, $antes + 2, 1, 1], [is_string($id), $cuenta('card'), $cuenta('card', "board_id = 100 AND name = 'Revisar el presupuesto de diseño' AND id = ?", [$id ?? 0]),
+    $cuenta('card', "board_id = 101 AND list_id = 290")], 'test_correo_dos_tableros: una tarjeta en cada tablero (devuelve la primera)');
+q('UPDATE x_tablero SET correo_token = NULL WHERE board_id = 101');
+
+// ---- test_correo_purga ----
+q("INSERT INTO x_correo_procesado (clave, message_id, resultado, created_at) VALUES (?, 'viejo', 'ok', UTC_TIMESTAMP(3) - INTERVAL 91 DAY)", [str_repeat('a', 64)]);
+$n = $cuenta('x_correo_procesado');
+igual([1, $n - 1], [correo_purgar(), $cuenta('x_correo_procesado')], 'test_correo_purga: borra sólo lo de más de 90 días');
+ok(str_contains((string)file_get_contents(__DIR__ . '/../app/web/app/cron.php'), "'correo_purgar'"), 'test_correo_purga: cron_purgas la llama');
+
 // ---- test_correo_cron ----
 $GLOBALS['_config_app']['imap']['activo'] = false;
 $r = cron_correr(new DateTimeImmutable('now', new DateTimeZone('UTC')), 'correo_tablero');
 igual(0, $r['correo_tablero'] ?? null, 'test_correo_cron: la tarea existe y, apagada, no hace nada');
+igual('correo_tablero', CRON_TAREAS[count(CRON_TAREAS) - 1], 'test_correo_cron: va última (después del backup y la salud)');
 $GLOBALS['_config_app']['imap'] = $IMAP_CT;
 
 // ---- test_ximap_socket (servidor IMAP guionado: comandos de sólo lectura) ----
@@ -300,6 +418,10 @@ final class ImapGuion {
         if (preg_match('/^UID FETCH (\d+) \(RFC822\.SIZE\)/', $cmd, $m)) {
             return "* 1 FETCH (UID {$m[1]} RFC822.SIZE " . strlen(self::$mensajes[(int)$m[1]]) . ")\r\n$tag OK Success\r\n";
         }
+        if (preg_match('/^UID FETCH (\d+) \(RFC822\.SIZE BODY\.PEEK\[HEADER\]\)/', $cmd, $m)) {
+            $d = ximap_mime_separar(self::$mensajes[(int)$m[1]])[0] . "\r\n\r\n";
+            return "* 1 FETCH (UID {$m[1]} RFC822.SIZE " . strlen(self::$mensajes[(int)$m[1]]) . " BODY[HEADER] {" . strlen($d) . "}\r\n$d)\r\n$tag OK Success\r\n";
+        }
         if (preg_match('/^UID FETCH (\d+) \(BODY\.PEEK\[(HEADER)?\]\)/', $cmd, $m)) {
             $d = self::$mensajes[(int)$m[1]];
             if (($m[2] ?? '') === 'HEADER') { $d = ximap_mime_separar($d)[0] . "\r\n\r\n"; }
@@ -317,7 +439,10 @@ ImapGuion::$mensajes = [9 => $eml('texto')];
 $s = new XimapSocket(fopen('imapguion://x', 'r+'), 'ithos@intellihelp.tech', 'cla"ve');
 igual(42, $s->uidvalidity(), 'test_ximap_socket: UIDVALIDITY del EXAMINE');
 igual([9], $s->buscar(CT_DIRECCION, 5, '01-Nov-2026'), 'test_ximap_socket: filtra los UID menores al pedido ("n:*" devuelve el último)');
-ok(str_starts_with($s->cabeceras(9), 'Delivered-To: ' . CT_DIRECCION), 'test_ximap_socket: cabeceras con BODY.PEEK[HEADER]');
+$c = $s->cabeceras(9);
+ok(str_starts_with($c['cabeceras'], 'Delivered-To: ' . CT_DIRECCION) && !str_contains($c['cabeceras'], 'Hola equipo'),
+    'test_ximap_socket: cabeceras con BODY.PEEK[HEADER], sin el cuerpo');
+igual(strlen($eml('texto')), $c['tamano'], 'test_ximap_socket: y el tamaño (RFC822.SIZE) en el mismo FETCH');
 igual($eml('texto'), $s->mensaje(9, 1048576), 'test_ximap_socket: el mensaje entero (literal)');
 igual(null, $s->mensaje(9, 100), 'test_ximap_socket: más grande que el tope: null sin bajarlo');
 $s->cerrar();
@@ -337,3 +462,14 @@ igual([1, 'application/pdf', 'factura noviembre.pdf'], [count($p['adjuntos']), $
 $p = ximap_mime_partes($eml('adjunto_pdf'), 10, 10)['adjuntos'];
 igual([1, true, null], [count($p), array_key_exists('datos', $p[0] ?? []), $p[0]['datos'] ?? null], 'test_ximap_partes: más grande que el tope: datos null');
 igual([], ximap_mime_partes($eml('adjunto_pdf'), 0)['adjuntos'], 'test_ximap_partes: tope de cantidad');
+$muchas = "Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n" . str_repeat("--b\r\nContent-Type: text/plain\r\n\r\nx\r\n", 5000) . "--b--\r\n";
+$t0 = microtime(true);
+$p = ximap_mime_partes($muchas, 1000);
+ok(microtime(true) - $t0 < 2 && $p['texto'] === 'x', 'test_ximap_partes: 5000 partes se cortan en XIMAP_MAX_PARTES');
+$r = ximap_cmd(fopen('imapguion://y', 'r+'), 'NOOP');   // saludo + respuesta
+ImapGuion::$mensajes = [9 => $eml('texto')];
+$f = fopen('imapguion://z', 'r+');
+fgets($f);
+$r = ximap_cmd($f, 'UID FETCH 9 (BODY.PEEK[])');
+igual([1, false], [count($r['literales']), str_contains($r['crudo'] . implode('', $r['lineas']), 'Hola equipo')],
+    'test_ximap_cmd: el literal se guarda una sola vez (no también en crudo ni en lineas)');
