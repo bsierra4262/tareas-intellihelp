@@ -392,3 +392,27 @@ igual([200, 0, 1, 0], [$r->status, $cuenta('x_espejo', 'list_id = 3211'), $aviso
 $r = fx_llamar('DELETE', '/api/cards/3302', 2);
 igual([200, 0, 1], [$r->status, $cuenta('x_espejo', 'card_id = 3302'), $avisoBorrado($e1)],
     'test_x_espejo_cascada_avisada: borrar la tarjeta origen borra sus espejos y avisa al tablero que los muestra');
+
+// test_x_espejo_carrera: el INSERT que choca con el UNIQUE (otro pedido lo creó en el medio) devuelve el que ya está.
+$r = fx_llamar('POST', '/api/x/cards/3304/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+$ganador = (string)($r->cuerpo['item']['id'] ?? '');
+$antesAvisos = $cuenta('cambio', "evento = 'xMirrorUpdate'");
+[$fila, $nuevo] = x_espejo_insertar('3304', '3001', '3210', 2, '2');   // como si la consulta previa no lo hubiera visto
+igual([$ganador, false, 1], [(string)$fila['id'], $nuevo, $cuenta('x_espejo', 'card_id = 3304 AND list_id = 3210')],
+    'test_x_espejo_carrera: errno 1062 → el espejo existente, sin fila nueva');
+igual($antesAvisos, $cuenta('cambio', "evento = 'xMirrorUpdate'"), 'test_x_espejo_carrera: sin aviso');
+
+// test_x_migracion_006_deduplica: sobre una base con espejos repetidos, 006 deja el de id más bajo y crea el índice.
+q('DROP INDEX x_espejo_card_list_unique ON x_espejo');
+foreach ([99999011, 99999010, 99999012] as $id) {
+    q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, created_at) VALUES (?, 3304, 3000, 3200, 1, UTC_TIMESTAMP(3))', [$id]);
+}
+db_cargar_script(db(), (string)file_get_contents(__DIR__ . '/../app/db/migraciones/006_x_espejos_unico.sql'));
+igual(['99999010'], array_map('strval', q('SELECT id FROM x_espejo WHERE card_id = 3304 AND list_id = 3200')->fetchAll(PDO::FETCH_COLUMN)),
+    'test_x_migracion_006_deduplica: de los repetidos queda el de id más bajo');
+igual([$ganador], array_map('strval', q('SELECT id FROM x_espejo WHERE card_id = 3304 AND list_id = 3210')->fetchAll(PDO::FETCH_COLUMN)),
+    'test_x_migracion_006_deduplica: los que no están repetidos no se tocan');
+igual(1, (int)qv("SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE()
+    AND table_name = 'x_espejo' AND index_name = 'x_espejo_card_list_unique' AND non_unique = 0"), 'test_x_migracion_006_deduplica: el índice único quedó');
+db_cargar_script(db(), (string)file_get_contents(__DIR__ . '/../app/db/migraciones/006_x_espejos_unico.sql'));
+igual(1, $cuenta('x_espejo', 'card_id = 3304 AND list_id = 3200'), 'test_x_migracion_006_deduplica: correrla otra vez no cambia nada (idempotente)');

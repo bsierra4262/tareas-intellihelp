@@ -103,16 +103,36 @@ function api_x_espejo_crear(array $params): never {
         error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Card is archived or in trash');
     }
     // Un espejo por tarjeta y lista (migración 006): si ya está, se devuelve ése (idempotente, sin aviso).
-    $existente = q1('SELECT e.*, l.board_id AS tablero FROM x_espejo e JOIN list l ON l.id = e.list_id WHERE e.card_id = ? AND e.list_id = ?',
-        [$id, $in['listId']]);
-    if ($existente !== null) { json(200, ['item' => x_presentar_espejo($existente, $u)]); }
+    $ya = x_espejo_de((string)$id, (string)$in['listId']);
+    if ($ya !== null) { json(200, ['item' => x_presentar_espejo($ya, $u)]); }
 
-    $eid = nuevo_id();
-    q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, creador_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))', [$eid, $id, $destino, $in['listId'], $in['position'], (string)$u['id']]);
-    $item = x_presentar_espejo(x_espejo_fila($eid), $u);
-    x_espejo_avisar($destino, $eid, $item);
+    [$fila, $nuevo] = x_espejo_insertar((string)$id, $destino, (string)$in['listId'], $in['position'], (string)$u['id']);
+    $item = x_presentar_espejo($fila, $u);
+    if ($nuevo) { x_espejo_avisar($destino, (string)$fila['id'], $item); }
     json(200, ['item' => $item]);
+}
+
+/** Espejo de la tarjeta en la lista (fila de x_espejo_fila), o null. */
+function x_espejo_de(string $cardId, string $listId): ?array {
+    return q1('SELECT e.*, l.board_id AS tablero FROM x_espejo e JOIN list l ON l.id = e.list_id WHERE e.card_id = ? AND e.list_id = ?',
+        [$cardId, $listId]);
+}
+
+/**
+ * INSERT del espejo. Si otro pedido lo creó entre la consulta previa y este INSERT (UNIQUE card_id+list_id, errno
+ * 1062), devuelve ése: [fila, false]. Si no, [fila nueva, true].
+ */
+function x_espejo_insertar(string $cardId, string $boardId, string $listId, int|float $posicion, string $creador): array {
+    $eid = nuevo_id();
+    try {
+        q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, creador_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))', [$eid, $cardId, $boardId, $listId, $posicion, $creador]);
+    } catch (PDOException $e) {
+        $ya = (int)($e->errorInfo[1] ?? 0) === 1062 ? x_espejo_de($cardId, $listId) : null;
+        if ($ya === null) { throw $e; }
+        return [$ya, false];
+    }
+    return [x_espejo_fila($eid), true];
 }
 
 /** Espejo de la ruta, con el usuario editor de su tablero (no lo ve: 404; lector: 403). Devuelve [u, fila]. */
