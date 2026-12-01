@@ -199,6 +199,9 @@ function prr_mundo(string $datos): void {
     fx_insertar('x_regla', ['id' => 1100, 'board_id' => 100, 'tipo' => 'boton_tarjeta', 'nombre' => 'MUNDOregla', 'disparador' => '{}',
         'acciones' => json_encode([['tipo' => 'seguir']]), 'activa' => 1, 'creador_user_id' => 1, 'created_at' => $f]);
     q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, creador_user_id, created_at) VALUES (1200, 300, 100, 201, 65536, 1, ?)', [$f]);
+    // Votación activada con un voto: el no miembro no la ve ni vota (404); el viewer sí vota (excepción abajo).
+    q("INSERT INTO x_tablero (board_id, votos) VALUES (100, 'miembros')");
+    q('INSERT INTO x_voto (card_id, user_id, created_at) VALUES (300, 1, ?)', [$f]);
     // Archivos públicos del mundo (avatar del usuario 1, fondo y favicon).
     foreach (['protected/user-avatars/11111111-1111-4111-8111-111111111111/original.png',
         'protected/background-images/22222222-2222-4222-8222-222222222222/original.png', 'protected/favicons/mundo.example.png'] as $a) {
@@ -354,7 +357,9 @@ $PREFIJOS_VIEWER = ['/api/boards/', '/api/lists/', '/api/cards/', '/api/labels/'
     // Extensiones propias (Plan 3)
     '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/', '/api/x/rules/', '/api/x/mirrors/'];
 // La estrella es personal: cualquiera que ve el tablero la pone o la saca.
-$EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications', 'PUT /api/x/boards/:id/star', 'DELETE /api/x/boards/:id/star'];
+// Votar (T27) sólo pide ver el tablero: los lectores también votan.
+$EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications', 'PUT /api/x/boards/:id/star', 'DELETE /api/x/boards/:id/star',
+    'POST /api/x/cards/:id/vote', 'DELETE /api/x/cards/:id/vote'];
 // Solo del manager del proyecto: Planka contesta 404 (Board not found) a quien no lo es, aunque sea miembro.
 $SOLO_MANAGER = ['DELETE /api/boards/:id', 'POST /api/boards/:boardId/board-memberships', 'POST /api/boards/:boardId/notification-services'];
 $malViewer = []; $vistasViewer = 0;
@@ -385,6 +390,10 @@ igual(403, $r->status, 'test_viewer_no_escribe: POST /api/x/invitations 403');
 igual(0, (int)qv("SELECT COUNT(*) FROM user_account WHERE email = 'n@x.com'"), 'test_viewer_no_escribe: la invitación no creó la cuenta');
 $r = fx_llamar('PUT', '/api/x/boards/100/star', 8);
 igual(200, $r->status, 'test_viewer_no_escribe: PUT /api/x/boards/:id/star (personal) sí');
+$r = fx_llamar('POST', '/api/x/cards/300/vote', 8);
+igual([200, 1], [$r->status, (int)qv('SELECT COUNT(*) FROM x_voto WHERE card_id = 300 AND user_id = 8')], 'test_viewer_no_escribe: POST /api/x/cards/:id/vote (votar sólo pide ver) sí');
+$r = fx_llamar('DELETE', '/api/x/cards/300/vote', 8);
+igual([200, 0], [$r->status, (int)qv('SELECT COUNT(*) FROM x_voto WHERE card_id = 300 AND user_id = 8')], 'test_viewer_no_escribe: DELETE /api/x/cards/:id/vote sí');
 igual(['MUNDOboard', 'MUNDOtarjeta', 'MUNDOcomentario8', 'MUNDOetiqueta'],
     [qv('SELECT name FROM board WHERE id = 100'), qv('SELECT name FROM card WHERE id = 300'),
      qv('SELECT text FROM comment WHERE id = 708'), qv('SELECT name FROM label WHERE id = 400')],

@@ -320,6 +320,7 @@ function api_lista_borrar(array $params): never {
         foreach ($ids as $cid) {
             q('UPDATE card SET list_id = ?, position = NULL, list_changed_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [$papelera['id'], $cid]);
         }
+        x_espejos_avisar_borrado('list_id', [(string)$lista['id']]);   // espejos que se van en cascada (T27)
         q('DELETE FROM list WHERE id = ?', [$lista['id']]);
     });
     $cards = array_map(fn($cid) => presentar('card', q1('SELECT * FROM card WHERE id = ?', [$cid])), $ids);

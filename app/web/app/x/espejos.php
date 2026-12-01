@@ -8,8 +8,10 @@ require_once __DIR__ . '/extras.php';
 //  Tarjetas espejo (tabla x_espejo): una tarjeta (el origen) que se muestra también en una lista de otro tablero.
 //  El espejo es del tablero que lo MUESTRA (el de su lista): ahí se arrastra, se mueve y se borra (editor de ese
 //  tablero). Lo que se sabe del origen (`source`) depende de quién mira: sólo quien ve el tablero de la tarjeta lo
-//  recibe; el resto, source:null ("Tarjeta espejo sin acceso"). Por eso el aviso de /changes, que ven todos los del
-//  tablero, nunca lleva source: la interfaz lo completa con GET /api/x/boards/:id.
+//  recibe; el resto, source:null y cardId:null ("Tarjeta espejo sin acceso", ni el id). Por eso el aviso de /changes,
+//  que ven todos los del tablero, nunca lleva source ni cardId: la interfaz los completa con GET /api/x/boards/:id.
+//  Un espejo por tarjeta y lista (migración 006); sólo se espejan tarjetas de listas active/closed. Los espejos que
+//  se van en cascada (tarjeta, lista o tablero borrados) se avisan con x/espejos_aviso.php.
 //  xMirror {id, cardId, boardId, listId, position, creatorUserId, createdAt, source?}
 // ============================================================
 
@@ -51,7 +53,10 @@ function x_presentar_espejo(array $f, ?array $u = null, array &$vistos = []): ar
         'creatorUserId' => $f['creador_user_id'] === null ? null : (string)$f['creador_user_id'],
         'createdAt' => fecha_iso($f['created_at']),
     ];
-    if ($u !== null) { $item['source'] = x_espejo_origen($item['cardId'], $u, $vistos); }
+    if ($u !== null) {
+        $item['source'] = x_espejo_origen($item['cardId'], $u, $vistos);
+        if ($item['source'] === null) { $item['cardId'] = null; }   // sin acceso: ni el id de la tarjeta
+    }
     return $item;
 }
 
@@ -73,9 +78,9 @@ function x_espejo_exigir_lista(string $listId, string $boardId): void {
     }
 }
 
-/** El aviso de /changes: sin source (lo reciben todos los del tablero, vean o no el origen). */
+/** El aviso de /changes: sin source ni cardId (lo reciben todos los del tablero, vean o no el origen). */
 function x_espejo_avisar(string $boardId, string $id, ?array $item): void {
-    if ($item !== null) { unset($item['source']); }
+    if ($item !== null) { unset($item['source'], $item['cardId']); }
     x_registrar_cambio($boardId, 'mirror', $id, $item);
 }
 
@@ -93,6 +98,14 @@ function api_x_espejo_crear(array $params): never {
     $destino = (string)$in['boardId'];
     x_exigir_editar($u, $destino);
     x_espejo_exigir_lista((string)$in['listId'], $destino);
+    // Sólo tarjetas de listas active/closed: una archivada o en la papelera no se espeja.
+    if (!in_array(qv('SELECT l.type FROM card c JOIN list l ON l.id = c.list_id WHERE c.id = ?', [$id]), X_ESPEJO_TIPOS_LISTA, true)) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Card is archived or in trash');
+    }
+    // Un espejo por tarjeta y lista (migración 006): si ya está, se devuelve ése (idempotente, sin aviso).
+    $existente = q1('SELECT e.*, l.board_id AS tablero FROM x_espejo e JOIN list l ON l.id = e.list_id WHERE e.card_id = ? AND e.list_id = ?',
+        [$id, $in['listId']]);
+    if ($existente !== null) { json(200, ['item' => x_presentar_espejo($existente, $u)]); }
 
     $eid = nuevo_id();
     q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, creador_user_id, created_at)
@@ -120,7 +133,12 @@ function api_x_espejo_actualizar(array $params): never {
         'listId' => ['tipo' => 'id'],
         'position' => ['tipo' => 'number', 'min' => 0],
     ]);
-    if (isset($in['listId'])) { x_espejo_exigir_lista((string)$in['listId'], $tablero); }
+    if (isset($in['listId'])) {
+        x_espejo_exigir_lista((string)$in['listId'], $tablero);
+        if (q1('SELECT id FROM x_espejo WHERE card_id = ? AND list_id = ? AND id <> ?', [$f['card_id'], $in['listId'], $f['id']]) !== null) {
+            error_api(409, 'E_CONFLICT', 'The card already has a mirror in that list');
+        }
+    }
     if ($in !== []) {
         q('UPDATE x_espejo SET list_id = ?, posicion = ?, board_id = ? WHERE id = ?',
             [$in['listId'] ?? $f['list_id'], $in['position'] ?? $f['posicion'], $tablero, $f['id']]);

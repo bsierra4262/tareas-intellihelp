@@ -325,3 +325,70 @@ $r = fx_llamar('DELETE', '/api/cards/3300', 2);
 igual(200, $r->status, 'test_x_espejo_cascada: se borra la tarjeta origen');
 igual([0, 0], [$cuenta('x_espejo', 'card_id = 3300'), $cuenta('x_voto', 'card_id = 3300')],
     'test_x_espejo_cascada: borrar la card origen borra sus espejos y votos');
+
+// ---- Task 27, revisión: origen archivado, un espejo por lista, cardId oculto, acceso perdido y cascadas avisadas ----
+fx_lista(3201, 3000, 'archive', null, null);
+fx_card(3302, 3000, 3200, 'Otra del origen', 131072, 2);
+fx_card(3303, 3000, 3201, 'Archivada del origen', 65536, 2);
+fx_card(3304, 3000, 3200, 'Tercera del origen', 196608, 2);
+fx_board(3002, 10, 'Tablero a borrar');
+fx_membresia(3105, 3002, 10, 2, 'editor');
+fx_lista(3220, 3002, 'active', 65536, 'Del que se borra');
+$avisoBorrado = fn(string $eid) => $cuenta('cambio', "evento = 'xMirrorDelete' AND JSON_VALUE(datos, '$.item.id') = ?", [$eid]);
+
+// test_x_espejo_origen_archivado
+$r = fx_llamar('POST', '/api/x/cards/3303/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+igual([422, 0], [$r->status, $cuenta('x_espejo', 'card_id = 3303')], 'test_x_espejo_origen_archivado: una tarjeta del archivo (o la papelera) no se espeja');
+
+// test_x_espejo_unico_por_lista
+$r1 = fx_llamar('POST', '/api/x/cards/3302/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+$r2 = fx_llamar('POST', '/api/x/cards/3302/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 9]);
+$e1 = (string)($r1->cuerpo['item']['id'] ?? '');
+igual([200, 200, $e1, 1], [$r1->status, $r2->status, (string)($r2->cuerpo['item']['id'] ?? ''), $cuenta('x_espejo', 'card_id = 3302 AND list_id = 3210')],
+    'test_x_espejo_unico_por_lista: el segundo POST a la misma lista devuelve el mismo espejo');
+$r = fx_llamar('POST', '/api/x/cards/3302/mirrors', 2, ['boardId' => '3001', 'listId' => '3211', 'position' => 1]);
+$e2 = (string)($r->cuerpo['item']['id'] ?? '');
+$r = fx_llamar('PATCH', "/api/x/mirrors/$e2", 2, ['listId' => '3210']);
+igual([409, '3211'], [$r->status, (string)qv('SELECT list_id FROM x_espejo WHERE id = ?', [$e2])],
+    'test_x_espejo_unico_por_lista: mover un espejo a una lista donde la tarjeta ya tiene otro: 409');
+$dup = false;
+try { q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, created_at) VALUES (99999001, 3302, 3001, 3210, 1, UTC_TIMESTAMP(3))'); }
+catch (PDOException $e) { $dup = true; }
+ok($dup, 'test_x_espejo_unico_por_lista: UNIQUE(card_id, list_id) en la base (migración 006)');
+
+// test_x_espejo_sin_acceso_sin_card_id
+$r = fx_llamar('GET', '/api/x/boards/3001', 5);
+$vistos = array_values(array_filter($r->cuerpo['included']['mirrors'] ?? [], fn($m) => $m['id'] === $e1));
+$clave = fn(array $m, string $k) => array_key_exists($k, $m) ? $m[$k] : 'falta';
+igual([null, null], [$clave($vistos[0] ?? [], 'cardId'), $clave($vistos[0] ?? [], 'source')], 'test_x_espejo_sin_acceso_sin_card_id: sin acceso, cardId y source null');
+ok(!str_contains((string)json_encode($r->cuerpo), '3302'), 'test_x_espejo_sin_acceso_sin_card_id: el id de la tarjeta no sale en la respuesta');
+$feed = q("SELECT datos FROM cambio WHERE evento = 'xMirrorUpdate' AND JSON_VALUE(datos, '$.item.id') = ?", [$e1])->fetchAll(PDO::FETCH_COLUMN);
+ok($feed !== [] && !str_contains(implode('', $feed), 'cardId'), 'test_x_espejo_sin_acceso_sin_card_id: el aviso de /changes no lleva cardId');
+
+// test_x_espejo_acceso_perdido: el viewer de los dos tableros deja de ver el origen
+$r = fx_llamar('GET', '/api/x/boards/3001', 3);
+$m = array_values(array_filter($r->cuerpo['included']['mirrors'] ?? [], fn($m) => $m['id'] === $e1))[0] ?? [];
+igual(['Otra del origen', '3302'], [$m['source']['card']['name'] ?? null, $m['cardId'] ?? null], 'test_x_espejo_acceso_perdido: mientras ve el origen, source y cardId');
+q('DELETE FROM board_membership WHERE id = 3101');
+$r = fx_llamar('GET', '/api/x/boards/3001', 3);
+$m = array_values(array_filter($r->cuerpo['included']['mirrors'] ?? [], fn($m) => $m['id'] === $e1))[0] ?? [];
+igual([null, null], [$clave($m, 'source'), $clave($m, 'cardId')], 'test_x_espejo_acceso_perdido: sin la membresía del origen, source y cardId null');
+
+// test_x_votar_por_espejo: ver el espejo no habilita votar la tarjeta original
+$r = fx_llamar('POST', '/api/x/cards/3302/vote', 5);
+igual([404, 0], [$r->status, $cuenta('x_voto', 'card_id = 3302')], 'test_x_votar_por_espejo: quien sólo ve el espejo recibe 404 al votar el origen');
+
+// test_x_espejo_cascada_avisada
+$r = fx_llamar('POST', '/api/x/cards/3302/mirrors', 2, ['boardId' => '3002', 'listId' => '3220', 'position' => 1]);
+$e3 = (string)($r->cuerpo['item']['id'] ?? '');
+$r = fx_llamar('DELETE', '/api/boards/3002', 1);
+igual([200, 0, 1], [$r->status, $cuenta('x_espejo', 'id = ?', [$e3]), $avisoBorrado($e3)],
+    'test_x_espejo_cascada_avisada: borrar el tablero destino borra su espejo y avisa xMirrorDelete');
+$r = fx_llamar('POST', '/api/x/cards/3304/mirrors', 2, ['boardId' => '3001', 'listId' => '3211', 'position' => 5]);
+$e4 = (string)($r->cuerpo['item']['id'] ?? '');
+$r = fx_llamar('DELETE', '/api/lists/3211', 2);
+igual([200, 0, 1, 0], [$r->status, $cuenta('x_espejo', 'list_id = 3211'), $avisoBorrado($e4), $avisoBorrado($e1)],
+    'test_x_espejo_cascada_avisada: borrar la lista destino borra sus espejos y avisa (sólo los de esa lista)');
+$r = fx_llamar('DELETE', '/api/cards/3302', 2);
+igual([200, 0, 1], [$r->status, $cuenta('x_espejo', 'card_id = 3302'), $avisoBorrado($e1)],
+    'test_x_espejo_cascada_avisada: borrar la tarjeta origen borra sus espejos y avisa al tablero que los muestra');

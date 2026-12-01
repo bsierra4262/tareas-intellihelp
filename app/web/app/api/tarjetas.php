@@ -8,6 +8,7 @@ require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/../acciones.php';
 require_once __DIR__ . '/../eventos.php';
 require_once __DIR__ . '/../archivos.php';
+require_once __DIR__ . '/../x/espejos_aviso.php';   // x_espejos_avisar_borrado (T27)
 
 // ============================================================
 //  Tarjetas (api/controllers/cards/{create,update}.js y helpers cards/* de Planka):
@@ -327,6 +328,7 @@ function despegar_campos_personalizados(string $cardId, string $boardViejoId): v
  */
 function borrar_tarjetas(array $cardIds): void {
     if ($cardIds === []) { return; }
+    x_espejos_avisar_borrado('card_id', $cardIds);   // espejos que se van en cascada (T27)
     $archivos = [];
     foreach (filas_en('attachment', 'card_id', $cardIds) as $adj) {
         $subido = $adj['type'] === 'file' ? (json_decode((string)$adj['data'], true)['uploadedFileId'] ?? null) : null;

@@ -133,6 +133,7 @@ function api_tablero_borrar(array $params): never {
         $listas = ids_en('list', 'board_id', [$in['id']]);
         $tarjetas = array_unique([...ids_en('card', 'list_id', $listas), ...ids_en('card', 'board_id', [$in['id']])]);
         borrar_tarjetas($tarjetas);
+        x_espejos_avisar_borrado('list_id', $listas);   // espejos que se van en cascada (T27)
         borrar_en('list', 'id', $listas);
         q('DELETE FROM board_membership WHERE board_id = ?', [$in['id']]);
         q('DELETE FROM board_subscription WHERE board_id = ?', [$in['id']]);
