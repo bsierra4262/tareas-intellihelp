@@ -86,9 +86,10 @@ export function tareaVinculada(estado, tarea) {
 
 /**
  * Convierte el ítem en una tarjeta al final de `lista` (decisión 8, sólo rutas de Planka): POST de la tarjeta con el
- * nombre del ítem, POST de un ítem con linkedCardId en la misma checklist y posición, y DELETE del original. Si algo
- * falla a mitad, se avisa y queda lo que ya se hizo (la tarjeta existe). Devuelve el id del ítem vinculado nuevo, o
- * null si no terminó. `deps` para los tests.
+ * nombre y el vencimiento del ítem, POST del responsable como miembro de la tarjeta (si es miembro del tablero de
+ * `lista`; un 404/409 del servidor se ignora), POST de un ítem con linkedCardId en la misma checklist y posición, y
+ * DELETE del original. Si algo falla a mitad, se avisa y queda lo que ya se hizo (la tarjeta existe). Devuelve el id
+ * del ítem vinculado nuevo, o null si no terminó. `deps` para los tests.
  */
 export async function convertirEnTarjeta(ctx, tarea, lista, deps = { pedir, avisar }) {
   const { store } = ctx;
@@ -98,10 +99,23 @@ export async function convertirEnTarjeta(ctx, tarea, lista, deps = { pedir, avis
   let card = null;
   let vinculado = null;
   try {
-    const r = await deps.pedir('POST', `/api/lists/${enc(lista.id)}/cards`,
-      { type: board?.defaultCardType ?? 'project', position, name: tarea.name ?? '' });
+    const cuerpo = { type: board?.defaultCardType ?? 'project', position, name: tarea.name ?? '' };
+    const vence = store.estado.xTasks?.get(tarea.id)?.dueDate ?? null;
+    if (vence) cuerpo.dueDate = vence;
+    const r = await deps.pedir('POST', `/api/lists/${enc(lista.id)}/cards`, cuerpo);
     store.aplicar(r, 'cards');
     card = r.item;
+    const responsable = tarea.assigneeUserId != null ? String(tarea.assigneeUserId) : null;
+    if (responsable && valores(store.estado, 'boardMemberships')
+      .some((m) => String(m.boardId) === String(lista.boardId) && String(m.userId) === responsable)) {
+      try {
+        const m = await deps.pedir('POST', `/api/cards/${enc(card.id)}/card-memberships`, { userId: responsable });
+        store.aplicar(m, 'cardMemberships');
+      } catch (e) {
+        // 404: ya no es miembro del tablero; 409: ya era miembro. La tarjeta sigue igual.
+        if (e?.status !== 404 && e?.status !== 409) throw e;
+      }
+    }
     const v = await deps.pedir('POST', `/api/task-lists/${enc(tarea.taskListId)}/tasks`,
       { position: tarea.position, linkedCardId: String(card.id) });
     store.aplicar(v, 'tasks');

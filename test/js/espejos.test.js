@@ -135,6 +135,51 @@ test('convertirEnTarjeta (decisión 8): crea la tarjeta, un ítem vinculado en l
   assert.equal(s.estado.cards.get('50').listId, 'L1');
 });
 
+test('convertirEnTarjeta pasa el vencimiento del ítem y su responsable como miembro (si es miembro del tablero)', async () => {
+  const { convertirEnTarjeta } = await import('../../app/web/assets/js/pantallas/tarjeta/checklists.js');
+  const armar = (assigneeUserId) => {
+    const s = crearStore();
+    s.upsert('lists', { id: 'L1', boardId: 'B', type: 'active', position: 1, name: 'Hacer' });
+    s.upsert('boardMemberships', { id: 'bm1', boardId: 'B', userId: 'u7', role: 'editor' });
+    s.upsert('boardMemberships', { id: 'bm2', boardId: 'OTRO', userId: 'u9', role: 'editor' });
+    s.upsert('tasks', { id: 't1', taskListId: 'tl', name: 'Enviar presupuesto', position: 42, isCompleted: false, linkedCardId: null, assigneeUserId });
+    s.upsert('xTasks', { id: 't1', taskId: 't1', dueDate: '2026-12-15T12:00:00.000Z' });
+    return s;
+  };
+  const llamadasDe = async (s) => {
+    const llamadas = [];
+    const pedir = async (metodo, ruta, cuerpo) => {
+      llamadas.push([metodo, ruta, cuerpo]);
+      if (ruta === '/api/lists/L1/cards') return { item: { ...tarjeta('50', cuerpo.position), name: cuerpo.name, dueDate: cuerpo.dueDate ?? null } };
+      if (ruta === '/api/cards/50/card-memberships') return { item: { id: 'cm1', cardId: '50', userId: cuerpo.userId } };
+      if (ruta === '/api/task-lists/tl/tasks') return { item: { id: 't2', taskListId: 'tl', position: cuerpo.position, linkedCardId: cuerpo.linkedCardId, name: null, isCompleted: false } };
+      return { item: { id: 't1' } };
+    };
+    const nuevo = await convertirEnTarjeta({ store: s, boardId: () => 'B' }, s.estado.tasks.get('t1'), s.estado.lists.get('L1'), { pedir, avisar: () => {} });
+    return { nuevo, llamadas };
+  };
+  const s = armar('u7');
+  const { nuevo, llamadas } = await llamadasDe(s);
+  assert.equal(nuevo, 't2');
+  assert.deepEqual(llamadas.map(([m, r]) => `${m} ${r}`),
+    ['POST /api/lists/L1/cards', 'POST /api/cards/50/card-memberships', 'POST /api/task-lists/tl/tasks', 'DELETE /api/tasks/t1'],
+    'el miembro se suma antes de borrar el ítem');
+  assert.equal(llamadas[0][2].dueDate, '2026-12-15T12:00:00.000Z', 'la tarjeta nace con el vencimiento del ítem');
+  assert.deepEqual(llamadas[1][2], { userId: 'u7' });
+  assert.equal(s.estado.cardMemberships.get('cm1')?.userId, 'u7');
+  assert.equal(s.estado.cards.get('50').dueDate, '2026-12-15T12:00:00.000Z');
+
+  const otro = await llamadasDe(armar('u9'));
+  assert.deepEqual(otro.llamadas.map(([m, r]) => `${m} ${r}`), ['POST /api/lists/L1/cards', 'POST /api/task-lists/tl/tasks', 'DELETE /api/tasks/t1'],
+    'un responsable que no es miembro del tablero no se suma');
+
+  const sin = armar(null);
+  sin.upsert('xTasks', { id: 't1', taskId: 't1', dueDate: null });
+  const nada = await llamadasDe(sin);
+  assert.equal('dueDate' in nada.llamadas[0][2], false, 'sin vencimiento no se manda dueDate');
+  assert.equal(nada.llamadas.length, 3);
+});
+
 test('tareaVinculada: nombre y lista de la tarjeta, y la casilla sigue su isDueCompleted', async () => {
   const { tareaVinculada } = await import('../../app/web/assets/js/pantallas/tarjeta/checklists.js');
   const s = crearStore();
