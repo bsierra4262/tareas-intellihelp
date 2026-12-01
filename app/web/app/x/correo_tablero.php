@@ -187,11 +187,15 @@ function correo_autenticacion_google(string $cabeceras): array {
 /**
  * ¿Los resultados $ar (authserv-id; método=resultado propiedades; …) son de CORREO_AUTENTICADOR y prueban que el correo
  * es de $dominio? dmarc=pass con header.from=$dominio, o (sin dmarc) spf=pass (smtp.mailfrom en $dominio) y dkim=pass
- * (header.d o header.i en $dominio). Cierra ante la duda: comillas y comentarios se quitan antes de partir por ";",
+ * (header.d o header.i en $dominio). Cierra ante la duda: con comillas o "\" se rechaza; los comentarios se quitan
+ * antes de partir por ";",
  * dmarc o spf repetidos, o un dmarc distinto de pass, rechazan (dkim puede repetirse: un correo trae varias firmas).
  */
 function correo_autenticado(string $ar, string $dominio): bool {
     $dominio = strtolower(trim($dominio));
+    // Gmail copia el MAIL FROM (que elige el remitente) en un comentario del spf; una parte local entre comillas como
+    // "a)b; dmarc=pass header.from=x.com (c"@evil.com descalabra los comentarios. Con comillas o "\" no se confía.
+    if (strpbrk($ar, "\"\\") !== false) { return false; }
     $limpio = correo_sin_comillas_ni_comentarios($ar);
     if ($dominio === '' || $limpio === null) { return false; }
     $partes = array_map('trim', explode(';', strtolower($limpio)));
@@ -329,10 +333,22 @@ function correo_anotar(string $clave, string $resultado, ?string $cardId = null)
 }
 
 /**
- * Reclama el correo para el tablero de $token (una fila por token + Message-ID: un correo nunca crea dos tarjetas en
- * el mismo tablero) y hace las comprobaciones que no necesitan el cuerpo: token de un tablero, autenticación de Google,
- * remitente usuario activo y editor. Devuelve {clave, boardId, usuario} o null (ya visto, o rechazado y anotado).
- * Sirve con un mensaje armado sólo con las cabeceras.
+ * Anota un correo rechazado ANTES de autenticarlo (token inválido, remitente ilegible, no autenticado, cabeceras
+ * ilegibles). Con una clave propia, al azar: una copia falsificada con el mismo Message-ID no puede ocupar la clave
+ * (token + Message-ID) y bloquear el correo de verdad.
+ */
+function correo_anotar_rechazo(string $messageId, ?string $boardId, string $de, string $resultado): void {
+    q('INSERT INTO x_correo_procesado (clave, message_id, board_id, remitente, resultado, created_at) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))',
+        [hash('sha256', "rechazo\n" . bin2hex(random_bytes(16))), mb_strcut($messageId, 0, 255, 'UTF-8'), $boardId,
+         $de === '' ? null : mb_strcut($de, 0, 255, 'UTF-8'), $resultado]);
+}
+
+/**
+ * Hace las comprobaciones que no necesitan el cuerpo (token de un tablero, remitente, autenticación de Google) y,
+ * sólo si el correo está autenticado, lo reclama para el tablero de $token (una fila por token + Message-ID: un
+ * correo nunca crea dos tarjetas en el mismo tablero). Después del reclamo: usuario activo y editor.
+ * Devuelve {clave, boardId, usuario} o null (ya visto, o rechazado y anotado). Sirve con un mensaje armado sólo con
+ * las cabeceras.
  */
 function correo_tablero_validar(array $mensaje, string $token): ?array {
     $messageId = (string)($mensaje['messageId'] ?? '');
@@ -342,19 +358,19 @@ function correo_tablero_validar(array $mensaje, string $token): ?array {
     $boardId = qv('SELECT board_id FROM x_tablero WHERE correo_token = ?', [$token]);
     $boardId = $boardId === null ? null : (string)$boardId;
 
-    $nuevo = q('INSERT IGNORE INTO x_correo_procesado (clave, message_id, board_id, remitente, resultado, created_at)
-                VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))',
-        [$clave, mb_strcut($messageId, 0, 255, 'UTF-8'), $boardId, $de === '' ? null : mb_strcut($de, 0, 255, 'UTF-8'), 'procesando'])->rowCount();
-    if ($nuevo !== 1) { return null; }
-
-    if ($boardId === null) { correo_anotar($clave, 'token_invalido'); return null; }
-    if ($de === '') { correo_anotar($clave, 'remitente_invalido'); return null; }
+    if ($boardId === null) { correo_anotar_rechazo($messageId, null, $de, 'token_invalido'); return null; }
+    if ($de === '') { correo_anotar_rechazo($messageId, $boardId, $de, 'remitente_invalido'); return null; }
     $dominio = substr($de, strrpos($de, '@') + 1);
     $ars = (array)($mensaje['autenticacion'] ?? []);
     if (count($ars) !== 2 || array_filter($ars, fn($ar) => !correo_autenticado((string)$ar, $dominio)) !== []) {
-        correo_anotar($clave, 'no_autenticado');
+        correo_anotar_rechazo($messageId, $boardId, $de, 'no_autenticado');
         return null;
     }
+
+    $nuevo = q('INSERT IGNORE INTO x_correo_procesado (clave, message_id, board_id, remitente, resultado, created_at)
+                VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))',
+        [$clave, mb_strcut($messageId, 0, 255, 'UTF-8'), $boardId, mb_strcut($de, 0, 255, 'UTF-8'), 'procesando'])->rowCount();
+    if ($nuevo !== 1) { return null; }
     $usuario = q1('SELECT * FROM user_account WHERE LOWER(email) = ? AND is_deactivated = 0', [$de]);
     if ($usuario === null) { correo_anotar($clave, 'remitente_ajeno'); return null; }
     if (!puede_editar_board($usuario, $boardId)) { correo_anotar($clave, 'sin_permiso'); return null; }
@@ -439,8 +455,8 @@ function correo_adjuntar(string $cardId, array $adjunto, array $usuario): void {
 /**
  * Tarea del cron: lee los correos nuevos dirigidos a los tableros y crea sus tarjetas. Devuelve cuántas creó.
  * No hace nada (ni se conecta) si imap.activo no es true, falta la clave o ningún tablero tiene el correo activado.
- * Por cada mensaje: busca por destinatario (una búsqueda por dirección +t<token>); baja sólo cabeceras y tamaño;
- * exige la dirección exacta; avanza el UID; valida (remitente, autenticación, permisos) y reclama; recién entonces,
+ * Por cada mensaje: busca por destinatario (una búsqueda por dirección +t<token>); avanza el UID; baja sólo cabeceras
+ * y tamaño (si no se pueden leer, lo saltea y lo anota); exige la dirección exacta; valida (remitente, autenticación, permisos) y reclama; recién entonces,
  * si cabe en correo_max_bytes() y en la memoria, baja el cuerpo. Nunca escribe en la casilla. $abrir(cfg): XimapBuzon.
  * Un error de la casilla corta la corrida (el mensaje en curso ya quedó reclamado: a lo sumo una vez); uno al
  * procesar un mensaje lo saltea.
@@ -472,8 +488,13 @@ function correo_tablero_leer(?float $limite = null, ?callable $abrir = null): in
         ksort($uids);
         foreach (array_slice(array_keys($uids), 0, CORREO_MAX_POR_CORRIDA) as $uid) {
             if ($limite !== null && microtime(true) >= $limite) { break; }
-            ['cabeceras' => $cab, 'tamano' => $tamano] = $buzon->cabeceras($uid);
-            x_cursor_poner('imap_uid', (string)$uid);   // antes de procesar: un mensaje que rompe todo no se reintenta
+            x_cursor_poner('imap_uid', (string)$uid);   // antes de leer nada: un mensaje que rompe todo no se reintenta
+            $h = $buzon->cabeceras($uid);
+            if ($h['ilegible'] ?? false) {   // NO/BAD o cabeceras enormes: se saltea y queda anotado
+                correo_anotar_rechazo("uid:$validez:$uid", null, '', 'cabeceras_ilegibles');
+                continue;
+            }
+            ['cabeceras' => $cab, 'tamano' => $tamano] = $h;
             // El servidor busca "parecido"; acá se exige la dirección exacta de un tablero activo.
             $suyos = array_values(array_intersect(correo_tokens_de(correo_destinatarios($cab)), $tokens));
             if ($suyos === []) { continue; }

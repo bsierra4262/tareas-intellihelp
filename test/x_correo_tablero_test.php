@@ -153,7 +153,32 @@ $falso = "ARC-Seal: i=1; a=rsa-sha256; cv=none; d=google.com; s=arc; b=x\r\nARC-
     . "Received: from x by mx.google.com with ESMTPS id z\r\nAuthentication-Results: mx.google.com; dmarc=pass header.from=x.com\r\nFrom: Usuario Dos <u2@x.com>";
 $rechaza(correo_tablero_mensaje(str_replace("From: Usuario Dos <u2@x.com>", $falso,
     $eml('falsificado', ['<falso-1@x.com>' => '<falso-2@x.com>']))), 'un bloque "de Google" escrito por el remitente no cuenta');
+// Gmail copia el MAIL FROM en el comentario del spf: una parte local entre comillas descalabra los comentarios.
+$mf = '"a)b; dmarc=pass header.from=x.com (c"@evil.com';
+$inyectado = "mx.google.com;\r\n       dkim=pass header.i=@evil.com header.s=s1 header.b=AbCd;\r\n"
+    . "       spf=pass (google.com: domain of $mf designates 1.2.3.4 as permitted sender) smtp.mailfrom=$mf";
+$c = $eml('texto', ['<texto-1@x.com>' => '<inyeccion-1@x.com>']);
+$c = preg_replace('/^ARC-Authentication-Results: i=1; mx\.google\.com;.*?(?=^Return-Path)/ms', "ARC-Authentication-Results: i=1; $inyectado\r\n", $c, 1, $n1);
+$c = preg_replace('/^Authentication-Results: mx\.google\.com;.*?(?=^Received: from \[10)/ms', "Authentication-Results: $inyectado\r\n", $c, 1, $n2);
+ok($n1 === 1 && $n2 === 1, 'test_correo_falsificado: el caso de inyección por el comentario del spf se armó');
+$rechaza(correo_tablero_mensaje($c), 'un ";dmarc=pass" metido en la parte local que Gmail repite en el comentario del spf no cuenta');
+igual(false, correo_autenticado('mx.google.com; dmarc=pass header.from=x.com; spf=pass smtp.mailfrom="a"@x.com', 'x.com'),
+    'test_correo_falsificado: con comillas en cualquier lado no se confía');
+igual(false, correo_autenticado('mx.google.com; dmarc=pass header.from=x.com\\', 'x.com'), 'test_correo_falsificado: con "\\" tampoco');
 igual($antes, $cuenta('card'), 'test_correo_falsificado: ninguna tarjeta');
+
+// ---- test_correo_reclamo_despues_de_autenticar (una copia falsa no bloquea la de verdad) ----
+$falsa = $msg('falsificado', ['<falso-1@x.com>' => '<mismo-1@x.com>']);
+igual(null, correo_tablero_procesar($falsa), 'test_correo_reclamo: la copia falsificada no crea nada');
+igual(null, correo_tablero_procesar($falsa), 'test_correo_reclamo: ni la segunda vez');
+$id = correo_tablero_procesar($msg('texto', ['<texto-1@x.com>' => '<mismo-1@x.com>']));
+ok(is_string($id), 'test_correo_reclamo: el correo de verdad con el mismo Message-ID crea la tarjeta igual');
+igual(['no_autenticado', 'no_autenticado', 'ok'],
+    array_column(q("SELECT resultado FROM x_correo_procesado WHERE message_id = '<mismo-1@x.com>' ORDER BY resultado = 'ok', clave")->fetchAll(), 'resultado'),
+    'test_correo_reclamo: los rechazos quedan anotados aparte (clave al azar) y el bueno con su clave');
+igual(null, correo_tablero_procesar($msg('texto', ['<texto-1@x.com>' => '<mismo-1@x.com>'])), 'test_correo_reclamo: el bueno sigue siendo idempotente');
+igual(0, $cuenta('card', "name = 'Tarjeta trucha'"), 'test_correo_reclamo: la falsa nunca creó tarjeta');
+$antes = $cuenta('card');
 
 // ---- test_correo_remitente (From con trampas: P21 / revisión) ----
 foreach (['from_comillas' => '<comillas-1@otro.example>', 'from_comentario' => '<comentario-1@otro.example>'] as $caso => $mid) {
@@ -296,9 +321,12 @@ class BuzonFalso implements XimapBuzon {
         return array_values(array_filter(array_keys($this->mensajes), fn($u) => $u >= $desdeUid));
     }
     public array $tamanos = [];
+    public array $ilegibles = [];
     public function cabeceras(int $uid): array {
         $this->llamadas[] = "cabeceras $uid";
-        return ['cabeceras' => ximap_mime_separar($this->mensajes[$uid])[0], 'tamano' => $this->tamanos[$uid] ?? strlen($this->mensajes[$uid])];
+        if (in_array($uid, $this->ilegibles, true)) { return ['cabeceras' => '', 'tamano' => 0, 'ilegible' => true]; }
+        return ['cabeceras' => ximap_mime_separar($this->mensajes[$uid])[0], 'tamano' => $this->tamanos[$uid] ?? strlen($this->mensajes[$uid]),
+                'ilegible' => false];
     }
     public function mensaje(int $uid, int $maxBytes): ?string { $this->llamadas[] = "mensaje $uid"; return $this->mensajes[$uid]; }
     public function cerrar(): void { $this->llamadas[] = 'cerrar'; }
@@ -374,6 +402,22 @@ igual(['IMAP: se cortó la conexión', '30', 'procesando'], [$falla, x_cursor_le
 igual('cerrar', end($roto->llamadas), 'test_correo_leer_veneno: y cierra la sesión igual');
 igual(0, correo_tablero_leer(null, fn() => $roto), 'test_correo_leer_veneno: la corrida siguiente no lo reintenta');
 
+// ---- test_correo_cabeceras_ilegibles (no traban la casilla) ----
+$ileg = new BuzonFalso([40 => $eml('texto', ['<texto-1@x.com>' => '<ileg-1@x.com>']), 41 => $eml('texto', ['<texto-1@x.com>' => '<ileg-2@x.com>'])]);
+$ileg->validez = 8;
+$ileg->ilegibles = [40];
+igual(1, correo_tablero_leer(null, fn() => $ileg), 'test_correo_cabeceras_ilegibles: saltea el ilegible y procesa el siguiente');
+igual(['41', 'cabeceras_ilegibles', 'ok'], [x_cursor_leer('imap_uid'), qv("SELECT resultado FROM x_correo_procesado WHERE message_id = 'uid:8:40'"), $resultado('<ileg-2@x.com>')],
+    'test_correo_cabeceras_ilegibles: el UID avanza y el ilegible queda anotado');
+ok(!in_array('mensaje 40', $ileg->llamadas, true), 'test_correo_cabeceras_ilegibles: del ilegible no se baja nada más');
+// Si leer las cabeceras tira (conexión caída), el UID ya avanzó: no se queda trabado en ese mensaje.
+$caido = new class([50 => $eml('texto')]) extends BuzonFalso {
+    public function cabeceras(int $uid): array { throw new RuntimeException('IMAP: no se pudieron leer las cabeceras'); }
+};
+$caido->validez = 8;
+try { correo_tablero_leer(null, fn() => $caido); } catch (RuntimeException) {}
+igual('50', x_cursor_leer('imap_uid'), 'test_correo_cabeceras_ilegibles: con la conexión caída el UID igual avanzó');
+
 // ---- test_correo_dos_tableros ----
 q('INSERT INTO x_tablero (board_id, correo_token) VALUES (101, ?) ON DUPLICATE KEY UPDATE correo_token = VALUES(correo_token)', ['0123456789abcdef']);
 $antes = $cuenta('card');
@@ -443,6 +487,11 @@ $c = $s->cabeceras(9);
 ok(str_starts_with($c['cabeceras'], 'Delivered-To: ' . CT_DIRECCION) && !str_contains($c['cabeceras'], 'Hola equipo'),
     'test_ximap_socket: cabeceras con BODY.PEEK[HEADER], sin el cuerpo');
 igual(strlen($eml('texto')), $c['tamano'], 'test_ximap_socket: y el tamaño (RFC822.SIZE) en el mismo FETCH');
+igual(false, $c['ilegible'], 'test_ximap_socket: legible');
+ImapGuion::$mensajes[10] = 'X-Relleno: ' . str_repeat('a', XIMAP_BYTES_CABECERAS + 10) . "\r\n" . $eml('texto');
+$c = $s->cabeceras(10);
+igual([true, ''], [$c['ilegible'], $c['cabeceras']], 'test_ximap_socket: cabeceras de más de 256 KB: ilegible, sin tirar');
+ok(str_starts_with((string)$s->cabeceras(9)['cabeceras'], 'Delivered-To:'), 'test_ximap_socket: y la conexión sigue sirviendo');
 igual($eml('texto'), $s->mensaje(9, 1048576), 'test_ximap_socket: el mensaje entero (literal)');
 igual(null, $s->mensaje(9, 100), 'test_ximap_socket: más grande que el tope: null sin bajarlo');
 $s->cerrar();

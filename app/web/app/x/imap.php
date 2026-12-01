@@ -29,7 +29,11 @@ interface XimapBuzon {
     public function uidvalidity(): int;
     /** UIDs (ascendentes, >= $desdeUid) de los mensajes de INBOX dirigidos a $direccion; $desde = 'd-M-Y' (SINCE) o null. */
     public function buscar(string $direccion, int $desdeUid, ?string $desde): array;
-    /** Cabeceras crudas y tamaño (RFC822.SIZE) del mensaje, sin bajar el cuerpo: {cabeceras, tamano} ('' y 0 si ya no está). */
+    /**
+     * Cabeceras crudas y tamaño (RFC822.SIZE) del mensaje, sin bajar el cuerpo: {cabeceras, tamano, ilegible}.
+     * ilegible = true si el servidor dijo NO/BAD o las cabeceras pasan de XIMAP_BYTES_CABECERAS (la conexión sigue
+     * sirviendo); tira RuntimeException("IMAP: …") sólo si la conexión quedó inservible.
+     */
     public function cabeceras(int $uid): array;
     /** El mensaje entero, o null si pasa de $maxBytes o no se pudo leer entero. */
     public function mensaje(int $uid, int $maxBytes): ?string;
@@ -99,8 +103,10 @@ final class XimapSocket implements XimapBuzon {
 
     public function cabeceras(int $uid): array {
         $r = ximap_cmd($this->fp, "UID FETCH $uid (RFC822.SIZE BODY.PEEK[HEADER])", XIMAP_BYTES_CABECERAS);
-        if (!$r['ok'] || $r['truncado']) { throw new RuntimeException('IMAP: no se pudieron leer las cabeceras'); }
-        return ['cabeceras' => $r['literal'], 'tamano' => preg_match('/RFC822\.SIZE (\d+)/i', $r['crudo'], $m) ? (int)$m[1] : 0];
+        if ($r['sucio']) { throw new RuntimeException('IMAP: no se pudieron leer las cabeceras'); }
+        $ilegible = !$r['ok'] || $r['truncado'];
+        return ['cabeceras' => $ilegible ? '' : $r['literal'], 'ilegible' => $ilegible,
+                'tamano' => preg_match('/RFC822\.SIZE (\d+)/i', $r['crudo'], $m) ? (int)$m[1] : 0];
     }
 
     public function mensaje(int $uid, int $maxBytes): ?string {
