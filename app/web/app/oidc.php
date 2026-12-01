@@ -387,5 +387,8 @@ function web_oidc_backchannel_logout(array $p = []): never {
     q('UPDATE session SET deleted_at = UTC_TIMESTAMP(3)
        WHERE deleted_at IS NULL AND user_id IN (SELECT user_id FROM identity_provider_user WHERE issuer = ? AND sub = ?)',
         [oidc_cfg()['issuer'], $v['claims']['sub']]);
+    // Sus suscripciones push (Task 29) también: salió de ITHub, sus navegadores dejan de recibir avisos.
+    q('DELETE FROM x_push WHERE user_id IN (SELECT user_id FROM identity_provider_user WHERE issuer = ? AND sub = ?)',
+        [oidc_cfg()['issuer'], $v['claims']['sub']]);
     json(200, []);
 }

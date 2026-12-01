@@ -360,7 +360,12 @@ igual(400, $bcLlamar($bcToken([], null, ['kid' => 'k2']))->status, 'test_backcha
 igual(400, $bcLlamar(null)->status, 'test_backchannel: sin logout_token da 400');
 igual(2, $bcVivas(60), 'test_backchannel: ningún token malo cerró sesiones');
 q('DELETE FROM api_falla');
+foreach ([[60, 'https://fcm.googleapis.com/fcm/send/bc60'], [61, 'https://fcm.googleapis.com/fcm/send/bc61']] as [$u, $e]) {
+    q("INSERT INTO x_push (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, 'x', 'y', UTC_TIMESTAMP(3))", [$u, $e]);
+}
 $r = $bcLlamar($bcToken());
+igual([0, 1], [(int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 60'), (int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 61')],
+    'test_backchannel: borra las suscripciones push del usuario del sub (y no las de otro)');
 igual(200, $r->status, 'test_backchannel: token válido da 200');
 igual(0, $bcVivas(60), 'test_backchannel: cierra todas las sesiones del usuario del sub');
 igual(1, $bcVivas(61), 'test_backchannel: las de otro usuario siguen');

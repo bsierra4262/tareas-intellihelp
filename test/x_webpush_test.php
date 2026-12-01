@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/web/app/bootstrap.php';
 require_once __DIR__ . '/../app/web/app/cron.php';
+require_once __DIR__ . '/../app/web/app/pages/app.php';   // arranque_datos
 require_once __DIR__ . '/lib/fixtures.php';
 
 db_usar(test_db());
@@ -109,46 +110,58 @@ igual([200, $par['publica']], [$r->status, $r->cuerpo['item']['publicKey'] ?? nu
 $GLOBALS['_config_app']['vapid_publica'] = '';
 $r = fx_llamar('GET', '/api/x/push/key', 2);
 igual([200, true, null], [$r->status, array_key_exists('publicKey', $r->cuerpo['item'] ?? []), $r->cuerpo['item']['publicKey'] ?? null], 'test_push_rutas: sin claves, publicKey null (push apagado)');
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/a', $nav2));
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/a', $nav2));
 igual(409, $r->status, 'test_push_rutas: sin claves no se aceptan suscripciones');
 $GLOBALS['_config_app']['vapid_publica'] = $par['publica'];
 
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('http://push.example.net/a', $nav2));
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('http://fcm.googleapis.com/fcm/send/a', $nav2));
 igual(400, $r->status, 'test_push_rutas: endpoint http:// rechazado (ruling P23)');
-foreach (['https://', 'https://user:pw@push.example.net/a', 'https://push.example.net/' . str_repeat('a', 500), "https://push.example.net/a\nb", 'https://push.example.net/ñ', 'https://push.example.net/a\\b'] as $malo) {
+foreach (['https://', 'https://user:pw@fcm.googleapis.com/fcm/send/a', 'https://fcm.googleapis.com/fcm/send/' . str_repeat('a', 500), "https://fcm.googleapis.com/fcm/send/a\nb", 'https://fcm.googleapis.com/fcm/send/ñ', 'https://fcm.googleapis.com/fcm/send/a\\b'] as $malo) {
     $r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub($malo, $nav2));
     igual(400, $r->status, 'test_push_rutas: endpoint inválido rechazado ' . json_encode(substr($malo, 0, 40)));
 }
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://push.example.net/a', 'keys' => ['p256dh' => 'AAAA', 'auth' => b64u_cod($nav2['auth'])]]);
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/a', 'keys' => ['p256dh' => 'AAAA', 'auth' => b64u_cod($nav2['auth'])]]);
 igual(400, $r->status, 'test_push_rutas: p256dh que no es un punto P-256 rechazada');
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://push.example.net/a', 'keys' => ['p256dh' => b64u_cod($nav2['publica']), 'auth' => 'AAAA']]);
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/a', 'keys' => ['p256dh' => b64u_cod($nav2['publica']), 'auth' => 'AAAA']]);
 igual(400, $r->status, 'test_push_rutas: auth que no son 16 bytes rechazada');
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/a', $nav2));
-igual([200, 'https://push.example.net/a'], [$r->status, $r->cuerpo['item']['endpoint'] ?? null], 'test_push_rutas: POST guarda la suscripción');
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/a', $nav2));
+igual([200, 'https://fcm.googleapis.com/fcm/send/a'], [$r->status, $r->cuerpo['item']['endpoint'] ?? null], 'test_push_rutas: POST guarda la suscripción');
 igual(1, (int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 2'), 'test_push_rutas: una fila');
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/a', $nav2));
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/a', $nav2));
 igual([200, 1], [$r->status, (int)qv('SELECT COUNT(*) FROM x_push')], 'test_push_rutas: repetir no duplica');
 // El mismo navegador, otra persona: la suscripción pasa a ser de la última.
-$r = fx_llamar('POST', '/api/x/push/subscriptions', 3, $sub('https://push.example.net/a', $nav3));
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 3, $sub('https://fcm.googleapis.com/fcm/send/a', $nav3));
 igual([200, '3', b64u_cod($nav3['publica'])], [$r->status, (string)qv('SELECT user_id FROM x_push'), qv('SELECT p256dh FROM x_push')],
     'test_push_rutas: el endpoint de otro usuario pasa al que se suscribe');
-$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://push.example.net/a']);
+$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 2, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/a']);
 igual([200, 1], [$r->status, (int)qv('SELECT COUNT(*) FROM x_push')], 'test_push_rutas: DELETE de un endpoint ajeno no borra nada');
-$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://push.example.net/a']);
+$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/a']);
 igual([200, 0], [$r->status, (int)qv('SELECT COUNT(*) FROM x_push')], 'test_push_rutas: DELETE borra la propia');
-$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://push.example.net/a']);
+$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/a']);
 igual(200, $r->status, 'test_push_rutas: DELETE otra vez (ya no está) también da 200');
 $r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, []);
 igual(400, $r->status, 'test_push_rutas: DELETE sin endpoint 400');
-$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://push.example.net/ñ']);
+$r = fx_llamar('DELETE', '/api/x/push/subscriptions', 3, ['endpoint' => 'https://fcm.googleapis.com/fcm/send/ñ']);
 igual(400, $r->status, 'test_push_rutas: DELETE con un endpoint no ASCII 400 (no llega a la base)');
 // Tope por usuario: la más vieja se va.
 for ($i = 0; $i < PUSH_MAX_POR_USUARIO + 2; $i++) {
-    fx_llamar('POST', '/api/x/push/subscriptions', 3, $sub("https://push.example.net/tope$i", $nav3));
+    fx_llamar('POST', '/api/x/push/subscriptions', 3, $sub("https://fcm.googleapis.com/fcm/send/tope$i", $nav3));
 }
-igual([PUSH_MAX_POR_USUARIO, 0], [(int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 3'), (int)qv("SELECT COUNT(*) FROM x_push WHERE endpoint = 'https://push.example.net/tope0'")],
+igual([PUSH_MAX_POR_USUARIO, 0], [(int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 3'), (int)qv("SELECT COUNT(*) FROM x_push WHERE endpoint = 'https://fcm.googleapis.com/fcm/send/tope0'")],
     'test_push_rutas: tope de suscripciones por usuario (se borra la más vieja)');
 q('DELETE FROM x_push');
+
+// ---- test_push_hosts: sólo servicios de push conocidos, puerto 443 ----
+$hostsBien = ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x',
+    'https://otro.push.services.mozilla.com/x', 'https://wns2-par02p.notify.windows.com/w/?token=x', 'https://web.push.apple.com/x',
+    'https://api.push.apple.com/x', 'https://FCM.googleapis.com/fcm/send/x', 'https://fcm.googleapis.com:443/fcm/send/x'];
+foreach ($hostsBien as $e) { ok(push_endpoint_valido($e), "test_push_hosts: acepta $e"); }
+$hostsMal = ['https://push.example.net/x', 'https://fcm.googleapis.com.evil.test/x', 'https://evilfcm.googleapis.com/x',
+    'https://evilpush.apple.com/x', 'https://notify.windows.com/x', 'https://push.services.mozilla.com.evil.test/x',
+    'https://fcm.googleapis.com:8443/fcm/send/x', 'https://127.0.0.1/x', 'http://fcm.googleapis.com/fcm/send/x'];
+foreach ($hostsMal as $e) { ok(!push_endpoint_valido($e), "test_push_hosts: rechaza $e"); }
+$r = fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/a', $nav2));
+igual([400, 0], [$r->status, (int)qv('SELECT COUNT(*) FROM x_push')], 'test_push_hosts: POST a un host desconocido 400 y no guarda');
 
 // ---- test_push_410_borra ----
 $pedidos = [];
@@ -157,13 +170,13 @@ $GLOBALS['_aviso_http'] = function (string $url, string $cuerpo, array $headers)
     $pedidos[] = ['url' => $url, 'cuerpo' => $cuerpo, 'headers' => $headers];
     return ['status' => $respuesta, 'cuerpo' => ''];
 };
-fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/beto', $nav2));
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
 $fila = q1('SELECT * FROM x_push WHERE user_id = 2');
 $st = push_enviar($fila, ['titulo' => 'Hola', 'cuerpo' => 'Algo pasó', 'url' => '/cards/300']);
 igual(201, $st, 'test_push_410_borra: 201 del servicio');
 igual(1, count($pedidos), 'test_push_410_borra: un POST (por aviso_http, la guarda SSRF del ruling P23)');
 $p = $pedidos[0] ?? ['url' => '', 'cuerpo' => '', 'headers' => []];
-igual('https://push.example.net/beto', $p['url'], 'test_push_410_borra: al endpoint de la suscripción');
+igual('https://fcm.googleapis.com/fcm/send/beto', $p['url'], 'test_push_410_borra: al endpoint de la suscripción');
 $cabs = [];
 foreach ($p['headers'] as $hd) { [$k, $v] = array_map('trim', explode(':', $hd, 2)); $cabs[strtolower($k)] = $v; }
 igual(['aes128gcm', 'application/octet-stream'], [$cabs['content-encoding'] ?? null, $cabs['content-type'] ?? null], 'test_push_410_borra: cabeceras de RFC 8291');
@@ -179,7 +192,7 @@ ok(str_contains((string)qv('SELECT ultimo_error FROM x_push WHERE id = ?', [$fil
 $respuesta = 410;
 igual(410, push_enviar($fila, ['titulo' => 'Hola', 'cuerpo' => 'x', 'url' => '/cards/300']), 'test_push_410_borra: 410 del servicio');
 igual(0, (int)qv('SELECT COUNT(*) FROM x_push WHERE id = ?', [$fila['id']]), 'test_push_410_borra: con 410 la suscripción desaparece');
-fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/beto', $nav2));
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
 $respuesta = 404;
 push_enviar(q1('SELECT * FROM x_push WHERE user_id = 2'), ['titulo' => 'Hola', 'cuerpo' => 'x', 'url' => '/cards/300']);
 igual(0, (int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 2'), 'test_push_410_borra: con 404 también');
@@ -187,7 +200,7 @@ igual(0, (int)qv('SELECT COUNT(*) FROM x_push WHERE user_id = 2'), 'test_push_41
 // ---- test_push_cursor ----
 $respuesta = 201;
 $pedidos = [];
-fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://push.example.net/beto', $nav2));
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
 $notif = function (int $id, int $para, string $tipo, array $data, int $leida = 0, string $creada = '') use ($fecha): void {
     fx_insertar('notification', ['id' => $id, 'user_id' => $para, 'creator_user_id' => 1, 'board_id' => 100, 'card_id' => 300,
         'type' => $tipo, 'data' => json_encode($data), 'is_read' => $leida,
@@ -233,6 +246,56 @@ $GLOBALS['_config_app']['vapid_privada'] = $par['privada'];
 igual(0, push_enviar_pendientes(), 'test_push_cursor: al prenderlo, lo de mientras tanto no se manda');
 igual([], $pedidos, 'test_push_cursor: nada salió');
 igual('5007', x_cursor_leer('push_notif'), 'test_push_cursor: el cursor quedó en la última');
+
+// ---- test_push_poda: suscripciones muertas ----
+$msgPrueba = ['titulo' => 'Hola', 'cuerpo' => 'x', 'url' => '/cards/300'];
+$filaBeto = fn() => q1('SELECT * FROM x_push WHERE user_id = 2');
+// 403 de la guarda SSRF de aviso_http (destino que resuelve a una IP interna): se borra en el acto.
+$GLOBALS['_aviso_http'] = fn() => ['status' => 403, 'cuerpo' => 'destino no permitido'];
+igual(403, push_enviar($filaBeto(), $msgPrueba), 'test_push_poda: 403 de la guarda');
+igual(null, $filaBeto(), 'test_push_poda: el 403 de la guarda borra la suscripción en el acto');
+// 403 del servicio (p. ej. VAPID que no coincide) cuenta como una falla más, no borra.
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
+$GLOBALS['_aviso_http'] = fn() => ['status' => 403, 'cuerpo' => 'invalid JWT'];
+push_enviar($filaBeto(), $msgPrueba);
+igual(1, (int)($filaBeto()['fallas_seguidas'] ?? -1), 'test_push_poda: un 403 del servicio suma una falla y la fila sigue');
+// Un 2xx corta la racha.
+$GLOBALS['_aviso_http'] = fn() => ['status' => 201, 'cuerpo' => ''];
+push_enviar($filaBeto(), $msgPrueba);
+igual([0, null, null], [(int)$filaBeto()['fallas_seguidas'], $filaBeto()['falla_desde'], $filaBeto()['ultimo_error']], 'test_push_poda: un 2xx pone la racha en 0');
+// 5 fallas seguidas (red, 5xx, 429): se borra a la quinta.
+$GLOBALS['_aviso_http'] = fn() => ['status' => 0, 'cuerpo' => 'timeout'];
+for ($i = 1; $i <= PUSH_MAX_FALLAS - 1; $i++) { push_enviar($filaBeto(), $msgPrueba); }
+igual(PUSH_MAX_FALLAS - 1, (int)($filaBeto()['fallas_seguidas'] ?? -1), 'test_push_poda: con 4 fallas seguidas sigue');
+ok($filaBeto()['falla_desde'] !== null, 'test_push_poda: anota desde cuándo falla');
+push_enviar($filaBeto(), $msgPrueba);
+igual(null, $filaBeto(), 'test_push_poda: a la quinta falla seguida se borra');
+// Fallando hace más de 7 días: se borra aunque sean pocas fallas.
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
+q('UPDATE x_push SET fallas_seguidas = 1, falla_desde = UTC_TIMESTAMP(3) - INTERVAL 8 DAY WHERE user_id = 2');
+$GLOBALS['_aviso_http'] = fn() => ['status' => 503, 'cuerpo' => ''];
+push_enviar($filaBeto(), $msgPrueba);
+igual(null, $filaBeto(), 'test_push_poda: fallando hace más de 7 días se borra');
+fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub('https://fcm.googleapis.com/fcm/send/beto', $nav2));
+q('UPDATE x_push SET fallas_seguidas = 1, falla_desde = UTC_TIMESTAMP(3) - INTERVAL 2 DAY WHERE user_id = 2');
+push_enviar($filaBeto(), $msgPrueba);
+igual(2, (int)($filaBeto()['fallas_seguidas'] ?? -1), 'test_push_poda: fallando hace 2 días con 2 fallas sigue');
+
+// ---- test_push_plazo: el plazo del cron se mira en cada envío ----
+q('DELETE FROM x_push');
+foreach (['uno', 'dos', 'tres'] as $e) { fx_llamar('POST', '/api/x/push/subscriptions', 2, $sub("https://fcm.googleapis.com/fcm/send/$e", $nav2)); }
+$pedidos = [];
+$GLOBALS['_aviso_http'] = function (string $url) use (&$pedidos): array { $pedidos[] = $url; usleep(150_000); return ['status' => 201, 'cuerpo' => '']; };
+$notif(5008, 2, 'addMemberToCard', ['card' => ['name' => 'Arreglar la impresora']]);
+igual(1, push_enviar_pendientes(microtime(true) + 0.1), 'test_push_plazo: con el plazo vencido a mitad, un solo envío');
+igual(1, count($pedidos), 'test_push_plazo: no arranca el envío a la segunda suscripción pasado el plazo');
+igual('5008', x_cursor_leer('push_notif'), 'test_push_plazo: el cursor igual pasó la notificación (como mucho una vez)');
+
+// ---- test_push_arranque: vapidPublica sólo con el par completo ----
+$GLOBALS['_config_app']['vapid_privada'] = '';
+igual(null, arranque_datos(q1('SELECT * FROM user_account WHERE id = 2'))['vapidPublica'], 'test_push_arranque: sin privada, vapidPublica null');
+$GLOBALS['_config_app']['vapid_privada'] = $par['privada'];
+igual($par['publica'], arranque_datos(q1('SELECT * FROM user_account WHERE id = 2'))['vapidPublica'], 'test_push_arranque: con el par, la pública');
 
 unset($GLOBALS['_aviso_http']);
 @unlink($GLOBALS['_config_app']['datos_dir'] . '/cron.lock');

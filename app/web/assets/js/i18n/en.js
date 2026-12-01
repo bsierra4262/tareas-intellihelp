@@ -462,7 +462,7 @@ export default {
     ajusteResaltadoAyuda: 'Cards that changed since your last visit are not highlighted on the board.',
     push: 'Alerts in this browser',
     pushActivar: 'Alert me in this browser',
-    pushAyuda: 'You get a system alert when someone mentions you, adds you to a card, or comments on or moves one you follow, even when the app is not open.',
+    pushAyuda: 'You get a system alert when someone mentions you, adds you to a card, or comments on or moves one you follow, even when the app is not open. This is separate from email alerts.',
     pushBloqueado: 'This browser blocks alerts from this site. Allow them in the browser settings and try again.',
     pushApagado: 'Browser alerts are not available on this server yet.',
     pushNoSoportado: 'This browser does not support push alerts (on iPhone, add the app to the home screen first).',

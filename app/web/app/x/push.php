@@ -11,8 +11,9 @@ require_once __DIR__ . '/../servicios_aviso.php';   // aviso_http: la guarda SSR
 //  · Cron (tarea 'push'): cada notificación de Planka nueva (x_cursor 'push_notif') sin leer va a las suscripciones de
 //    su destinatario. El mensaje lleva sólo lo que ya dice la notificación: título, "quién hizo qué en qué tarjeta"
 //    y la dirección /cards/:id. Ni comentarios, ni listas, ni tablero.
-//  · El envío pasa por aviso_http (no se conecta a IPs internas, DNS fijado) y el endpoint tiene que ser https.
-//    404/410 del servicio = la suscripción ya no existe: se borra.
+//  · El endpoint tiene que ser https:443 de un servicio de push conocido (PUSH_HOSTS/PUSH_SUFIJOS) y el envío pasa
+//    por aviso_http (no se conecta a IPs internas, DNS fijado), con 5 s de tope.
+//    404/410 del servicio o 403 de la guarda = se borra; 5 fallas seguidas o más de 7 días fallando, también.
 //  · Claves VAPID en la config del servidor (vapid_publica / vapid_privada, base64url; bin/generar_vapid.php).
 //    Si falta alguna, push está apagado: la clave pública sale null y no se manda nada.
 //  Push es aparte del correo: la preferencia "no mandarme correos" no lo apaga (lo apaga el interruptor de push,
@@ -25,7 +26,12 @@ const PUSH_ESPERA_SEG = 5;          // una notificación recién creada espera: 
 const PUSH_VIGENCIA_MIN = 60;       // las más viejas que esto (cron caído) no se mandan: llegarían tarde
 const PUSH_TTL_SEG = 86400;         // cuánto la guarda el servicio de push si el navegador está apagado
 const PUSH_SUJETO = 'mailto:sistemas@intellihelp.tech';
-const PUSH_MAX_TEXTO = 200;
+const PUSH_TIMEOUT_SEG = 5;         // por envío: un servicio lento no se come el minuto del cron
+const PUSH_MAX_FALLAS = 5;          // envíos fallidos seguidos tras los cuales la suscripción se borra
+const PUSH_MAX_DIAS_FALLANDO = 7;   // ... o si lleva fallando más que esto
+/** Servicios de push de los navegadores: hosts exactos y sufijos (subdominios). Cualquier otro endpoint se rechaza. */
+const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com'];
+const PUSH_SUFIJOS = ['.push.services.mozilla.com', '.notify.windows.com', '.push.apple.com'];
 
 const PUSH_TEXTOS = [
     'es' => [
@@ -63,11 +69,26 @@ function push_endpoint_ascii(mixed $v): bool {
     return is_string($v) && strlen($v) <= 500 && preg_match('/^[\x21-\x7e]+$/D', $v) === 1;
 }
 
-/** ¿Endpoint aceptable? https, host, ASCII sin espacios ni barra invertida, sin credenciales (lo demás lo cuida aviso_http). */
+/** ¿Es el host de un servicio de push de navegador conocido? (Chrome/Edge-FCM, Firefox, Edge-WNS, Safari). */
+function push_host_permitido(string $host): bool {
+    $host = strtolower($host);
+    if (in_array($host, PUSH_HOSTS, true)) { return true; }
+    foreach (PUSH_SUFIJOS as $sufijo) {
+        if (str_ends_with($host, $sufijo) && strlen($host) > strlen($sufijo)) { return true; }
+    }
+    return false;
+}
+
+/**
+ * ¿Endpoint aceptable? https a un servicio de push conocido (PUSH_HOSTS / PUSH_SUFIJOS), puerto 443, ASCII sin
+ * espacios ni barra invertida y sin credenciales. Así el cron sólo hace POST a esos servicios (además, aviso_http
+ * rechaza IPs internas).
+ */
 function push_endpoint_valido(mixed $v): bool {
     if (!push_endpoint_ascii($v) || str_contains($v, '\\')) { return false; }
     $p = parse_url($v);
-    return is_array($p) && ($p['scheme'] ?? '') === 'https' && ($p['host'] ?? '') !== '' && !isset($p['user']) && !isset($p['pass']);
+    return is_array($p) && ($p['scheme'] ?? '') === 'https' && push_host_permitido((string)($p['host'] ?? ''))
+        && (int)($p['port'] ?? 443) === 443 && !isset($p['user']) && !isset($p['pass']);
 }
 
 function push_claves_validas(mixed $v): bool {
@@ -141,16 +162,29 @@ function push_enviar(array $sub, array $mensaje): int {
         'TTL: ' . PUSH_TTL_SEG,
         'Urgency: normal',
         'Authorization: ' . $vapid,
-    ], 10);
+    ], PUSH_TIMEOUT_SEG);
     $status = (int)$r['status'];
-    if ($status === 404 || $status === 410) {
+    // 404/410: el servicio dice que ya no existe. 403 de la guarda de aviso_http: el destino nunca va a ser válido.
+    if ($status === 404 || $status === 410 || ($status === 403 && (string)$r['cuerpo'] === 'destino no permitido')) {
         q('DELETE FROM x_push WHERE id = ?', [$sub['id']]);
     } elseif ($status >= 200 && $status < 300) {
-        q('UPDATE x_push SET ultimo_error = NULL WHERE id = ? AND ultimo_error IS NOT NULL', [$sub['id']]);
+        q('UPDATE x_push SET ultimo_error = NULL, fallas_seguidas = 0, falla_desde = NULL WHERE id = ? AND (fallas_seguidas > 0 OR ultimo_error IS NOT NULL)',
+            [$sub['id']]);
     } else {
-        q('UPDATE x_push SET ultimo_error = ? WHERE id = ?', [mb_substr("HTTP $status: " . (string)$r['cuerpo'], 0, 255), $sub['id']]);
+        push_anotar_falla($sub, mb_substr("HTTP $status: " . (string)$r['cuerpo'], 0, 255));
     }
     return $status;
+}
+
+/**
+ * Un envío falló (red, 5xx, 429, otro 4xx): suma a la racha y, con PUSH_MAX_FALLAS seguidas o fallando desde hace
+ * más de PUSH_MAX_DIAS_FALLANDO días, borra la suscripción (un navegador que nunca más va a contestar).
+ */
+function push_anotar_falla(array $sub, string $error): void {
+    q('UPDATE x_push SET ultimo_error = ?, fallas_seguidas = fallas_seguidas + 1, falla_desde = COALESCE(falla_desde, UTC_TIMESTAMP(3))
+       WHERE id = ?', [$error, $sub['id']]);
+    q('DELETE FROM x_push WHERE id = ? AND (fallas_seguidas >= ? OR falla_desde < UTC_TIMESTAMP(3) - INTERVAL ' . PUSH_MAX_DIAS_FALLANDO . ' DAY)',
+        [$sub['id'], PUSH_MAX_FALLAS]);
 }
 
 function push_recortar(string $s, int $max): string {
@@ -210,6 +244,9 @@ function push_enviar_pendientes(?float $limite = null): int {
         $mensaje = push_mensaje($n, push_idioma($n['language']));
         if ($mensaje === null) { continue; }
         foreach ($subs as $s) {
+            // El plazo se mira en cada envío: una persona con varios navegadores lentos no estira la corrida.
+            // Las suscripciones que quedan sin mandar se pierden para esta notificación (el cursor ya pasó: como mucho una vez).
+            if ($limite !== null && microtime(true) >= $limite) { break 2; }
             try {
                 $st = push_enviar($s, $mensaje);
                 if ($st >= 200 && $st < 300) { $enviados++; }

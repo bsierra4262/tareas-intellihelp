@@ -462,7 +462,7 @@ export default {
     ajusteResaltadoAyuda: 'Las tarjetas que cambiaron desde tu última visita no se destacan en el tablero.',
     push: 'Avisos en este navegador',
     pushActivar: 'Avisarme en este navegador',
-    pushAyuda: 'Te llega un aviso del sistema cuando te mencionan, te suman a una tarjeta o comentan o mueven una que seguís, aunque no tengas la aplicación abierta.',
+    pushAyuda: 'Te llega un aviso del sistema cuando te mencionan, te suman a una tarjeta o comentan o mueven una que seguís, aunque no tengas la aplicación abierta. Es independiente de los avisos por correo.',
     pushBloqueado: 'Este navegador tiene bloqueados los avisos de este sitio. Permitilos en la configuración del navegador y volvé a intentar.',
     pushApagado: 'Los avisos del navegador todavía no están disponibles en este servidor.',
     pushNoSoportado: 'Este navegador no admite avisos push (en iPhone, primero agregá la aplicación a la pantalla de inicio).',

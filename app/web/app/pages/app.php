@@ -5,6 +5,7 @@ require_once __DIR__ . '/../respuesta.php';   // y version.php: assets_version()
 require_once __DIR__ . '/../sesion.php';
 require_once __DIR__ . '/../presentar.php';
 require_once __DIR__ . '/../x/preferencias.php';
+require_once __DIR__ . '/../x/push.php';   // push_config(): la pública sólo si el par VAPID está completo
 require_once __DIR__ . '/../archivos.php';   // subida_limite_efectivo() para el arranque
 
 // ============================================================
@@ -59,14 +60,13 @@ function arranque_json(array $usuario): string {
 /** Datos del arranque como array (html_app los codifica una sola vez). */
 function arranque_datos(array $usuario): array {
     $tok = (string)($_COOKIE[SESION_COOKIE] ?? '');
-    $vapid = config_app()['vapid_publica'] ?? null;
     return [
         'usuario' => presentar('user_account', $usuario, $usuario),
         'csrf' => csrf_token($tok),
         'idioma' => idioma_de_usuario($usuario),
         'tema' => tema_de_usuario($usuario),
         'version' => assets_version(),
-        'vapidPublica' => is_string($vapid) && $vapid !== '' ? $vapid : null,
+        'vapidPublica' => push_config()['publica'] ?? null,
         'maxSubida' => subida_limite_efectivo(),
     ];
 }
