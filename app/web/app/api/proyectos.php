@@ -7,6 +7,7 @@ require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/../eventos.php';
 require_once __DIR__ . '/../archivos.php';
+require_once __DIR__ . '/../x/carpetas.php';   // x_carpeta_ubicar_nuevo, x_avisar_ubicacion
 
 // ============================================================
 //  GET /api/projects — proyectos accesibles del usuario (api/controllers/projects/index.js de Planka).
@@ -94,9 +95,12 @@ function api_proyecto_crear(array $params): never {
 
     $proyectoId = nuevo_id();
     $managerId = nuevo_id();
-    $proyecto = en_transaccion(function () use ($in, $u, $proyectoId, $managerId) {
+    $carpeta = null;
+    $proyecto = en_transaccion(function () use ($in, $u, $proyectoId, $managerId, &$carpeta) {
         insertar_fila('project', ['id' => $proyectoId, 'name' => $in['name'], 'description' => $in['description'] ?? null, 'is_hidden' => 0]);
         insertar_fila('project_manager', ['id' => $managerId, 'project_id' => $proyectoId, 'user_id' => $u['id']]);
+        // Extensión (carpetas del lateral): va a la carpeta del proyecto anterior del mismo creador. No cambia la respuesta.
+        $carpeta = x_carpeta_ubicar_nuevo($proyectoId, (string)$u['id']);
         if ($in['type'] === 'private') {
             return actualizar_fila('project', $proyectoId, ['owner_project_manager_id' => $managerId]);
         }
@@ -104,6 +108,7 @@ function api_proyecto_crear(array $params): never {
     });
     $item = presentar('project', $proyecto);
     emitir_evento('projectCreate', ['item' => $item], null, $u, ['boards' => [], 'project' => $proyectoId, 'users' => []]);
+    if ($carpeta !== null) { x_avisar_ubicacion($proyectoId, $carpeta); }
     json(200, [
         'item' => $item,
         'included' => ['projectManagers' => [presentar('project_manager', q1('SELECT * FROM project_manager WHERE id = ?', [$managerId]))]],

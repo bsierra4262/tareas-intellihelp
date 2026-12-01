@@ -37,6 +37,7 @@ require_once __DIR__ . '/x/votos.php';
 require_once __DIR__ . '/x/espejos.php';
 require_once __DIR__ . '/x/exportar.php';
 require_once __DIR__ . '/x/push.php';
+require_once __DIR__ . '/x/carpetas.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -230,3 +231,9 @@ ruta('GET', '/api/x/boards/:id/export', 'api_x_tablero_exportar');
 ruta('GET', '/api/x/push/key', 'api_x_push_clave');
 ruta('POST', '/api/x/push/subscriptions', 'api_x_push_suscribir');
 ruta('DELETE', '/api/x/push/subscriptions', 'api_x_push_desuscribir');
+// Carpetas de proyectos del menú lateral (compartidas)
+ruta('GET', '/api/x/folders', 'api_x_carpetas_index');
+ruta('POST', '/api/x/folders', 'api_x_carpeta_crear');
+ruta('PATCH', '/api/x/folders/:id', 'api_x_carpeta_actualizar');
+ruta('DELETE', '/api/x/folders/:id', 'api_x_carpeta_borrar');
+ruta('PUT', '/api/x/projects/:id/folder', 'api_x_proyecto_carpeta');

@@ -38,7 +38,7 @@ const IDS_MUNDO = [
     'task-lists' => '500', 'tasks' => '510', 'attachments' => '600', 'comments' => '700',
     'base-custom-field-groups' => '800', 'custom-field-groups' => '810', 'customFieldGroupId:' => '810',
     'custom-fields' => '820', 'customFieldId:' => '820', 'notifications' => '900', 'notification-services' => '950',
-    'webhooks' => '960', 'users' => '1', 'userId:' => '1', 'rules' => '1100', 'mirrors' => '1200',
+    'webhooks' => '960', 'users' => '1', 'userId:' => '1', 'rules' => '1100', 'mirrors' => '1200', 'folders' => '1300',
     'user-avatars' => '11111111-1111-4111-8111-111111111111', 'background-images-archivo' => '22222222-2222-4222-8222-222222222222',
 ];
 
@@ -88,6 +88,9 @@ function prr_llamar(string $metodo, string $path, ?int $usuario, ?array $cuerpo 
 const CUERPOS_MINIMOS = [
     'POST /api/projects' => ['type' => 'shared', 'name' => 'x'],
     'PATCH /api/projects/:id' => ['name' => 'x'],
+    'POST /api/x/folders' => ['name' => 'x'],
+    'PATCH /api/x/folders/:id' => ['name' => 'x'],
+    'PUT /api/x/projects/:id/folder' => ['folderId' => null],
     'POST /api/projects/:projectId/project-managers' => ['userId' => '9'],
     'POST /api/projects/:projectId/base-custom-field-groups' => ['name' => 'x'],
     'PATCH /api/base-custom-field-groups/:id' => ['name' => 'x'],
@@ -142,7 +145,7 @@ const CUERPOS_MINIMOS = [
 ];
 
 /** Nombres únicos de los objetos del mundo: ninguno puede aparecer en una respuesta al que no es miembro. */
-const NOMBRES_MUNDO = ['MUNDOproyecto', 'MUNDOfondo', 'MUNDOboard', 'MUNDOlista', 'MUNDOcerrada', 'MUNDOtarjeta', 'MUNDOetiqueta',
+const NOMBRES_MUNDO = ['MUNDOcarpeta', 'MUNDOproyecto', 'MUNDOfondo', 'MUNDOboard', 'MUNDOlista', 'MUNDOcerrada', 'MUNDOtarjeta', 'MUNDOetiqueta',
     'MUNDOchecklist', 'MUNDOtarea', 'MUNDOadjunto', 'MUNDOcomentario', 'MUNDOgrupobase', 'MUNDOgrupo', 'MUNDOcampo',
     'MUNDOvalor', 'MUNDOnotif', 'mundo-servicio', 'MUNDOwebhook', 'MUNDOaccion', 'MUNDOregla'];
 
@@ -202,6 +205,9 @@ function prr_mundo(string $datos): void {
     // Votación activada con un voto: el no miembro no la ve ni vota (404); el viewer sí vota (excepción abajo).
     q("INSERT INTO x_tablero (board_id, votos) VALUES (100, 'miembros')");
     q('INSERT INTO x_voto (card_id, user_id, created_at) VALUES (300, 1, ?)', [$f]);
+    // Carpeta del lateral con el proyecto adentro: quien no ve el proyecto no la ve ni la toca.
+    q("INSERT INTO x_carpeta (id, nombre, posicion, created_at) VALUES (1300, 'MUNDOcarpeta', 65536, ?)", [$f]);
+    q('INSERT INTO x_carpeta_proyecto (project_id, carpeta_id, created_at) VALUES (10, 1300, ?)', [$f]);
     // Archivos públicos del mundo (avatar del usuario 1, fondo y favicon).
     foreach (['protected/user-avatars/11111111-1111-4111-8111-111111111111/original.png',
         'protected/background-images/22222222-2222-4222-8222-222222222222/original.png', 'protected/favicons/mundo.example.png'] as $a) {
@@ -290,6 +296,8 @@ $LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, PANTALLAS_WEB, [
     'GET /api/x/templates/boards',
     // Push del navegador: sólo las suscripciones propias de quien llama (Task 29)
     'GET /api/x/push/key', 'POST /api/x/push/subscriptions', 'DELETE /api/x/push/subscriptions',
+    // Carpetas del lateral: sólo las que tienen algún proyecto que ve (para él, ninguna)
+    'GET /api/x/folders',
     'GET /', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
     // Planka sirve protected/ (avatares, fondos y favicons) a cualquier usuario autenticado (protectedStaticDirServer
     // de routes.js): el path lleva un UUID que solo conoce quien ve el objeto. Se mantiene igual.

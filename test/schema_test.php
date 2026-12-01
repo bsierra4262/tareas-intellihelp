@@ -23,7 +23,9 @@ $propias = ['id_secuencia', 'api_falla', 'api_uso',
     // Migración 005 (votos y espejos, Plan 3)
     'x_voto', 'x_espejo',
     // Migración 007 (push del navegador, Plan 3)
-    'x_push'];
+    'x_push',
+    // Migración 009 (carpetas de proyectos del lateral)
+    'x_carpeta', 'x_carpeta_proyecto'];
 
 $hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
     ->fetchAll(PDO::FETCH_COLUMN);

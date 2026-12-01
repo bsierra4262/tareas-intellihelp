@@ -74,15 +74,6 @@ function api_x_tablero_copiar(array $params): never {
     ]);
 }
 
-/** ¿Ve el proyecto? Manager, miembro de algún tablero suyo, o admin si es compartido (como GET /api/projects). */
-function x_ve_proyecto(array $u, string $proyectoId): bool {
-    $p = q1('SELECT id, owner_project_manager_id FROM project WHERE id = ?', [$proyectoId]);
-    if ($p === null) { return false; }
-    if (es_admin($u) && $p['owner_project_manager_id'] === null) { return true; }
-    return es_manager((string)$u['id'], $proyectoId)
-        || q1('SELECT id FROM board_membership WHERE project_id = ? AND user_id = ? LIMIT 1', [$proyectoId, $u['id']]) !== null;
-}
-
 /** Copia el contenido de $origenId al tablero recién creado $nuevoId. Corre dentro de la transacción. */
 function x_copiar_contenido(string $origenId, string $nuevoId, array $u, bool $conTarjetas, bool $comoPlantilla): void {
     $origen = q1('SELECT * FROM board WHERE id = ?', [$origenId]);

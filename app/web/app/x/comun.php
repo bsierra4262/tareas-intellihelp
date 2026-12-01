@@ -52,6 +52,15 @@ function x_board_de(string $tabla, string $id): ?string {
     return $b === null ? null : (string)$b;
 }
 
+/** ¿Ve el proyecto? Manager, miembro de algún tablero suyo, o admin si es compartido (como GET /api/projects). */
+function x_ve_proyecto(array $u, string $proyectoId): bool {
+    $p = q1('SELECT id, owner_project_manager_id FROM project WHERE id = ?', [$proyectoId]);
+    if ($p === null) { return false; }
+    if (es_admin($u) && $p['owner_project_manager_id'] === null) { return true; }
+    return es_manager((string)$u['id'], $proyectoId)
+        || q1('SELECT id FROM board_membership WHERE project_id = ? AND user_id = ? LIMIT 1', [$proyectoId, $u['id']]) !== null;
+}
+
 /** Id de ruta validado (400 de Sails si no es un id). */
 function x_id(array $params, string $nombre = 'id'): string {
     return exigir_id($nombre, (string)($params[$nombre] ?? ''));
