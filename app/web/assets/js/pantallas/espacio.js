@@ -521,20 +521,22 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
     botonComo(false), botonComo(true));
 
   // ----- Tabla de todos los tableros -----
-  // El feed general no trae las tarjetas de los tableros: la tabla se vuelve a traer en silencio cada minuto
-  // mientras se ve, al volver a la pestaña, al pedirlo (Actualizar) y si se perdieron cambios (resync). Cada ronda
-  // vuelve a mirar qué tableros hay (los que se sumaron después también se cargan); si una ronda sigue en curso,
-  // no se empieza otra.
-  const REFRESCO_MS = 60000;
+  // El feed general no trae las tarjetas de los tableros: la tabla se trae al montarla y con Actualizar; además, en
+  // silencio, con la pestaña visible y si la última ronda arrancó hace 5 min o más (reloj, vuelta a la pestaña o
+  // cambios perdidos): ver debeRefrescarTabla. Cada ronda carga de a 2 tableros espaciados (cargarTableros), por el
+  // tope de conexiones de Hostinger (revisión final de la fase 2, I1). Cada ronda vuelve a mirar qué tableros hay
+  // (los que se sumaron después también se cargan); si una ronda sigue en curso, no se empieza otra.
+  const MIRAR_TABLA_MS = 60000; // cada cuánto se pregunta si toca (preguntar no hace requests)
   let modTabla = null;
   let tabla = null;
   let enCurso = false;
+  let ultimoInicio = null; // ms de la última ronda empezada
   let actualizadaEn = null; // Date de la última ronda terminada
   let fallidosTabla = [];
   const controlTabla = new AbortController();
   const estadoTabla = h('div', { class: 'espacio__tabla-estado', role: 'status' });
   const cuandoTabla = h('span', { class: 'espacio__tabla-cuando' });
-  const actualizarTabla = h('button', { type: 'button', class: 'boton boton--chico', onClick: () => cargarTabla() },
+  const actualizarTabla = h('button', { type: 'button', class: 'boton boton--chico', onClick: () => cargarTabla('manual') },
     icono('refresh-cw'), t('vistas.tabla.actualizar'));
   const barraTabla = h('div', { class: 'espacio__tabla-barra', hidden: true }, cuandoTabla, actualizarTabla);
   const contenedorTabla = h('div', { class: 'espacio__tabla' }, estadoTabla, barraTabla);
@@ -548,9 +550,13 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
 
   const tablaVisible = () => !!tabla && pestana === 'tableros' && document.visibilityState === 'visible';
 
-  function cargarTabla() {
-    if (!modTabla || enCurso || controlTabla.signal.aborted) return;
+  /** `motivo`: 'inicial' | 'manual' | 'reloj' | 'volver' | 'resync' (ver debeRefrescarTabla). */
+  function cargarTabla(motivo) {
+    if (!modTabla || controlTabla.signal.aborted) return;
+    const ahora = Date.now();
+    if (!modTabla.debeRefrescarTabla({ motivo, visible: tablaVisible(), enCurso, ultimoInicio, ahora })) return;
     enCurso = true;
+    ultimoInicio = ahora;
     queueMicrotask(pintar);
     modTabla.cargarTableros(store, tablerosVisibles(store.estado).map((b) => b.id), { senal: controlTabla.signal })
       .then((fallidos) => { fallidosTabla = fallidos; actualizadaEn = new Date(); }, (e) => console.error(e))
@@ -566,7 +572,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
     if (!tabla) {
       tabla = modTabla.crearTabla({ store, usuario, boardIds: () => tablerosVisibles(store.estado).map((b) => b.id), conTablero: true });
       contenedorTabla.append(tabla.el);
-      cargarTabla();
+      cargarTabla('inicial');
     }
     const ahora = new Date();
     let cumple = null;
@@ -581,7 +587,7 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
     if (primera) nodos.push(h('p', { class: 'espacio__tabla-texto' }, t('vistas.tabla.cargando')));
     else if (fallidosTabla.length) {
       nodos.push(h('p', { class: 'espacio__tabla-texto espacio__tabla-texto--error' }, plural('vistas.tabla.fallaron', fallidosTabla.length),
-        h('button', { type: 'button', class: 'boton boton--chico', onClick: () => cargarTabla() }, t('accion.reintentar'))));
+        h('button', { type: 'button', class: 'boton boton--chico', onClick: () => cargarTabla('manual') }, t('accion.reintentar'))));
     }
     // Sólo se reemplaza si cambió (es una región aria-live). La hora de la última ronda va fuera de ella.
     const firma = `${primera}|${fallidosTabla.length}`;
@@ -820,11 +826,12 @@ export function montar(contenedor, ruta, { store, sesion, cargarBase, carga, alC
   }
 
   const quitar = [store.suscribir(pintar), alCambiarCarga(pintar)];
-  // El feed general no trae las tarjetas de los tableros: si se perdieron cambios, la tabla se vuelve a cargar.
-  if (alResync) quitar.push(alResync(() => { if (tabla) cargarTabla(); }));
+  // El feed general no trae las tarjetas de los tableros: si se perdieron cambios, la tabla se vuelve a cargar (visible
+  // y sin una ronda en los últimos 5 min).
+  if (alResync) quitar.push(alResync(() => { if (tabla) cargarTabla('resync'); }));
   if (comoTabla) {
-    const reloj = setInterval(() => { if (tablaVisible()) cargarTabla(); }, REFRESCO_MS);
-    const alVolver = () => { if (tablaVisible()) cargarTabla(); };
+    const reloj = setInterval(() => { if (tabla) cargarTabla('reloj'); }, MIRAR_TABLA_MS);
+    const alVolver = () => { if (tabla) cargarTabla('volver'); };
     document.addEventListener('visibilitychange', alVolver);
     quitar.push(() => { clearInterval(reloj); document.removeEventListener('visibilitychange', alVolver); });
   }

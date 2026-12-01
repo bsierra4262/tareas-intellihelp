@@ -3,8 +3,8 @@
 // final en los dos sentidos. Quien edita cambia etiquetas, miembros y fechas desde la celda (los mismos selectores
 // del detalle) y marca "hecho" con la casilla; el nombre enlaza al detalle. En el tablero muestra sus tarjetas con
 // los filtros vigentes; en el espacio (/projects/:id?vista=tabla) junta las de todos sus tableros
-// (cargarTableros: GET /api/boards/:id de a 4).
-// Lo puro (filasTabla) se prueba en node.
+// (cargarTableros: de a 2 tableros, con los arranques espaciados; ver abajo).
+// Lo puro (filasTabla, reservarTurno, debeRefrescarTabla) y cargarTableros (con reloj inyectable) se prueban en node.
 import { h, icono, reconciliar } from '../../nucleo/dom.js';
 import { t, plural } from '../../nucleo/i18n.js';
 import { listasVisibles, porPosicion, estadoVencimiento } from '../../nucleo/selectores.js';
@@ -19,7 +19,13 @@ import { esTemporal } from '../tablero/lista.js';
 import { ctxTarjeta } from './comun.js';
 
 const enc = encodeURIComponent;
-const CONCURRENCIA = 4;
+// Hostinger corta en 20 conexiones MySQL NUEVAS por segundo por cuenta, y cada request PHP abre una (revisión final
+// de la fase 2, I1). Cada tablero son 2 GET (cargarTablero): con 2 tableros a la vez y un arranque cada 300 ms, una
+// pestaña hace como mucho 4 requests simultáneos y ~7 por segundo, aunque el espacio tenga muchos tableros.
+export const CONCURRENCIA = 2;
+export const ESPACIADO_MS = 300;
+/** La tabla del espacio se refresca sola (visible) a lo sumo cada 5 min; con Actualizar, cuando se pide. */
+export const REFRESCO_TABLA_MS = 5 * 60 * 1000;
 
 /** Columnas en orden. `tablero` sólo se muestra con más de un tablero. */
 export const COLUMNAS = ['tarjeta', 'lista', 'tablero', 'etiquetas', 'miembros', 'inicio', 'vencimiento', 'hecho', 'checklist'];
@@ -123,17 +129,57 @@ export function filasTabla(estado, boardIds, filtro = null, orden = null) {
 }
 
 /**
- * Carga las tarjetas de varios tableros (cargarTablero, de a 4 en paralelo, sin anotarlos en Recientes).
- * `alAvanzar()` corre después de cada uno. Devuelve los ids que fallaron.
+ * Turno del próximo arranque: sale en max(ahora, proximo) y el siguiente, `espaciado` ms después.
+ * Devuelve {espera (ms desde ahora), proximo}. Pura.
  */
-export async function cargarTableros(store, boardIds, { senal, alAvanzar = null } = {}) {
+export function reservarTurno(proximo, ahora, espaciado = ESPACIADO_MS) {
+  const inicio = Math.max(ahora, proximo);
+  return { espera: inicio - ahora, proximo: inicio + espaciado };
+}
+
+/**
+ * ¿Toca volver a cargar la tabla del espacio? `motivo`: 'inicial' (se montó la tabla) y 'manual' (Actualizar,
+ * Reintentar) cargan siempre; 'reloj', 'volver' (la pestaña vuelve a verse) y 'resync' (se perdieron cambios) sólo con
+ * la pestaña visible y si la última ronda arrancó hace REFRESCO_TABLA_MS o más. Con una ronda en curso, nunca.
+ * `ultimoInicio` y `ahora` en ms. Pura.
+ */
+export function debeRefrescarTabla({ motivo, visible, enCurso, ultimoInicio, ahora }) {
+  if (enCurso) return false;
+  if (motivo === 'inicial' || motivo === 'manual') return true;
+  return !!visible && (ultimoInicio == null || ahora - ultimoInicio >= REFRESCO_TABLA_MS);
+}
+
+/** setTimeout como promesa; termina antes si se aborta `senal`. */
+function esperarMs(ms, senal) {
+  return new Promise((listo) => {
+    if (ms <= 0 || senal?.aborted) { listo(); return; }
+    const fin = () => { clearTimeout(id); senal?.removeEventListener('abort', fin); listo(); };
+    const id = setTimeout(fin, ms);
+    senal?.addEventListener('abort', fin, { once: true });
+  });
+}
+
+/**
+ * Carga las tarjetas de varios tableros (cargarTablero sin anotarlos en Recientes): CONCURRENCIA a la vez como mucho
+ * y cada arranque ESPACIADO_MS después del anterior. `alAvanzar()` corre después de cada uno. Devuelve los ids que
+ * fallaron. `cargar`, `esperar` y `reloj` se inyectan en los tests.
+ */
+export async function cargarTableros(store, boardIds, {
+  senal, alAvanzar = null, cargar = cargarTablero, esperar = esperarMs, reloj = Date.now,
+} = {}) {
   const pendientes = [...boardIds];
   const fallidos = [];
+  let proximo = -Infinity;
   async function trabajador() {
     while (pendientes.length && !senal?.aborted) {
+      // El turno se reserva antes de esperar: dos trabajadores nunca arrancan juntos.
+      const turno = reservarTurno(proximo, reloj());
+      proximo = turno.proximo;
+      if (turno.espera > 0) await esperar(turno.espera, senal);
+      if (senal?.aborted || !pendientes.length) return;
       const id = pendientes.shift();
       try {
-        await cargarTablero(id, store, { senal, anotar: false });
+        await cargar(id, store, { senal, anotar: false });
       } catch (e) {
         if (e?.name === 'AbortError' || senal?.aborted) return;
         console.error(e);

@@ -224,3 +224,122 @@ test('escrituraTarjeta: si el PATCH falla, el store vuelve atrás, avisa y tira 
     console.error = viejoConsole;
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// I1 (revisión final de la fase 2): la Tabla del espacio no puede pasar el tope de Hostinger (20 conexiones MySQL
+// nuevas por segundo; cada request abre una). Cada tablero son 2 GET: con 2 cargas a la vez y arranques separados
+// por ESPACIADO_MS, una pestaña queda muy por debajo de 10 requests por segundo.
+
+/** Reloj virtual: `esperar` y las cargas falsas se resuelven en orden de tiempo, sin timers reales. */
+function relojVirtual() {
+  let ahora = 0;
+  const pendientes = [];
+  const despues = (ms, fn) => pendientes.push({ t: ahora + ms, fn });
+  return {
+    ahora: () => ahora,
+    esperar: (ms) => new Promise((listo) => despues(ms, listo)),
+    despues,
+    async correr(promesa) {
+      let fin = false;
+      promesa.finally(() => { fin = true; });
+      while (!fin) {
+        await new Promise((r) => setImmediate(r));
+        if (fin) break;
+        pendientes.sort((a, b) => a.t - b.t);
+        const p = pendientes.shift();
+        if (!p) continue;
+        ahora = Math.max(ahora, p.t);
+        p.fn();
+      }
+      return promesa;
+    },
+  };
+}
+
+function cargasFalsas(reloj, duracion, fallan = new Set()) {
+  const r = { arranques: [], enVuelo: 0, maximo: 0 };
+  r.cargar = (id) => new Promise((listo, falla) => {
+    r.arranques.push({ id, t: reloj.ahora() });
+    r.enVuelo++;
+    r.maximo = Math.max(r.maximo, r.enVuelo);
+    reloj.despues(typeof duracion === 'function' ? duracion(id) : duracion, () => {
+      r.enVuelo--;
+      if (fallan.has(id)) falla(new Error('500')); else listo();
+    });
+  });
+  return r;
+}
+
+const tablerosDe = (n) => Array.from({ length: n }, (_, i) => `b${i + 1}`);
+
+test('reservarTurno: el primero sale ya; los siguientes, ESPACIADO_MS después del anterior', async () => {
+  const { reservarTurno, ESPACIADO_MS } = await import('../../app/web/assets/js/pantallas/vistas/tabla.js');
+  assert.deepEqual(reservarTurno(-Infinity, 1000), { espera: 0, proximo: 1000 + ESPACIADO_MS });
+  assert.deepEqual(reservarTurno(1300, 1000, 300), { espera: 300, proximo: 1600 });
+  assert.deepEqual(reservarTurno(1300, 5000, 300), { espera: 0, proximo: 5300 }, 'si ya pasó el turno, sale ya');
+});
+
+test('cargarTableros: a lo sumo 2 a la vez, arranques separados y menos de 10 requests por segundo (12+ tableros)', async () => {
+  const { cargarTableros, CONCURRENCIA, ESPACIADO_MS } = await import('../../app/web/assets/js/pantallas/vistas/tabla.js');
+  assert.ok(CONCURRENCIA <= 2);
+  for (const duracion of [20, 250, 2000, (id) => (Number(id.slice(1)) % 3) * 400 + 30]) {
+    const reloj = relojVirtual();
+    const c = cargasFalsas(reloj, duracion);
+    let avances = 0;
+    const fallidos = await reloj.correr(cargarTableros(null, tablerosDe(15), { cargar: c.cargar, esperar: reloj.esperar, reloj: reloj.ahora, alAvanzar: () => avances++ }));
+    assert.deepEqual(fallidos, []);
+    assert.equal(avances, 15);
+    assert.deepEqual(c.arranques.map((a) => a.id).sort(), tablerosDe(15).sort(), 'carga todos, una vez cada uno');
+    assert.ok(c.maximo <= 2, `nunca más de 2 en vuelo (hubo ${c.maximo})`);
+    const t = c.arranques.map((a) => a.t);
+    for (let i = 1; i < t.length; i++) assert.ok(t[i] - t[i - 1] >= ESPACIADO_MS, `arranques separados: ${t[i - 1]} → ${t[i]}`);
+    // En cualquier ventana de 1 s: tableros que arrancan × 2 GET.
+    for (const inicio of t) {
+      const requests = 2 * t.filter((x) => x >= inicio && x < inicio + 1000).length;
+      assert.ok(requests <= 8, `${requests} requests en el segundo desde ${inicio}`);
+    }
+  }
+});
+
+test('cargarTableros: devuelve los que fallaron y sigue con el resto; con la señal abortada no arranca más', async () => {
+  const { cargarTableros } = await import('../../app/web/assets/js/pantallas/vistas/tabla.js');
+  const viejo = console.error;
+  console.error = () => {};
+  try {
+    const reloj = relojVirtual();
+    const c = cargasFalsas(reloj, 100, new Set(['b2', 'b5']));
+    const fallidos = await reloj.correr(cargarTableros(null, tablerosDe(6), { cargar: c.cargar, esperar: reloj.esperar, reloj: reloj.ahora }));
+    assert.deepEqual(fallidos.sort(), ['b2', 'b5']);
+    assert.equal(c.arranques.length, 6);
+
+    const control = new AbortController();
+    const reloj2 = relojVirtual();
+    const c2 = cargasFalsas(reloj2, 100);
+    const cargar = (id) => { if (c2.arranques.length === 2) control.abort(); return c2.cargar(id); };
+    await reloj2.correr(cargarTableros(null, tablerosDe(12), { senal: control.signal, cargar, esperar: reloj2.esperar, reloj: reloj2.ahora }));
+    assert.ok(c2.arranques.length <= 3, `abortada, no sigue arrancando (${c2.arranques.length})`);
+  } finally {
+    console.error = viejo;
+  }
+});
+
+test('debeRefrescarTabla: sólo con la pestaña visible y cada 5 min; al entrar o con Actualizar, siempre', async () => {
+  const { debeRefrescarTabla, REFRESCO_TABLA_MS } = await import('../../app/web/assets/js/pantallas/vistas/tabla.js');
+  assert.equal(REFRESCO_TABLA_MS, 5 * 60 * 1000);
+  const ahora = 10_000_000;
+  const base = { visible: true, enCurso: false, ultimoInicio: ahora - 60_000, ahora };
+  // Al montar la tabla y con el botón (Actualizar / Reintentar): siempre, aunque haya pasado poco.
+  assert.equal(debeRefrescarTabla({ ...base, motivo: 'inicial', ultimoInicio: null }), true);
+  assert.equal(debeRefrescarTabla({ ...base, motivo: 'manual' }), true);
+  // Reloj, vuelta a la pestaña y resync: no si hubo una ronda hace menos de 5 min.
+  for (const motivo of ['reloj', 'volver', 'resync']) {
+    assert.equal(debeRefrescarTabla({ ...base, motivo }), false, `${motivo}: ronda hace 1 min`);
+    assert.equal(debeRefrescarTabla({ ...base, motivo, ultimoInicio: ahora - REFRESCO_TABLA_MS + 1 }), false, `${motivo}: casi 5 min`);
+    assert.equal(debeRefrescarTabla({ ...base, motivo, ultimoInicio: ahora - REFRESCO_TABLA_MS }), true, `${motivo}: 5 min`);
+    assert.equal(debeRefrescarTabla({ ...base, motivo, ultimoInicio: ahora - REFRESCO_TABLA_MS, visible: false }), false, `${motivo}: en segundo plano nunca`);
+  }
+  // Con una ronda en curso, nada (tampoco el botón).
+  for (const motivo of ['inicial', 'manual', 'reloj', 'volver', 'resync']) {
+    assert.equal(debeRefrescarTabla({ ...base, motivo, ultimoInicio: null, enCurso: true }), false, `${motivo} en curso`);
+  }
+});
