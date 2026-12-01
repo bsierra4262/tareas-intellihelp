@@ -69,6 +69,22 @@
 .menu-tablero__ajuste .menu-tablero__ayuda { margin: 0 0 0 1.625rem; }
 .menu-tablero__actividad { display: flex; flex-direction: column; gap: .75rem; margin: 0; padding: 0; list-style: none; }
 .menu-tablero__tarjeta { color: var(--acento-texto); font-weight: 600; }
+/* Exportar (Task 28): dos descargas, cada una con su explicación. */
+.menu-tablero__descargas { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.menu-tablero__descarga {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: .625rem;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: .5rem .75rem;
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+}
+.menu-tablero__descarga .menu-tablero__texto { font-weight: 600; }
+.menu-tablero__descarga .menu-tablero__meta { grid-column: 2; color: var(--texto-2); font-size: var(--fs-chico); font-weight: 400; }
 
 /* Ayuda de atajos: la nota del pie. */
 .atajos__nota { margin: .75rem 0 0; color: var(--texto-2); font-size: var(--fs-chico); }

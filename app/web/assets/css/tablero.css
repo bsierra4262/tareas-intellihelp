@@ -510,6 +510,21 @@ button.lista__nombre { cursor: text; }
 .composer__plantilla .icono { width: 14px; height: 14px; }
 .crear-tablero__pestanas { margin-top: 0; }
 .crear-tablero__plantilla { display: grid; gap: 1rem; }
+.crear-tablero__ayuda { margin: 0; color: var(--texto-2); font-size: var(--fs-chico); }
+.crear-tablero__importar input[type="file"] { min-height: 40px; max-width: 100%; color: var(--texto); }
+.crear-tablero__importar input[type="file"]::file-selector-button {
+  min-height: 36px;
+  margin-right: .75rem;
+  padding: 0 .875rem;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (max-width: 400px) { .crear-tablero__pestanas { gap: .75rem; } }
 .plantillas__estado { margin: 0; color: var(--texto-2); }
 .plantillas__lista { display: grid; gap: .375rem; max-height: 16rem; overflow-y: auto; }
 .plantillas__opcion {

@@ -1,0 +1,53 @@
+{
+  "id": "5f0000000000000000000001",
+  "name": "Tablero de Trello",
+  "desc": "",
+  "closed": false,
+  "url": "https://trello.com/b/abc/tablero",
+  "members": [
+    {"id": "m1", "fullName": "Usuario Uno", "username": "u1"},
+    {"id": "m2", "fullName": "Usuario Dos", "username": "U2"},
+    {"id": "m9", "fullName": "Desconocido", "username": "nadie"}
+  ],
+  "labels": [
+    {"id": "l1", "idBoard": "b", "name": "Urgente", "color": "green"},
+    {"id": "l2", "idBoard": "b", "name": "", "color": "red_dark"},
+    {"id": "l3", "idBoard": "b", "name": "Sin color", "color": null},
+    {"id": "l4", "idBoard": "b", "name": "Rara", "color": "<script>"}
+  ],
+  "lists": [
+    {"id": "L2", "name": "Hecho", "closed": false, "pos": 32768},
+    {"id": "L1", "name": "Por\u0007 hacer", "closed": false, "pos": 16384},
+    {"id": "L3", "name": "Vieja", "closed": true, "pos": 65536}
+  ],
+  "cards": [
+    {"id": "c1", "name": "Primera tarjeta", "desc": "Descripción **markdown**", "closed": false, "idList": "L1", "pos": 2,
+     "due": "2026-05-01T15:00:00.000Z", "dueComplete": true, "start": "2026-04-20T12:00:00.000Z",
+     "idLabels": ["l1", "l2", "l9"], "idMembers": ["m1", "m2", "m9"], "idChecklists": ["k1"],
+     "attachments": [
+       {"id": "a1", "name": "Enlace", "url": "https://ejemplo.com/doc", "isUpload": false},
+       {"id": "a2", "name": "Subido", "url": "https://trello.com/1/cards/c1/attachments/a2/download/x.png", "isUpload": true},
+       {"id": "a3", "name": "Malo", "url": "javascript:alert(1)", "isUpload": false}
+     ]},
+    {"id": "c2", "name": "Segunda", "desc": "", "closed": false, "idList": "L1", "pos": 1, "due": null, "idLabels": [], "idMembers": []},
+    {"id": "c3", "name": "Archivada", "desc": "", "closed": true, "idList": "L2", "pos": 1, "idLabels": [], "idMembers": []},
+    {"id": "c4", "name": "En lista vieja", "desc": "", "closed": false, "idList": "L3", "pos": 1},
+    {"id": "c5", "name": "Lista que no existe", "closed": false, "idList": "LX", "pos": 1},
+    {"id": "c6", "name": "   ", "closed": false, "idList": "L2", "pos": 3, "due": "no es fecha"}
+  ],
+  "checklists": [
+    {"id": "k1", "name": "Pasos", "idCard": "c1", "pos": 1, "checkItems": [
+      {"id": "i2", "name": "Paso dos", "state": "incomplete", "pos": 2, "idMember": "m1"},
+      {"id": "i1", "name": "Paso uno", "state": "complete", "pos": 1, "idMember": "m2"}
+    ]},
+    {"id": "k2", "name": "Huérfana", "idCard": "cX", "pos": 1, "checkItems": [{"id": "i9", "name": "x", "state": "complete", "pos": 1}]}
+  ],
+  "actions": [
+    {"id": "x1", "type": "commentCard", "date": "2026-04-21T10:00:00.000Z",
+     "data": {"text": "Un comentario de Trello", "card": {"id": "c1", "name": "Primera tarjeta"}},
+     "memberCreator": {"id": "m2", "fullName": "Usuario Dos", "username": "U2"}},
+    {"id": "x2", "type": "updateCard", "date": "2026-04-21T11:00:00.000Z", "data": {"card": {"id": "c1"}}},
+    {"id": "x3", "type": "commentCard", "date": "2026-04-22T10:00:00.000Z",
+     "data": {"text": "Comentario de tarjeta inexistente", "card": {"id": "cX"}}, "memberCreator": {"id": "m1", "fullName": "Usuario Uno", "username": "u1"}}
+  ]
+}

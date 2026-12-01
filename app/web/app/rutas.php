@@ -35,6 +35,7 @@ require_once __DIR__ . '/x/plantillas.php';
 require_once __DIR__ . '/x/automatizacion/api.php';
 require_once __DIR__ . '/x/votos.php';
 require_once __DIR__ . '/x/espejos.php';
+require_once __DIR__ . '/x/exportar.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -222,3 +223,5 @@ ruta('DELETE', '/api/x/cards/:id/vote', 'api_x_quitar_voto');
 ruta('POST', '/api/x/cards/:id/mirrors', 'api_x_espejo_crear');
 ruta('PATCH', '/api/x/mirrors/:id', 'api_x_espejo_actualizar');
 ruta('DELETE', '/api/x/mirrors/:id', 'api_x_espejo_borrar');
+// Task 28: exportar
+ruta('GET', '/api/x/boards/:id/export', 'api_x_tablero_exportar');

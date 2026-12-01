@@ -1,7 +1,8 @@
 // Menú del tablero: panel lateral (como el Archivo) con Actividad del tablero, Archivo, Fondo, Etiquetas, Campos
 // personalizados del tablero, Ajustes, Seguir, Copiar tablero y Convertir en plantilla (Task 23), Ir al espacio y
-// Borrar tablero, y Automatización (Task 25: abre su panel en una modal); Exportar (Task 28) queda a la vista,
-// deshabilitado, hasta que llegue.
+// Borrar tablero, Automatización (Task 25: abre su panel en una modal) y Exportar (Task 28).
+// - Exportar: cualquiera que ve el tablero. Enlaces GET a /api/x/boards/:id/export?format=json|csv (descarga con la
+//   cookie, sin CSRF, ruling P22); el servidor arma el archivo sólo con lo que ese usuario ve.
 // - Copiar: cualquiera que ve el tablero (el diálogo ofrece los espacios que administra). Plantilla: quien administra
 //   el espacio y es editor del tablero (lo mismo que pide PATCH /api/x/boards/:id {isTemplate}).
 // - Actividad: GET /api/boards/:id/actions?beforeId= (páginas de 50, más nuevas primero) al store (`actions`); las
@@ -109,7 +110,7 @@ export function abrirMenuTablero(ctx) {
         () => marcarPlantillaTablero(store, boardId, !esPlantilla)) : null,
       item(t('menuTablero.automatizacion'), 'zap', () => { cerrar({ devolverFoco: true }); abrirAutomatizacion({ store, boardId, caps }); },
         { popup: 'dialog' }),
-      item(t('menuTablero.exportar'), 'download', null, { pronto: true }),
+      item(t('menuTablero.exportar'), 'download', () => irA('exportar'), { destino: 'exportar' }),
       b ? item(t('tablero.irEspacio'), 'folder', () => navegar(`/projects/${enc(b.projectId)}`)) : null,
       c.administrar ? h('li', { class: 'menu-tablero__separador', role: 'presentation' }) : null,
       c.administrar ? item(t('menuTablero.borrar'), 'trash-2', () => borrarTablero(), { peligro: true, popup: 'dialog' }) : null);
@@ -338,6 +339,18 @@ export function abrirMenuTablero(ctx) {
     ];
   }
 
+  // ---------- exportar ----------
+  function vistaExportar() {
+    const enlace = (formato) => h('li', {}, h('a', {
+      class: 'boton menu-tablero__descarga', href: `/api/x/boards/${enc(boardId)}/export?format=${formato}`, download: '',
+    }, icono('download'), h('span', { class: 'menu-tablero__texto' }, t(`menuTablero.exportar${formato === 'json' ? 'Json' : 'Csv'}`)),
+    h('span', { class: 'menu-tablero__meta' }, t(`menuTablero.exportar${formato === 'json' ? 'Json' : 'Csv'}Ayuda`))));
+    return [
+      h('p', { class: 'menu-tablero__ayuda' }, t('menuTablero.exportarAyuda')),
+      h('ul', { class: 'menu-tablero__descargas', role: 'list' }, enlace('json'), enlace('csv')),
+    ];
+  }
+
   // ---------- borrar ----------
   function borrarTablero() {
     const b = board();
@@ -400,7 +413,8 @@ export function abrirMenuTablero(ctx) {
     const foco = el.contains(document.activeElement) && cuerpo.contains(document.activeElement)
       ? [...cuerpo.querySelectorAll('button, a, input, select')].indexOf(document.activeElement) : -1;
     const contenido = vista === 'actividad' ? vistaActividad() : vista === 'ajustes' ? vistaAjustes()
-      : vista === 'campos' ? vistaCampos() : vista === 'correo' ? vistaCorreo({ store, boardId, caps }) : vistaInicio();
+      : vista === 'campos' ? vistaCampos() : vista === 'correo' ? vistaCorreo({ store, boardId, caps })
+        : vista === 'exportar' ? vistaExportar() : vistaInicio();
     cuerpo.replaceChildren(...[contenido].flat().filter(Boolean));
     if (foco >= 0) {
       const controles = [...cuerpo.querySelectorAll('button, a, input, select')];

@@ -68,10 +68,24 @@ export async function cambiarFondoTablero(store, boardId, fondo) {
 
 // ---------- diálogo: crear tablero ----------
 
+/** Tope del archivo de Trello (el mismo TRELLO_MAX_BYTES del servidor). */
+export const TRELLO_MAX_MB = 10;
+
+/** Mensaje para un error al importar: el 422 de Planka ("Invalid import file", "Import file exceeds limits", el límite de subida). */
+export function mensajeImportar(e) {
+  if (e?.status === 422) {
+    if (/exceeds limits|Upload limit/i.test(e.message ?? '')) return t('crearTablero.archivoExcede');
+    return t('crearTablero.archivoInvalido');
+  }
+  return mensajeError(e);
+}
+
 /**
  * Crear tablero: nombre, espacio (los que el usuario administra) y fondo. Al terminar abre el tablero.
  * Pestaña "Desde plantilla" (Task 23): en vez del fondo, elegir una plantilla (y si trae sus tarjetas); el tablero se
  * crea con POST /api/x/boards/:plantilla/copy.
+ * Pestaña "Importar de Trello" (Task 28): el .json exportado de Trello va en multipart a la ruta de Planka
+ * (POST /api/projects/:id/boards con importType=trello e importFile); si el nombre está vacío, se toma el del archivo.
  * `ctx` = {store, sesion}; `proyectoId`: el espacio preelegido.
  */
 export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {}) {
@@ -121,7 +135,25 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
   const [campoTarjetas, conTarjetas] = casillaTarjetas('crear-tablero-tarjetas');
   const panelPlantilla = h('div', { class: 'crear-tablero__plantilla', hidden: true }, plantillas.el, campoTarjetas);
   const grupoFondo = h('fieldset', { class: 'campo campo--grupo' }, h('legend', {}, t('fondo.titulo')), paleta);
-  const MODOS = ['blanco', 'plantilla'];
+  const archivoTrello = h('input', { type: 'file', id: 'crear-tablero-trello', accept: '.json,application/json', 'aria-describedby': 'crear-tablero-trello-ayuda' });
+  const panelImportar = h('div', { class: 'campo crear-tablero__importar', hidden: true },
+    h('label', { htmlFor: archivoTrello.id }, t('crearTablero.archivo')), archivoTrello,
+    h('p', { class: 'crear-tablero__ayuda', id: 'crear-tablero-trello-ayuda' }, t('crearTablero.archivoAyuda')));
+  archivoTrello.addEventListener('change', async () => {
+    error.hidden = true;
+    const archivo = archivoTrello.files?.[0];
+    if (!archivo || archivo.size > TRELLO_MAX_MB * 1048576 || (nombreTocado && nombre.value.trim())) return;
+    try { // el nombre del tablero de Trello, si el usuario no escribió otro
+      const datos = JSON.parse(await archivo.text());
+      if (typeof datos?.name === 'string' && datos.name.trim() && !(nombreTocado && nombre.value.trim())) {
+        nombre.value = datos.name.trim().slice(0, 128);
+        nombreTocado = false;
+        pintarVista();
+      }
+    } catch { /* el servidor dice si el archivo no sirve */ }
+  });
+  const MODOS = ['blanco', 'plantilla', 'importar'];
+  const TEXTO_MODO = { blanco: 'plantillas.enBlanco', plantilla: 'plantillas.desdePlantilla', importar: 'crearTablero.importar' };
   const pestanas = MODOS.map((m) => h('button', {
     type: 'button', role: 'tab', id: `crear-tablero-tab-${m}`, class: 'pestanas__tab', 'aria-selected': String(m === modo),
     'aria-controls': 'crear-tablero-panel', tabIndex: m === modo ? 0 : -1,
@@ -134,7 +166,7 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
       elegirModo(otro);
       pestanas[MODOS.indexOf(otro)].focus();
     },
-  }, t(m === 'blanco' ? 'plantillas.enBlanco' : 'plantillas.desdePlantilla')));
+  }, t(TEXTO_MODO[m])));
   const tabs = h('div', { class: 'pestanas crear-tablero__pestanas', role: 'tablist', 'aria-label': t('plantillas.modo') }, pestanas);
 
   function elegirModo(m) {
@@ -147,6 +179,8 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
     vista.hidden = m !== 'blanco';
     grupoFondo.hidden = m !== 'blanco';
     panelPlantilla.hidden = m !== 'plantilla';
+    panelImportar.hidden = m !== 'importar';
+    crear.textContent = t(m === 'importar' ? 'crearTablero.importar' : 'crearTablero.crear');
     error.hidden = true;
     if (m === 'plantilla') plantillas.cargar();
   }
@@ -167,7 +201,8 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
     h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-nombre' }, t('crearTablero.nombre')), nombre),
     h('div', { class: 'campo' }, h('label', { htmlFor: 'crear-tablero-espacio' }, t('crearTablero.espacio')), selector),
     grupoFondo,
-    panelPlantilla);
+    panelPlantilla,
+    panelImportar);
 
   const form = h('form', {
     class: 'formulario', noValidate: true,
@@ -198,6 +233,39 @@ export function abrirCrearTablero({ store, sesion }, { proyectoId = null } = {})
           error.textContent = mensajeError(err);
           error.hidden = false;
           crear.disabled = false;
+        }
+        return;
+      }
+      if (modo === 'importar') {
+        const archivo = archivoTrello.files?.[0];
+        const falta = !archivo ? t('crearTablero.faltaArchivo')
+          : archivo.size > TRELLO_MAX_MB * 1048576 ? t('crearTablero.archivoGrande', { max: TRELLO_MAX_MB }) : null;
+        if (falta) {
+          error.textContent = falta;
+          error.hidden = false;
+          archivoTrello.focus();
+          return;
+        }
+        crear.disabled = true;
+        crear.textContent = t('crearTablero.importando');
+        try {
+          const hermanos = valores(store.estado, 'boards').filter((b) => b.projectId === proyecto.id).sort(porPosicion);
+          const datos = new FormData();
+          datos.append('name', valor);
+          datos.append('position', String((hermanos.at(-1)?.position ?? 0) + POS_GAP));
+          datos.append('importType', 'trello');
+          datos.append('importFile', archivo);
+          const r = await subir(`/api/projects/${encodeURIComponent(proyecto.id)}/boards`, datos);
+          store.aplicar(r, 'boards');
+          modal.cerrar();
+          avisar(t('crearTablero.importado', { nombre: valor }), { tipo: 'ok' });
+          navegar(`/boards/${encodeURIComponent(String(r.item.id))}`);
+        } catch (err) {
+          console.error(err);
+          error.textContent = mensajeImportar(err);
+          error.hidden = false;
+          crear.disabled = false;
+          crear.textContent = t('crearTablero.importar');
         }
         return;
       }

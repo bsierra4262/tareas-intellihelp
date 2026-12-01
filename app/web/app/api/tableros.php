@@ -7,6 +7,7 @@ require_once __DIR__ . '/../validar.php';
 require_once __DIR__ . '/escritura.php';
 require_once __DIR__ . '/tarjetas.php';
 require_once __DIR__ . '/../eventos.php';
+require_once __DIR__ . '/importar_trello.php';
 
 // ============================================================
 //  GET /api/boards/:id — el board con todo lo que cuelga (api/controllers/boards/show.js de Planka).
@@ -76,10 +77,13 @@ function api_tablero_ver(array $params): never {
 // ============================================================
 //  POST /api/projects/:projectId/boards — crea el board con su membresía de editor para el creador
 //  y las listas archive y trash (como Planka 2.x). Sólo un manager del proyecto.
+//  Con importType=trello (multipart: name, position, importType, importFile) se importa además el .json de Trello
+//  en la misma transacción (importar_trello.php); un archivo que no sirve da 422 "Invalid import file".
 // ============================================================
 
 function api_tablero_crear(array $params): never {
     $u = usuario_api();
+    exigir_subida_completa();   // un multipart descartado por grande daría 400 "name" en vez del límite
     $in = leer_entrada($params, [
         'projectId' => ['tipo' => 'id', 'requerido' => true],
         'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
@@ -90,11 +94,11 @@ function api_tablero_crear(array $params): never {
     if ($proyecto === null || !es_manager((string)$u['id'], $in['projectId'])) {
         error_api(404, 'E_NOT_FOUND', 'Project not found');
     }
-    // Decisión propia: la importación de Trello no está hecha (hoy ITHOS no la usa).
-    if (isset($in['importType'])) { error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Invalid import file'); }
+    // Se lee y valida antes de la transacción (422 sin tocar la base).
+    $trello = isset($in['importType']) ? trello_leer(trello_subida()) : null;
 
     $boardId = nuevo_id(); $membresiaId = nuevo_id(); $archivoId = nuevo_id(); $papeleraId = nuevo_id();
-    en_transaccion(function () use ($in, $u, $boardId, $membresiaId, $archivoId, $papeleraId) {
+    en_transaccion(function () use ($in, $u, $boardId, $membresiaId, $archivoId, $papeleraId, $trello) {
         $lugar = insertar_en_posicion((float)$in['position'], filas_en('board', 'project_id', [$in['projectId']], 'position, id'));
         aplicar_reposiciones('board', $lugar['repositions']);
         insertar_fila('board', ['id' => $boardId, 'project_id' => $in['projectId'], 'position' => $lugar['position'], 'name' => $in['name'],
@@ -104,6 +108,7 @@ function api_tablero_crear(array $params): never {
             'user_id' => $u['id'], 'role' => 'editor']);
         insertar_fila('list', ['id' => $archivoId, 'board_id' => $boardId, 'type' => 'archive']);
         insertar_fila('list', ['id' => $papeleraId, 'board_id' => $boardId, 'type' => 'trash']);
+        if ($trello !== null) { trello_importar($trello, $boardId, $archivoId, $u); }
     });
     $item = presentar('board', q1('SELECT * FROM board WHERE id = ?', [$boardId]));
     $membresia = presentar('board_membership', q1('SELECT * FROM board_membership WHERE id = ?', [$membresiaId]));
