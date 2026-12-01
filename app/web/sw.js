@@ -25,7 +25,7 @@ self.PRECACHE = [
   'css/tarjeta_secciones.css', 'css/vistas.css', 'css/graficos.css',
   'js/main.js',
   'js/nucleo/api.js', 'js/nucleo/atajos.js', 'js/nucleo/avisos.js', 'js/nucleo/base.js', 'js/nucleo/borradores.js',
-  'js/nucleo/busqueda.js', 'js/nucleo/cambios.js', 'js/nucleo/colores.js', 'js/nucleo/dom.js', 'js/nucleo/eventos_webhook.js',
+  'js/nucleo/busqueda.js', 'js/nucleo/cambios.js', 'js/nucleo/carpetas.js', 'js/nucleo/colores.js', 'js/nucleo/dom.js', 'js/nucleo/eventos_webhook.js',
   'js/nucleo/fechas.js', 'js/nucleo/filtros.js', 'js/nucleo/i18n.js', 'js/nucleo/markdown.js',
   'js/nucleo/permisos.js', 'js/nucleo/posiciones.js', 'js/nucleo/recientes.js', 'js/nucleo/rutas.js',
   'js/nucleo/selectores.js', 'js/nucleo/store.js', 'js/nucleo/tema.js',

@@ -242,6 +242,64 @@
 }
 .lateral__texto { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- Carpetas y espacios plegables (se usan como los espacios de trabajo del lateral de Trello) ----------
+   Cabecera = [flechita] título [“…”]. Los espacios sueltos sin “…” se ven como siempre: el título solo. */
+.lateral__cabecera { display: flex; align-items: center; gap: .125rem; min-width: 0; margin-bottom: .375rem; }
+.lateral__cabecera > .lateral__titulo { flex: 1; min-width: 0; padding-bottom: 0; }
+.lateral__cabecera > .lateral__plegar + .lateral__titulo { padding-left: .25rem; }
+.lateral__plegar,
+.lateral__mas {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-sm);
+  background: none;
+  color: var(--texto-3);
+  cursor: pointer;
+}
+.lateral__plegar .icono,
+.lateral__mas .icono { width: 16px; height: 16px; }
+.lateral__plegar .icono { transition: transform .15s ease-out; }
+.lateral__plegar[aria-expanded=true] .icono { transform: rotate(90deg); }
+.lateral__mas { margin-right: .25rem; }
+@media (prefers-reduced-motion: reduce) { .lateral__plegar .icono { transition: none; } }
+@media (hover: hover) and (pointer: fine) {
+  .lateral__plegar:hover,
+  .lateral__mas:hover { background: var(--fondo); color: var(--texto); }
+  /* Con mouse, el “…” aparece al pasar por la cabecera (o con foco / menú abierto); con el dedo, siempre. */
+  .lateral__mas { opacity: 0; }
+  .lateral__cabecera:hover .lateral__mas,
+  .lateral__mas:focus-visible,
+  .lateral__mas[aria-expanded=true] { opacity: 1; }
+}
+
+.lateral__carpeta { margin-top: 1.25rem; }
+.lateral__cabecera--carpeta { padding-left: .25rem; }
+.lateral__carpeta-nombre {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+  margin: 0;
+  padding-left: .25rem;
+  color: var(--texto);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.lateral__carpeta-nombre .icono { flex: none; width: 16px; height: 16px; color: var(--texto-3); }
+/* Los espacios de la carpeta, corridos a la derecha con una guía, como los tableros bajo su espacio en Trello. */
+.lateral__carpeta-cuerpo { margin-left: 1rem; padding-left: .25rem; border-left: 1px solid var(--borde); }
+.lateral__carpeta-cuerpo > .lateral__seccion { margin-top: .625rem; }
+.lateral__carpeta-cuerpo > .lateral__seccion:first-child { margin-top: .375rem; }
+.lateral__seccion--en-carpeta > .lateral__cabecera { margin-bottom: .25rem; }
+/* La barra lima del activo sigue pegada al borde del panel aunque el tablero esté dentro de una carpeta. */
+.lateral__carpeta-cuerpo .lateral__enlace[aria-current=page]::before { left: calc(-1.75rem - 1px); }
+
 .lateral__nota { padding: .5rem .75rem; color: var(--texto-3); font-size: var(--fs-chico); }
 .lateral__nota--error { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; color: var(--peligro); }
 
@@ -316,6 +374,7 @@
     transition: transform calc(var(--dur) * 1.6) var(--curva);
   }
   .lateral__enlace { min-height: 40px; }
+  .lateral__plegar, .lateral__mas { width: 36px; height: 36px; }
   .pagina { padding: 1.25rem 1rem; }
   .pagina__titulo { font-size: 1.5rem; }
 }

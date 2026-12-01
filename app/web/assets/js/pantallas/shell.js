@@ -1,7 +1,8 @@
 // Marco de la app: barra superior y panel lateral de espacios. El contenido de cada pantalla va en `contenido`.
 // Barra: plegar panel, marca, Espacios, buscador (`/`, con desplegable: buscar_barra.js), crear (+), campana (Task 17: contador y panel, pantallas/notificaciones.js), avatar con su menú.
-// Lateral: Inicio y Mis tarjetas, Favoritos (estrellas) y cada espacio con sus tableros; `[` lo pliega
-// (en pantallas angostas es un cajón que se abre encima). El tablero abierto lleva aria-current="page".
+// Lateral: Inicio y Mis tarjetas, Favoritos (estrellas), las carpetas (compartidas, plegables, con sus espacios del más
+// nuevo al más viejo: nucleo/carpetas.js) y cada espacio suelto con sus tableros; `[` lo pliega (en pantallas angostas
+// es un cajón que se abre encima). El tablero abierto lleva aria-current="page".
 import { h, icono, vaciar } from '../nucleo/dom.js';
 import { t, plural, idioma, iniciarIdioma } from '../nucleo/i18n.js';
 import { navegar } from '../nucleo/rutas.js';
@@ -14,6 +15,11 @@ import { temaElegido, elegirTema, alternarTema } from '../nucleo/tema.js';
 import { avisar } from '../nucleo/avisos.js';
 import { abrirMenu } from '../componentes/menu.js';
 import { abrirModal } from '../componentes/modal.js';
+import { confirmar } from '../componentes/confirmar.js';
+import {
+  agruparLateral, plegadoPorDefecto, estaPlegado, leerPliegues, guardarPliegues, posicionAlMover, puedeMoverProyecto,
+  administraCarpetas,
+} from '../nucleo/carpetas.js';
 import { avatar } from '../componentes/avatar.js';
 import { montarDesplegable } from './buscar_barra.js';
 import { contadorCampana } from './notificaciones.js';
@@ -21,6 +27,7 @@ import { contadorCampana } from './notificaciones.js';
 const ANGOSTO = '(max-width: 800px)';
 const CLAVE_PLEGADO = 'tareas.lateralPlegado';
 const IDIOMAS_API = { es: 'es-ES', en: 'en-US' };
+const enc = encodeURIComponent;
 
 function leerPlegado() {
   try { return localStorage.getItem(CLAVE_PLEGADO) === '1'; } catch { return false; }
@@ -57,6 +64,15 @@ export function datosLateral(estado, usuario) {
   return { favoritos, espacios };
 }
 
+/** Los espacios del lateral agrupados en carpetas (ver agruparLateral). */
+export function carpetasLateral(estado, espacios, usuario) {
+  return agruparLateral(espacios, {
+    carpetas: [...(estado.xFolders?.values() ?? [])],
+    ubicaciones: [...(estado.xProjectFolders?.values() ?? [])],
+    administra: administraCarpetas(usuario),
+  });
+}
+
 /**
  * Monta el marco en `raiz`. opciones: {store, usuario, csrf, version, alCambiarIdioma}.
  * Devuelve {contenido, marcarRuta(ruta), fijarCarga(estado, reintentar), fijarNoLeidas(n), alAbrirCampana(fn), alCrear(tipo, fn), destruir()}.
@@ -69,6 +85,8 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
   let rutaActual = null;
   let carga = { estado: 'cargando', reintentar: null };
   let firma = '';
+  const administra = administraCarpetas(usuario);
+  let pliegues = leerPliegues(); // {'c:<carpeta>' | 'p:<proyecto>': plegado}: lo que eligió el usuario en este navegador
 
   // ---------- barra ----------
   const botonLateral = h('button', {
@@ -119,6 +137,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     onClick: (e) => abrirMenu(e.currentTarget, [
       { texto: t('shell.crearTablero'), icono: 'kanban', accion: () => creadores.get('tablero')?.(), deshabilitado: !creadores.has('tablero') },
       { texto: t('shell.crearEspacio'), icono: 'folder', accion: () => creadores.get('espacio')?.(), deshabilitado: !creadores.has('espacio') },
+      administra ? { texto: t('carpetas.crear'), icono: 'folder', accion: () => crearCarpeta() } : null,
     ], { etiqueta: t('shell.crear') }),
   }, icono('plus'));
 
@@ -237,10 +256,157 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
   // ---------- menús ----------
   function menuEspacios(ancla) {
     const { espacios } = datosLateral(store.estado, usuario);
+    const { carpetas, sueltos } = carpetasLateral(store.estado, espacios, usuario);
+    const item = ({ proyecto }) => ({ texto: proyecto.name, icono: 'folder', accion: () => navegar(`/projects/${enc(proyecto.id)}`) });
     abrirMenu(ancla, espacios.length
-      ? espacios.map(({ proyecto }) => ({ texto: proyecto.name, icono: 'folder', accion: () => navegar(`/projects/${encodeURIComponent(proyecto.id)}`) }))
+      ? [...carpetas.filter((g) => g.espacios.length).map((g) => ({ tipo: 'grupo', texto: g.carpeta.name, items: g.espacios.map(item) })),
+        ...sueltos.map(item)]
       : [{ texto: t('shell.sinEspacios'), deshabilitado: true }],
     { etiqueta: t('shell.espacios') });
+  }
+
+  // ---------- carpetas ----------
+  /** Todas las carpetas del store en el orden del lateral. */
+  const carpetasOrdenadas = () => agruparLateral([], {
+    carpetas: [...(store.estado.xFolders?.values() ?? [])], administra: true,
+  }).carpetas.map((g) => g.carpeta);
+  const fallo = (e) => { console.error(e); avisar(t('error.generico'), { tipo: 'error' }); };
+
+  /** Pide un nombre de carpeta en una modal; resuelve el texto (sin espacios de más) o null si cancela. */
+  function pedirNombreCarpeta({ titulo, valor = '', aceptar }) {
+    return new Promise((resolver) => {
+      let resultado = null;
+      let modal = null;
+      const campo = h('input', { type: 'text', id: 'carpeta-nombre', required: true, maxLength: 128, autocomplete: 'off', value: valor });
+      const error = h('p', { class: 'campo__error', role: 'alert', hidden: true });
+      const form = h('form', {
+        class: 'formulario', noValidate: true,
+        onSubmit: (e) => {
+          e.preventDefault();
+          const v = campo.value.trim();
+          if (!v) {
+            error.textContent = t('carpetas.faltaNombre');
+            error.hidden = false;
+            campo.focus();
+            return;
+          }
+          resultado = v;
+          modal.cerrar();
+        },
+      },
+      h('div', { class: 'campo' }, h('label', { htmlFor: 'carpeta-nombre' }, t('carpetas.nombre')), campo),
+      error,
+      h('div', { class: 'modal__acciones' },
+        h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')),
+        h('button', { type: 'submit', class: 'boton boton--primario' }, aceptar)));
+      campo.addEventListener('input', () => { error.hidden = true; });
+      modal = abrirModal({ titulo, contenido: form, enfocar: campo, alCerrar: () => resolver(resultado) });
+      campo.select();
+    });
+  }
+
+  /** Crea una carpeta (al final). Devuelve la carpeta o null. */
+  async function crearCarpeta() {
+    const nombre = await pedirNombreCarpeta({ titulo: t('carpetas.nuevaTitulo'), aceptar: t('carpetas.crearBoton') });
+    if (!nombre) return null;
+    try {
+      const r = await pedir('POST', '/api/x/folders', { name: nombre });
+      store.upsert('xFolders', r.item);
+      return r.item;
+    } catch (e) {
+      fallo(e);
+      return null;
+    }
+  }
+
+  async function guardarCarpeta(id, cambios) {
+    try {
+      const r = await pedir('PATCH', `/api/x/folders/${enc(id)}`, cambios);
+      store.upsert('xFolders', r.item);
+    } catch (e) {
+      fallo(e);
+    }
+  }
+
+  async function renombrarCarpeta(carpeta) {
+    const nombre = await pedirNombreCarpeta({ titulo: t('carpetas.renombrarTitulo'), valor: carpeta.name, aceptar: t('carpetas.guardar') });
+    if (nombre && nombre !== carpeta.name) await guardarCarpeta(carpeta.id, { name: nombre });
+  }
+
+  async function borrarCarpeta(carpeta) {
+    const si = await confirmar(t('carpetas.borrarTexto', { nombre: carpeta.name }),
+      { peligro: true, titulo: t('carpetas.borrarTitulo'), aceptar: t('carpetas.borrar') });
+    if (!si) return;
+    try {
+      await pedir('DELETE', `/api/x/folders/${enc(carpeta.id)}`);
+      store.lote(() => {
+        for (const u of [...(store.estado.xProjectFolders?.values() ?? [])]) {
+          if (String(u.folderId) === String(carpeta.id)) store.quitar('xProjectFolders', u.id);
+        }
+        store.quitar('xFolders', carpeta.id);
+      });
+      avisar(t('carpetas.borrada', { nombre: carpeta.name }));
+    } catch (e) {
+      fallo(e);
+    }
+  }
+
+  /** Mete el proyecto en `carpeta` (o lo deja suelto con null). */
+  async function moverProyecto(proyecto, carpeta) {
+    try {
+      await pedir('PUT', `/api/x/projects/${enc(proyecto.id)}/folder`, { folderId: carpeta?.id ?? null });
+      if (carpeta) store.upsert('xProjectFolders', { id: proyecto.id, projectId: proyecto.id, folderId: carpeta.id });
+      else store.quitar('xProjectFolders', proyecto.id);
+      avisar(carpeta ? t('carpetas.movido', { nombre: proyecto.name, carpeta: carpeta.name })
+        : t('carpetas.quitado', { nombre: proyecto.name }));
+    } catch (e) {
+      fallo(e);
+    }
+  }
+
+  function menuCarpeta(ancla, carpeta) {
+    const lista = carpetasOrdenadas();
+    const arriba = posicionAlMover(lista, carpeta.id, -1);
+    const abajo = posicionAlMover(lista, carpeta.id, 1);
+    abrirMenu(ancla, [
+      { texto: t('carpetas.renombrar'), icono: 'pencil', accion: () => renombrarCarpeta(carpeta) },
+      { texto: t('carpetas.subir'), icono: 'arrow-up', deshabilitado: arriba === null, accion: () => guardarCarpeta(carpeta.id, { position: arriba }) },
+      { texto: t('carpetas.bajar'), icono: 'arrow-down', deshabilitado: abajo === null, accion: () => guardarCarpeta(carpeta.id, { position: abajo }) },
+      { tipo: 'separador' },
+      { texto: t('carpetas.borrar'), icono: 'trash-2', peligro: true, accion: () => borrarCarpeta(carpeta) },
+    ], { etiqueta: t('carpetas.acciones', { nombre: carpeta.name }) });
+  }
+
+  function menuEspacio(ancla, proyecto, actual) {
+    abrirMenu(ancla, [
+      { texto: t('carpetas.mover'), icono: 'folder', accion: () => elegirCarpeta(ancla, proyecto, actual) },
+      actual ? { texto: t('carpetas.quitar'), icono: 'x', accion: () => moverProyecto(proyecto, null) } : null,
+    ], { etiqueta: t('carpetas.accionesEspacio', { nombre: proyecto.name }) });
+  }
+
+  /** Segundo paso de "Mover a carpeta…": las carpetas como opciones (y crear una, si las administra). */
+  function elegirCarpeta(ancla, proyecto, actual) {
+    const lista = carpetasOrdenadas();
+    abrirMenu(ancla, [
+      ...(lista.length
+        ? lista.map((c) => ({
+          tipo: 'radio', texto: c.name, marcado: String(c.id) === String(actual),
+          accion: () => { if (String(c.id) !== String(actual)) moverProyecto(proyecto, c); },
+        }))
+        : [{ texto: t('carpetas.sinCarpetas'), deshabilitado: true }]),
+      administra ? { tipo: 'separador' } : null,
+      administra ? {
+        texto: t('carpetas.nueva'), icono: 'plus',
+        accion: async () => { const c = await crearCarpeta(); if (c) await moverProyecto(proyecto, c); },
+      } : null,
+    ], { etiqueta: t('carpetas.moverTitulo', { nombre: proyecto.name }) });
+  }
+
+  /** Pliega o despliega un bloque y lo recuerda en este navegador. */
+  function alternarPliegue(clave, plegadoAhora) {
+    pliegues = { ...pliegues, [clave]: !plegadoAhora };
+    guardarPliegues(pliegues);
+    pintarLateral(true);
   }
 
   function menuCuenta(ancla) {
@@ -333,7 +499,7 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
 
   // Memo: el lateral sólo depende de estos tipos del store (los ítems se reemplazan, nunca se mutan: basta comparar
   // por identidad), de la tarjeta abierta, de la ruta, de la carga y del idioma.
-  const TIPOS_LATERAL = ['projects', 'projectManagers', 'boards', 'boardMemberships', 'stars', 'xBoards'];
+  const TIPOS_LATERAL = ['projects', 'projectManagers', 'boards', 'boardMemberships', 'stars', 'xBoards', 'xFolders', 'xProjectFolders'];
   let porciones = null;
 
   function porcionesActuales(estado) {
@@ -351,16 +517,24 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     if (!forzar && mismasPorciones(porciones, actuales)) return;
     porciones = actuales;
     const { favoritos, espacios } = datosLateral(estado, usuario);
+    const { carpetas: grupos, sueltos } = carpetasLateral(estado, espacios, usuario);
+    const managers = [...(estado.projectManagers?.values() ?? [])];
+    const ubicacion = (pid) => estado.xProjectFolders?.get(String(pid))?.folderId ?? null;
+    const hayCarpetas = (estado.xFolders?.size ?? 0) > 0;
     const abierto = tableroAbierto(estado);
+    const firmaEspacio = (e) => [e.proyecto.id, e.proyecto.name, e.proyecto.createdAt, ubicacion(e.proyecto.id),
+      puedeMoverProyecto(e.proyecto, managers, usuario), e.tableros.map((b) => [b.id, b.name, muestraDe(estado, b)])];
     const nueva = JSON.stringify([carga.estado, rutaActual?.nombre, rutaActual?.params, abierto,
       favoritos.map((b) => [b.id, b.name, muestraDe(estado, b)]),
-      espacios.map((e) => [e.proyecto.id, e.proyecto.name, e.tableros.map((b) => [b.id, b.name, muestraDe(estado, b)])]),
-      idioma()]);
+      grupos.map((g) => [g.carpeta.id, g.carpeta.name, g.carpeta.position, g.espacios.map(firmaEspacio)]),
+      sueltos.map(firmaEspacio), hayCarpetas, pliegues, idioma()]);
     if (!forzar && nueva === firma) return;
     firma = nueva;
 
-    // Conservar el foco al rearmar: por href y, si el href se repite (favorito y su espacio), por su orden.
+    // Conservar el foco al rearmar: los botones de plegar y de "…" por su data-foco; los enlaces por href y, si el
+    // href se repite (favorito y su espacio), por su orden.
     let enfocado = null;
+    const focoBoton = lateral.contains(document.activeElement) ? document.activeElement.getAttribute('data-foco') : null;
     if (lateral.contains(document.activeElement) && document.activeElement.hasAttribute('href')) {
       const href = document.activeElement.getAttribute('href');
       const iguales = [...cuerpoLateral.querySelectorAll('[href]')].filter((el) => el.getAttribute('href') === href);
@@ -392,23 +566,78 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
           h('h2', { class: 'lateral__titulo', id: 'lateral-favoritos' }, icono('star'), t('shell.favoritos')),
           h('ul', { class: 'lateral__lista', role: 'list' }, favoritos.map((b) => filaTablero(b, { enFavoritos: true })))));
       }
-      if (!espacios.length) secciones.push(h('p', { class: 'lateral__nota' }, t('shell.sinEspacios')));
-      espacios.forEach(({ proyecto, tableros, esManager }, i) => {
+      if (!espacios.length && !grupos.length) secciones.push(h('p', { class: 'lateral__nota' }, t('shell.sinEspacios')));
+      let n = 0;
+      /** Botón de la flechita: aria-expanded y aria-controls al cuerpo que pliega. */
+      const botonPlegar = (clave, plegado, nombre, idCuerpo) => h('button', {
+        type: 'button', class: 'lateral__plegar', 'aria-expanded': String(!plegado), 'aria-controls': idCuerpo,
+        'aria-label': t(plegado ? 'carpetas.desplegar' : 'carpetas.plegar', { nombre }), 'data-foco': `plegar:${clave}`,
+        onClick: () => alternarPliegue(clave, plegado),
+      }, icono('chevron-right'));
+      const botonMas = (etiqueta, foco, abrir) => h('button', {
+        type: 'button', class: 'lateral__mas', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': etiqueta,
+        title: etiqueta, 'data-foco': foco, onClick: (e) => abrir(e.currentTarget),
+      }, icono('ellipsis'));
+
+      /** Un espacio: título (con flechita si está en una carpeta, y "…" si lo puede mover) y sus tableros. */
+      const bloqueEspacio = ({ proyecto, tableros, esManager }, { indice = null } = {}) => {
+        const i = n++;
         const idTitulo = `lateral-espacio-${i}`;
         const ul = tableros.length ? h('ul', { class: 'lateral__lista', role: 'list' }, tableros.map((b) => filaTablero(b))) : null;
         if (ul && esManager) ordenables.push([ul, proyecto.id]);
-        secciones.push(h('section', { class: 'lateral__seccion', 'aria-labelledby': idTitulo },
-          h('h2', { class: 'lateral__titulo', id: idTitulo },
-            h('a', {
-              class: 'lateral__espacio', href: `/projects/${encodeURIComponent(proyecto.id)}`,
-              'aria-current': esActivo('espacio', proyecto.id) ? 'page' : null,
-            }, proyecto.name)),
-          ul ?? h('p', { class: 'lateral__nota' }, t('shell.sinTableros'))));
+        const cuerpo = ul ?? h('p', { class: 'lateral__nota' }, t('shell.sinTableros'));
+        let flecha = null;
+        if (indice !== null) {
+          const clave = `p:${proyecto.id}`;
+          const plegado = estaPlegado(pliegues, clave, plegadoPorDefecto('proyecto', indice), {
+            contieneAbierto: tableros.some((b) => b.id === abierto) || esActivo('espacio', proyecto.id),
+          });
+          cuerpo.id = `lateral-espacio-cuerpo-${i}`;
+          cuerpo.hidden = plegado;
+          flecha = botonPlegar(clave, plegado, proyecto.name, cuerpo.id);
+        }
+        const actual = ubicacion(proyecto.id);
+        const mas = puedeMoverProyecto(proyecto, managers, usuario) && (hayCarpetas || administra)
+          ? botonMas(t('carpetas.accionesEspacio', { nombre: proyecto.name }), `mas:p:${proyecto.id}`,
+            (ancla) => menuEspacio(ancla, proyecto, actual))
+          : null;
+        return h('section', { class: ['lateral__seccion', indice !== null && 'lateral__seccion--en-carpeta'], 'aria-labelledby': idTitulo },
+          h('div', { class: 'lateral__cabecera' },
+            flecha,
+            h('h2', { class: 'lateral__titulo', id: idTitulo },
+              h('a', {
+                class: 'lateral__espacio', href: `/projects/${enc(proyecto.id)}`,
+                'aria-current': esActivo('espacio', proyecto.id) ? 'page' : null,
+              }, proyecto.name)),
+            mas),
+          cuerpo);
+      };
+
+      grupos.forEach(({ carpeta, espacios: deCarpeta }, i) => {
+        const clave = `c:${carpeta.id}`;
+        const idTitulo = `lateral-carpeta-${i}`;
+        const idCuerpo = `lateral-carpeta-cuerpo-${i}`;
+        const plegado = estaPlegado(pliegues, clave, plegadoPorDefecto('carpeta'), {
+          contieneAbierto: deCarpeta.some((e) => e.tableros.some((b) => b.id === abierto) || esActivo('espacio', e.proyecto.id)),
+        });
+        secciones.push(h('section', { class: 'lateral__carpeta', 'aria-labelledby': idTitulo },
+          h('div', { class: 'lateral__cabecera lateral__cabecera--carpeta' },
+            botonPlegar(clave, plegado, carpeta.name, idCuerpo),
+            h('h2', { class: 'lateral__carpeta-nombre', id: idTitulo },
+              icono('folder'), h('span', { class: 'lateral__texto' }, carpeta.name)),
+            administra ? botonMas(t('carpetas.acciones', { nombre: carpeta.name }), `mas:${clave}`, (ancla) => menuCarpeta(ancla, carpeta)) : null),
+          h('div', { class: 'lateral__carpeta-cuerpo', id: idCuerpo, hidden: plegado },
+            deCarpeta.length
+              ? deCarpeta.map((e, j) => bloqueEspacio(e, { indice: j }))
+              : h('p', { class: 'lateral__nota' }, t('carpetas.vacia')))));
       });
+      for (const e of sueltos) secciones.push(bloqueEspacio(e));
     }
     vaciar(cuerpoLateral).append(...secciones);
     ordenarLateral(ordenables);
-    if (enfocado) {
+    if (focoBoton) {
+      [...cuerpoLateral.querySelectorAll('[data-foco]')].find((el) => el.getAttribute('data-foco') === focoBoton)?.focus();
+    } else if (enfocado) {
       const iguales = [...cuerpoLateral.querySelectorAll('[href]')].filter((el) => el.getAttribute('href') === enfocado.href);
       (iguales[enfocado.indice] ?? iguales[0])?.focus();
     }

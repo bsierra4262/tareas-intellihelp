@@ -1,5 +1,5 @@
-// La "base" del usuario: proyectos, tableros, managers, sus membresías, estrellas y fondos (GET /api/projects,
-// /api/x/stars y /api/x/boards). Es lo que muestran el lateral e Inicio y lo que usa permisos.js.
+// La "base" del usuario: proyectos, tableros, managers, sus membresías, estrellas, fondos y carpetas del lateral
+// (GET /api/projects, /api/x/stars, /api/x/boards y /api/x/folders). Es lo que muestran el lateral e Inicio y lo que usa permisos.js.
 //
 // Se vuelve a pedir entera en el resync del feed general (se perdieron cambios) y al pasar de un tablero al feed
 // general: lo que ya no viene se borró o se perdió el acceso, así que se quita (como purgarTablero con un tablero).
@@ -12,11 +12,12 @@ const ids = (lista) => new Set((lista ?? []).map((x) => String(x.id)));
 /**
  * Pone la base en el store (salvo los fondos que vinieron: aplicarFondosTableros) y quita lo que no vino, en un
  * solo lote.
- * `proyectos` = respuesta de GET /api/projects; `fondos`/`estrellas` = las de /api/x/boards y /api/x/stars, o null
- * si fallaron (entonces lo suyo no se purga). `yo` = id del usuario: de las membresías sólo se purgan las propias
+ * `proyectos` = respuesta de GET /api/projects; `fondos`/`estrellas`/`carpetas` = las de /api/x/boards, /api/x/stars y
+ * /api/x/folders, o null si fallaron (entonces lo suyo no se purga). La ubicación de un proyecto (xProjectFolders) se
+ * indexa por su projectId. `yo` = id del usuario: de las membresías sólo se purgan las propias
  * (las de los demás vienen de GET /api/boards/:id).
  */
-export function aplicarBase(store, { proyectos, fondos = null, estrellas = null }, yo) {
+export function aplicarBase(store, { proyectos, fondos = null, estrellas = null, carpetas = null }, yo) {
   const inc = proyectos?.included ?? {};
   const proyectosVinieron = ids(proyectos?.items);
   const boardsVinieron = ids(inc.boards);
@@ -44,6 +45,17 @@ export function aplicarBase(store, { proyectos, fondos = null, estrellas = null 
       const vigentes = new Set((estrellas.items ?? []).map((s) => String(s.boardId)));
       quitarSi('stars', (s) => !vigentes.has(String(s.id)));
       for (const s of estrellas.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
+    }
+    if (carpetas) {
+      const vigentes = ids(carpetas.items);
+      quitarSi('xFolders', (c) => !vigentes.has(String(c.id)));
+      for (const c of carpetas.items ?? []) store.upsert('xFolders', { ...c, id: String(c.id) });
+      const ubicaciones = carpetas.included?.projectFolders ?? [];
+      const ubicados = new Set(ubicaciones.map((u) => String(u.projectId)));
+      quitarSi('xProjectFolders', (u) => !ubicados.has(String(u.id)));
+      for (const u of ubicaciones) {
+        store.upsert('xProjectFolders', { id: String(u.projectId), projectId: String(u.projectId), folderId: String(u.folderId) });
+      }
     }
     // Los fondos que vinieron los pone aplicarFondosTableros (pantallas/tablero/fondos.js); acá sólo se purga.
     if (fondos) {

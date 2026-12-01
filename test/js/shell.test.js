@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { datosLateral } from '../../app/web/assets/js/pantallas/shell.js';
+import { datosLateral, carpetasLateral } from '../../app/web/assets/js/pantallas/shell.js';
 
 const yo = { id: '1', role: 'boardUser' };
 
@@ -52,4 +52,17 @@ test('datosLateral: espacios favoritos primero, después por nombre; tableros po
 
 test('datosLateral: estado vacío', () => {
   assert.deepEqual(datosLateral(crearStore().estado, yo), { favoritos: [], espacios: [] });
+});
+
+test('carpetasLateral: agrupa los espacios del lateral con las carpetas del store', () => {
+  const estado = estadoDePrueba();
+  const store = { estado };
+  estado.xFolders = new Map([['7', { id: '7', name: 'Tareas ITHOS', position: 1 }], ['8', { id: '8', name: 'Vacía', position: 2 }]]);
+  estado.xProjectFolders = new Map([['11', { id: '11', projectId: '11', folderId: '7' }]]);
+  const { espacios } = datosLateral(store.estado, yo);
+  const r = carpetasLateral(store.estado, espacios, yo);
+  assert.deepEqual(r.carpetas.map((g) => [g.carpeta.id, g.espacios.map((e) => e.proyecto.id)]), [['7', ['11']]]);
+  assert.deepEqual(r.sueltos.map((e) => e.proyecto.id), ['10', '12']);
+  // Quien administra carpetas ve también la vacía.
+  assert.deepEqual(carpetasLateral(store.estado, espacios, { id: '1', role: 'projectOwner' }).carpetas.map((g) => g.carpeta.id), ['7', '8']);
 });

@@ -102,3 +102,21 @@ test('la purga y la carga avisan a los suscriptores una sola vez', async () => {
   await Promise.resolve();
   assert.equal(avisos, 1);
 });
+
+test('carpetas (GET /api/x/folders): entran al store; en un resync se va lo que no vino; si fallaron, no se tocan', () => {
+  const store = cargada();
+  const carpetas = (ids, ubic) => ({
+    items: ids.map((id, i) => ({ id, name: `C${id}`, position: i })),
+    included: { projectFolders: ubic.map(([projectId, folderId]) => ({ projectId, folderId })) },
+  });
+  aplicarBase(store, { proyectos: respuesta(), carpetas: carpetas(['1', '2'], [['10', '1'], ['20', '2']]) }, yo.id);
+  const e = store.estado;
+  assert.deepEqual([...e.xFolders.keys()], ['1', '2']);
+  assert.deepEqual(e.xProjectFolders.get('10'), { id: '10', projectId: '10', folderId: '1' });
+  aplicarBase(store, { proyectos: respuesta(), carpetas: carpetas(['1'], [['10', '1']]) }, yo.id);
+  assert.deepEqual([...e.xFolders.keys()], ['1']);
+  assert.deepEqual([...e.xProjectFolders.keys()], ['10']);
+  aplicarBase(store, { proyectos: respuesta(), carpetas: null }, yo.id);
+  assert.deepEqual([...e.xFolders.keys()], ['1']);
+  assert.deepEqual([...e.xProjectFolders.keys()], ['10']);
+});

@@ -637,3 +637,23 @@ test('aplicarExtras: el tablero de un extra se compara como texto en todas las r
     assert.equal(s.estado[tipo].has(id), false, `${tipo} purgado`);
   }
 });
+
+test('carpetas del lateral: xFolder* y xProjectFolder* (indexada por projectId) se aplican al store', () => {
+  assert.deepEqual(tipoDeEvento('xFolderUpdate'), { tipo: 'xFolders', accion: 'reemplazar' });
+  assert.deepEqual(tipoDeEvento('xProjectFolderDelete'), { tipo: 'xProjectFolders', accion: 'borrar' });
+  const store = crearStore();
+  const { cambios } = normalizarCambios({ cursor: '3', items: [
+    { id: '1', event: 'xFolderUpdate', data: { item: { id: '7', name: 'Tareas ITHOS', position: 1 } } },
+    { id: '2', event: 'xProjectFolderUpdate', data: { item: { id: '10', projectId: '10', folderId: '7' } } },
+    { id: '3', event: 'xProjectFolderUpdate', data: { item: { id: '11', projectId: '11', folderId: '7' } } },
+  ] });
+  aplicarCambios(store, cambios);
+  assert.equal(store.estado.xFolders.get('7').name, 'Tareas ITHOS');
+  assert.deepEqual([...store.estado.xProjectFolders.keys()], ['10', '11']);
+  aplicarCambios(store, normalizarCambios({ cursor: '5', items: [
+    { id: '4', event: 'xProjectFolderDelete', data: { item: { id: '11' } } },
+    { id: '5', event: 'xFolderDelete', data: { item: { id: '7' } } },
+  ] }).cambios);
+  assert.equal(store.estado.xFolders.size, 0);
+  assert.deepEqual([...store.estado.xProjectFolders.keys()], ['10']); // huérfana: agruparLateral la deja suelta
+});

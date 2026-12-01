@@ -10,6 +10,7 @@ export const TIPOS = [
   'attachments', 'users', 'notificationServices', 'backgroundImages', 'notifications', 'comments', 'actions',
   // extras de /api/x/*
   'xBoards', 'xLists', 'xCards', 'xTasks', 'xCustomFields', 'stars', 'votes', 'mirrors', 'preferences',
+  'xFolders', 'xProjectFolders',
 ];
 
 /** Cuánto dura la marca de "recién borrado" (ms): un *Create atrasado del feed no revive lo quitado. */

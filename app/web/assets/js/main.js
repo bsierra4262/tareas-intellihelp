@@ -168,17 +168,19 @@ export function cargarBase({ silenciosa = false } = {}) {
 async function traerBase(silenciosa) {
   if (!silenciosa || estadoCarga !== 'listo') fijarCarga('cargando');
   try {
-    const [proyectos, fondos, estrellas] = await Promise.all([
+    const [proyectos, fondos, estrellas, carpetas] = await Promise.all([
       pedir('GET', '/api/projects'),
       // Fondo propio de cada tablero (muestras del lateral y mosaicos); si falla, se ven los del espacio.
       pedir('GET', '/api/x/boards').catch((e) => { console.warn('fondos:', e); return null; }),
       // Las estrellas son un extra: si fallan, el lateral se muestra igual sin favoritos.
       pedir('GET', '/api/x/stars').catch((e) => { console.warn('estrellas:', e); return null; }),
+      // Carpetas del lateral: si fallan, los espacios se ven sueltos.
+      pedir('GET', '/api/x/folders').catch((e) => { console.warn('carpetas:', e); return null; }),
     ]);
     // Lo que ya no viene (tablero borrado, acceso o rol de manager perdidos, estrella quitada en otra pestaña) se
     // quita en el mismo lote: el lateral, Inicio y los permisos nunca ven la mezcla.
     store.lote(() => {
-      aplicarBase(store, { proyectos, fondos, estrellas }, sesion.usuario.id);
+      aplicarBase(store, { proyectos, fondos, estrellas, carpetas }, sesion.usuario.id);
       aplicarFondosTableros(store, fondos);
     });
     fijarCarga('listo');
