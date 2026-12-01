@@ -48,15 +48,35 @@ function db(): PDO {
     if (!($GLOBALS['_db_pdo'] ?? null) instanceof PDO) {
         $c = db_config();
         $dsn = "mysql:host={$c['host']};port={$c['port']};dbname={$c['name']};charset=utf8mb4";
-        $GLOBALS['_db_pdo'] = new PDO($dsn, $c['user'], $c['pass'], [
+        $GLOBALS['_db_pdo'] = db_conectar(fn() => new PDO($dsn, $c['user'], $c['pass'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
             // Todo en UTC: la app convierte a hora local sólo al mostrar.
             PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4, time_zone = '+00:00'",
-        ]);
+        ]));
     }
     return $GLOBALS['_db_pdo'];
+}
+
+/**
+ * Abre la conexión con $crear y, si el servidor la rechaza por un motivo pasajero, reintenta tras cada
+ * espera de $esperasMs (más hasta un 50% de azar, para que los pedidos simultáneos no vuelvan juntos).
+ * Hostinger corta las conexiones nuevas que pasan de 20 por segundo por cuenta con
+ * «SQLSTATE[HY000] [2002] Operation not permitted»; 1040/1203 son «demasiadas conexiones».
+ * Cualquier otro error (clave, base inexistente) sale en el acto. $dormir recibe milisegundos (tests).
+ */
+function db_conectar(callable $crear, array $esperasMs = [150, 400, 900], ?callable $dormir = null): PDO {
+    $dormir ??= fn(int $ms) => usleep($ms * 1000);
+    foreach ([...$esperasMs, null] as $espera) {
+        try {
+            return $crear();
+        } catch (PDOException $e) {
+            if ($espera === null || !preg_match('/\[(2002|1040|1203)\]/', $e->getMessage())) { throw $e; }
+            $dormir($espera + random_int(0, intdiv($espera, 2)));
+        }
+    }
+    throw new LogicException('inalcanzable');
 }
 
 /** Ejecuta una consulta preparada y devuelve el statement. */

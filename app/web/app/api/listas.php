@@ -22,7 +22,10 @@ function listas_kanban(string $boardId, ?string $excepto = null): array {
     return array_values(array_filter($filas, fn($l) => in_array($l['type'], LISTAS_FINITAS, true) && (string)$l['id'] !== $excepto));
 }
 
-/** POST /api/boards/:boardId/lists. El color del request se ignora al crear (Planka no lo toma). */
+/**
+ * POST /api/boards/:boardId/lists. A diferencia de Planka 2.1.1 (que ignora el color al crear), acá se guarda:
+ * ITHOS crea las columnas de cada semana con su color y, si se perdía, quedaban grises hasta otra pasada.
+ */
 function api_lista_crear(array $params): never {
     $u = usuario_api();
     $in = leer_entrada($params, [
@@ -30,6 +33,7 @@ function api_lista_crear(array $params): never {
         'type' => ['en' => LISTAS_FINITAS, 'requerido' => true],
         'position' => ['tipo' => 'number', 'min' => 0, 'requerido' => true],
         'name' => ['max' => 128, 'requerido' => true],
+        'color' => ['en' => COLORES_LISTA, 'nulo' => true],
     ]);
     $camino = camino_board($in['boardId']);
     if ($camino === null) { error_api(404, 'E_NOT_FOUND', 'Board not found'); }
@@ -40,7 +44,7 @@ function api_lista_crear(array $params): never {
         $lugar = insertar_en_posicion((float)$in['position'], listas_kanban($in['boardId']));
         aplicar_reposiciones('list', $lugar['repositions']);
         insertar_fila('list', ['id' => $id, 'board_id' => $in['boardId'], 'type' => $in['type'],
-            'position' => $lugar['position'], 'name' => $in['name']]);
+            'position' => $lugar['position'], 'name' => $in['name'], 'color' => $in['color'] ?? null]);
     });
     $item = presentar('list', q1('SELECT * FROM list WHERE id = ?', [$id]));
     emitir_evento('listCreate', ['item' => $item, 'included' => ['projects' => [presentar('project', $camino['project'])], 'boards' => [presentar('board', $camino['board'])]]],

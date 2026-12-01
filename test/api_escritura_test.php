@@ -57,7 +57,9 @@ $vsContrato('05a', $r, 'POST list');
 $l1 = $r->cuerpo['item']['id'];
 $r = fx_llamar('POST', "/api/boards/$b1/lists", 1, ['type' => 'active', 'name' => 'Haciendo', 'position' => 131072, 'color' => 'berry-red']);
 $vsContrato('05b', $r, 'POST list con color');
-igual(null, $r->cuerpo['item']['color'], 'POST list: ignora el color (como Planka)');
+igual('berry-red', $r->cuerpo['item']['color'], 'POST list: guarda el color (Planka lo ignora; ITHOS lo manda al crear las semanas)');
+$r2 = fx_llamar('POST', "/api/boards/$b1/lists", 1, ['type' => 'active', 'name' => 'X', 'position' => 1, 'color' => 'no-existe']);
+igual(400, $r2->status, 'POST list: color fuera de la paleta -> 400');
 $l2 = $r->cuerpo['item']['id'];
 
 $r = fx_llamar('PATCH', "/api/lists/$l1", 1, ['name' => 'Por hacer (renombrada)']);
