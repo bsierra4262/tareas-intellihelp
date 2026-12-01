@@ -184,6 +184,11 @@ function correo_autenticacion_google(string $cabeceras): array {
  */
 function correo_autenticado(string $ar, string $dominio): bool {
     $dominio = strtolower(trim($dominio));
+    // Gmail pone entre comillas el header.b de DKIM (los primeros caracteres de la firma) cuando traen "/" o "+":
+    // header.b="SNc5/Ar4". Sólo ese caso exacto (propiedad suelta, base64 puro, cerrado por ";", espacio o fin) se
+    // neutraliza; cualquier otra comilla sigue rechazando. Una parte local entre comillas no puede imitarlo: Gmail la
+    // escribe después de "domain of ", nunca pegada a "header.b=".
+    $ar = preg_replace('/(?<=\s)header\.b="[A-Za-z0-9+\/=]{1,16}"(?=;|\s|$)/', 'header.b=x', $ar) ?? $ar;
     // Gmail copia el MAIL FROM (que elige el remitente) en un comentario del spf; una parte local entre comillas como
     // "a)b; dmarc=pass header.from=x.com (c"@evil.com descalabra los comentarios. Con comillas o "\" no se confía.
     if (strpbrk($ar, "\"\\") !== false) { return false; }

@@ -165,6 +165,18 @@ $rechaza(correo_tablero_mensaje($c), 'un ";dmarc=pass" metido en la parte local 
 igual(false, correo_autenticado('mx.google.com; dmarc=pass header.from=x.com; spf=pass smtp.mailfrom="a"@x.com', 'x.com'),
     'test_correo_falsificado: con comillas en cualquier lado no se confía');
 igual(false, correo_autenticado('mx.google.com; dmarc=pass header.from=x.com\\', 'x.com'), 'test_correo_falsificado: con "\\" tampoco');
+// Gmail pone entre comillas el header.b de DKIM cuando el pedazo de firma trae "/" o "+" (caso real del 01/12/2026:
+// correo interno de intellihelp.tech con dkim=permerror y dmarc=pass por SPF). Eso no es una inyección.
+$real = 'mx.google.com; dkim=permerror (no key for signature) header.i=@intellihelp.tech header.s=google header.b="SNc5/Ar4"; arc=pass (i=1); spf=pass (google.com: domain of bsierra@intellihelp.tech designates 209.85.220.41 as permitted sender) smtp.mailfrom=bsierra@intellihelp.tech; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=intellihelp.tech; dara=neutral header.i=@intellihelp.tech';
+igual(true, correo_autenticado($real, 'intellihelp.tech'), 'test_correo_header_b_entre_comillas: el header.b en base64 entre comillas no rechaza un dmarc=pass real');
+igual(true, correo_autenticado('mx.google.com; dkim=pass header.i=@x.com header.b="ab+c/d="; dmarc=pass header.from=x.com', 'x.com'),
+    'test_correo_header_b_entre_comillas: también con dkim=pass y "+" o "="');
+igual(false, correo_autenticado('mx.google.com; dkim=pass header.b="a;b"; dmarc=pass header.from=x.com', 'x.com'),
+    'test_correo_header_b_entre_comillas: entre comillas sólo se acepta base64 (con ";" se rechaza)');
+igual(false, correo_autenticado('mx.google.com; dkim=pass header.b="ab"; dmarc=pass header.from=x.com; spf=pass smtp.mailfrom="a"@x.com', 'x.com'),
+    'test_correo_header_b_entre_comillas: otras comillas en el mismo AR siguen rechazando');
+igual(false, correo_autenticado('mx.google.com; spf=pass (google.com: domain of "x header.b="ab"@evil.com) smtp.mailfrom=a@x.com; dmarc=pass header.from=x.com', 'x.com'),
+    'test_correo_header_b_entre_comillas: un header.b falso dentro del comentario del spf no habilita comillas');
 igual($antes, $cuenta('card'), 'test_correo_falsificado: ninguna tarjeta');
 
 // ---- test_correo_reclamo_despues_de_autenticar (una copia falsa no bloquea la de verdad) ----
