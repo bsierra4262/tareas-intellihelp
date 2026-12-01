@@ -147,6 +147,45 @@ igual(400, $r->status ?? null, 'test_export_sin_acceso: formato desconocido 400'
 $r = fx_llamar('GET', '/api/x/boards/100/export?format=json', null);
 igual(401, $r->status ?? null, 'test_export_sin_acceso: sin credenciales 401');
 
+// ---- test_export_disco_lleno ----
+// Un stream que acepta los primeros N bytes y después no escribe nada (como un disco lleno o la cuota agotada):
+// el export tiene que fallar, nunca servir un archivo truncado como si estuviera bien.
+if (!class_exists('ExpDiscoLleno', false)) {
+    final class ExpDiscoLleno {
+        public static int $cupo = 0;
+        public static string $escrito = '';
+        public $context;
+        public function stream_open(string $path, string $mode, int $options, ?string &$opened): bool { self::$escrito = ''; return true; }
+        public function stream_write(string $data): int {
+            $n = max(0, min(strlen($data), self::$cupo - strlen(self::$escrito)));
+            self::$escrito .= substr($data, 0, $n);
+            return $n;
+        }
+        public function stream_flush(): bool { return true; }
+        public function stream_close(): void {}
+        public function stream_eof(): bool { return true; }
+        public function stream_stat(): array { return []; }
+    }
+    stream_wrapper_register('explleno', 'ExpDiscoLleno');
+}
+$expLleno = function (int $cupo, callable $escribir): ?Throwable {
+    ExpDiscoLleno::$cupo = $cupo;
+    $fh = fopen('explleno://x', 'wb');
+    try { $escribir($fh); return null; } catch (Throwable $e) { return $e; } finally { fclose($fh); }
+};
+$e = $expLleno(5, fn($fh) => x_escribir($fh, 'hola mundo'));
+ok($e instanceof RuntimeException, 'test_export_disco_lleno: x_escribir tira si no se escribió todo');
+igual(null, $expLleno(100, fn($fh) => x_escribir($fh, 'hola mundo')), 'test_export_disco_lleno: con lugar no tira');
+$uExp = q('SELECT * FROM user_account WHERE id = 2')->fetch();
+$baseExp = x_exportar_base('100', $uExp);
+foreach ([10, 400] as $cupo) {
+    ok($expLleno($cupo, fn($fh) => x_exportar_csv($fh, $baseExp)) instanceof RuntimeException,
+        "test_export_disco_lleno: el CSV falla si el disco se llena a los $cupo bytes");
+    ok($expLleno($cupo, fn($fh) => x_exportar_json($fh, $baseExp, '100', $uExp)) instanceof RuntimeException,
+        "test_export_disco_lleno: el JSON falla si el disco se llena a los $cupo bytes");
+}
+igual(null, $expLleno(1 << 24, fn($fh) => x_exportar_csv($fh, $baseExp)), 'test_export_disco_lleno: con lugar el CSV no tira');
+
 // ---- test_importar_trello ----
 $archivoTrello = function (string $contenido): array {
     $tmp = tempnam(sys_get_temp_dir(), 'trello');

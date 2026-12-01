@@ -52,11 +52,22 @@ function api_x_tablero_exportar(array $params): never {
     try {
         if ($formato === 'json') { x_exportar_json($fh, $base, $id, $u); }
         else { x_exportar_csv($fh, $base); }
+        if (!fflush($fh)) { throw new RuntimeException('exportar: no se pudo vaciar el archivo temporal'); }
     } finally {
-        fclose($fh);
+        $cerrado = fclose($fh);
     }
+    // Un archivo a medias (disco lleno, cuota) nunca se sirve como bueno: 500 y el temporal se borra al terminar.
+    if (!$cerrado) { throw new RuntimeException('exportar: no se pudo cerrar el archivo temporal'); }
     $nombre = nombre_seguro($base['board']['name'] . '-' . gmdate('Y-m-d') . ".$formato");
     servir_archivo($ruta, $formato === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8', false, 'no-store', $nombre);
+}
+
+/** fwrite que tira si no se escribió todo (disco lleno, cuota de Hostinger): el export no sale truncado. */
+function x_escribir($fh, string $s): void {
+    $n = @fwrite($fh, $s);
+    if ($n !== strlen($s)) {
+        throw new RuntimeException('exportar: se escribieron ' . var_export($n, true) . ' de ' . strlen($s) . ' bytes');
+    }
 }
 
 /** filas_en() de a X_EXPORTAR_PAGINA ids (sin IN() gigantes). */
@@ -103,14 +114,14 @@ function x_exportar_base(string $boardId, array $u): array {
 
 /** Escribe "clave":[item,item,...] de a X_EXPORTAR_PAGINA ítems. */
 function x_json_lista($fh, string $clave, iterable $items, bool $primera = false): void {
-    fwrite($fh, ($primera ? '' : ',') . "\n" . json_encode($clave, X_JSON) . ':[');
+    x_escribir($fh, ($primera ? '' : ',') . "\n" . json_encode($clave, X_JSON) . ':[');
     $buf = []; $n = 0;
     foreach ($items as $it) {
         $buf[] = json_encode($it, X_JSON);
-        if (count($buf) >= X_EXPORTAR_PAGINA) { fwrite($fh, ($n ? ',' : '') . implode(',', $buf)); $n += count($buf); $buf = []; }
+        if (count($buf) >= X_EXPORTAR_PAGINA) { x_escribir($fh, ($n ? ',' : '') . implode(',', $buf)); $n += count($buf); $buf = []; }
     }
-    if ($buf !== []) { fwrite($fh, ($n ? ',' : '') . implode(',', $buf)); }
-    fwrite($fh, ']');
+    if ($buf !== []) { x_escribir($fh, ($n ? ',' : '') . implode(',', $buf)); }
+    x_escribir($fh, ']');
 }
 
 /**
@@ -118,7 +129,7 @@ function x_json_lista($fh, string $clave, iterable $items, bool $primera = false
  * últimas X_EXPORTAR_MAX_ACCIONES) + users (los del tablero más los autores de comentarios y actividad).
  */
 function x_exportar_json($fh, array $base, string $boardId, array $u): void {
-    fwrite($fh, '{"formato":' . json_encode(X_EXPORTAR_FORMATO, X_JSON) . ',"exportadoAt":' . json_encode(fecha_iso(x_ahora_db()), X_JSON)
+    x_escribir($fh, '{"formato":' . json_encode(X_EXPORTAR_FORMATO, X_JSON) . ',"exportadoAt":' . json_encode(fecha_iso(x_ahora_db()), X_JSON)
         . ',"board":' . json_encode($base['board'], X_JSON) . ',"included":{');
     $autores = [];
     $primera = true;
@@ -154,7 +165,7 @@ function x_exportar_json($fh, array $base, string $boardId, array $u): void {
     $usuarios = [];
     foreach (array_chunk(unicos($ids), X_EXPORTAR_PAGINA) as $trozo) { array_push($usuarios, ...usuarios_presentados($trozo, $u)); }
     x_json_lista($fh, 'users', $usuarios);
-    fwrite($fh, "\n}}\n");
+    x_escribir($fh, "\n}}\n");
 }
 
 /** Caracteres con los que una celda empieza una fórmula en Excel/LibreOffice (también los de ancho completo). */
@@ -209,7 +220,7 @@ function x_exportar_csv($fh, array $base): void {
     });
 
     $url = url_base();
-    fwrite($fh, "\xEF\xBB\xBF" . implode(';', X_EXPORTAR_COLUMNAS) . "\r\n");   // encabezados fijos: sin comillas
+    x_escribir($fh, "\xEF\xBB\xBF" . implode(';', X_EXPORTAR_COLUMNAS) . "\r\n");   // encabezados fijos: sin comillas
     foreach (array_chunk($tarjetas, X_EXPORTAR_PAGINA) as $trozo) {
         $filas = '';
         foreach ($trozo as $c) {
@@ -231,6 +242,6 @@ function x_exportar_csv($fh, array $base): void {
                 "$url/cards/" . rawurlencode((string)$c['id']),
             ]) . "\r\n";
         }
-        fwrite($fh, $filas);
+        x_escribir($fh, $filas);
     }
 }
