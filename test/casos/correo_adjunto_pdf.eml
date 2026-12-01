@@ -1,0 +1,34 @@
+Delivered-To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@x.com header.s=s1 header.b=AbCd;
+       spf=pass (google.com: domain of u2@x.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=u2@x.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=x.com
+From: u2@x.com
+To: otra@x.com
+Cc: "Tablero" <ithos+ta1b2c3d4e5f60718@intellihelp.tech>
+Subject: Factura de noviembre
+Message-ID: <pdf-1@x.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="Mixto_01"
+
+--Mixto_01
+Content-Type: multipart/alternative; boundary="Alt_02"
+
+--Alt_02
+Content-Type: text/plain; charset=ISO-8859-1
+Content-Transfer-Encoding: quoted-printable
+
+Te paso la factura en PDF. Est=E1 todo.
+--Alt_02
+Content-Type: text/html; charset=UTF-8
+
+<p>Te paso la factura en PDF. Está todo.</p>
+--Alt_02--
+--Mixto_01
+Content-Type: application/pdf; name="=?UTF-8?Q?factura_noviembre.pdf?="
+Content-Disposition: attachment; filename="factura noviembre.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJWZha2UgcGRmIGRlIHBydWViYQoxIDAgb2JqIDw8ID4+IGVu
+ZG9iagp0cmFpbGVyIDw8ID4+CiUlRU9GCg==
+--Mixto_01--

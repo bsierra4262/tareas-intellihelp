@@ -9,6 +9,7 @@ require_once __DIR__ . '/listas.php';
 require_once __DIR__ . '/campos.php';
 require_once __DIR__ . '/../api/proyectos.php';   // FONDOS_GRADIENTE
 require_once __DIR__ . '/../api/fondos.php';       // guardar_imagen_fondo
+require_once __DIR__ . '/correo_tablero.php';       // correo_direccion, correo_activo, correo_token_nuevo
 
 // ============================================================
 //  xBoard: fondo propio del tablero (en Planka el fondo es del proyecto), votos, plantilla y dirección
@@ -23,14 +24,17 @@ const X_TIPOS_FONDO = ['color' => 'color', 'gradient' => 'degradado', 'image' =>
 const X_VOTOS = ['disabled' => 'desactivados', 'members' => 'miembros'];
 
 /**
- * Dirección del correo a tablero. La arma la Task 26 (buzón IMAP + "+t<token>"), que también suma `imap` a la config;
- * hasta entonces no hay correo a tablero: siempre null.
+ * Dirección del correo a tablero (Task 26): <casilla imap>+t<token>@<dominio>. null sin token o con el correo a tablero
+ * apagado en el servidor (config imap.activo != true).
  */
 function x_direccion_correo(?string $token): ?string {
-    return null;
+    return correo_direccion($token);
 }
 
-/** xBoard {id, boardId, background, voting, isTemplate, emailAddress} (sin fila: los valores por defecto). */
+/**
+ * xBoard {id, boardId, background, voting, isTemplate, emailAddress, emailEnabled, emailAvailable, emailListId}
+ * (sin fila: los valores por defecto). emailAvailable = el correo a tablero está prendido en el servidor.
+ */
 function x_presentar_tablero(string $boardId, ?array $fila): array {
     $fondo = null;
     // Una imagen borrada deja fondo_imagen_id en null (FK SET NULL): sin imagen no hay fondo.
@@ -47,6 +51,9 @@ function x_presentar_tablero(string $boardId, ?array $fila): array {
         'voting' => array_search($fila['votos'] ?? 'desactivados', X_VOTOS, true),
         'isTemplate' => (bool)($fila['es_plantilla'] ?? false),
         'emailAddress' => x_direccion_correo($fila['correo_token'] ?? null),
+        'emailEnabled' => ($fila['correo_token'] ?? null) !== null,
+        'emailAvailable' => correo_activo(),
+        'emailListId' => ($fila['correo_lista_id'] ?? null) === null ? null : (string)$fila['correo_lista_id'],
     ];
 }
 
@@ -89,8 +96,10 @@ function x_fondo_valido(mixed $v): bool {
 }
 
 /**
- * PATCH /api/x/boards/:id {background?: {type, value?, imageId?}|null, voting?, isTemplate?}
+ * PATCH /api/x/boards/:id {background?: {type, value?, imageId?}|null, voting?, isTemplate?, emailEnabled?, emailListId?}
  * Editor del board; voting e isTemplate además manager del proyecto (403 si no).
+ * emailEnabled true genera la dirección (si ya la tenía, la deja; 422 si el correo a tablero está apagado en el
+ * servidor), false la borra. emailListId: una lista activa de este tablero (404 si no) o null = la primera activa.
  */
 function api_x_tablero_actualizar(array $params): never {
     $u = usuario_api();
@@ -100,10 +109,19 @@ function api_x_tablero_actualizar(array $params): never {
         'background' => ['tipo' => 'json', 'nulo' => true, 'custom' => 'x_fondo_valido'],
         'voting' => ['en' => array_keys(X_VOTOS)],
         'isTemplate' => ['tipo' => 'boolean'],
+        'emailEnabled' => ['tipo' => 'boolean'],
+        'emailListId' => ['tipo' => 'id', 'nulo' => true],
     ]);
     $proyectoId = (string)qv('SELECT project_id FROM board WHERE id = ?', [$id]);
     if ((array_key_exists('voting', $in) || array_key_exists('isTemplate', $in)) && !es_manager((string)$u['id'], $proyectoId)) {
         error_api(403, 'E_FORBIDDEN', 'Not enough rights');
+    }
+    if (($in['emailEnabled'] ?? false) === true && !correo_activo()) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Email to board is not available');
+    }
+    if (($in['emailListId'] ?? null) !== null
+        && q1("SELECT id FROM list WHERE id = ? AND board_id = ? AND type = 'active'", [$in['emailListId'], $id]) === null) {
+        error_api(404, 'E_NOT_FOUND', 'List not found');
     }
 
     $sets = [];
@@ -122,12 +140,35 @@ function api_x_tablero_actualizar(array $params): never {
     }
     if (array_key_exists('voting', $in)) { $sets[] = 'votos = ?'; $valores[] = X_VOTOS[$in['voting']]; }
     if (array_key_exists('isTemplate', $in)) { $sets[] = 'es_plantilla = ?'; $valores[] = (int)$in['isTemplate']; }
+    if (array_key_exists('emailEnabled', $in)) {
+        // Activar no cambia una dirección que ya existe (para eso está regenerar).
+        $sets[] = $in['emailEnabled'] ? 'correo_token = COALESCE(correo_token, ?)' : 'correo_token = ?';
+        $valores[] = $in['emailEnabled'] ? correo_token_nuevo() : null;
+    }
+    if (array_key_exists('emailListId', $in)) { $sets[] = 'correo_lista_id = ?'; $valores[] = $in['emailListId']; }
     if ($sets !== []) {
         q('INSERT IGNORE INTO x_tablero (board_id) VALUES (?)', [$id]);
         q('UPDATE x_tablero SET ' . implode(', ', $sets) . ' WHERE board_id = ?', [...$valores, $id]);
     }
     $item = x_presentar_tablero($id, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$id]));
     if ($sets !== []) { x_registrar_cambio($id, 'board', $id, $item); }
+    json(200, ['item' => $item]);
+}
+
+/**
+ * POST /api/x/boards/:id/email/regenerate — dirección nueva del correo a tablero (la vieja deja de andar). Editor del
+ * board; 422 si el correo a tablero está apagado en el servidor o en el tablero.
+ */
+function api_x_tablero_correo_regenerar(array $params): never {
+    $u = usuario_api();
+    $id = x_id($params);
+    x_exigir_editar($u, $id);
+    if (!correo_activo()) { error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Email to board is not available'); }
+    if (q('UPDATE x_tablero SET correo_token = ? WHERE board_id = ? AND correo_token IS NOT NULL', [correo_token_nuevo(), $id])->rowCount() !== 1) {
+        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Email to board is disabled');
+    }
+    $item = x_presentar_tablero($id, q1('SELECT * FROM x_tablero WHERE board_id = ?', [$id]));
+    x_registrar_cambio($id, 'board', $id, $item);
     json(200, ['item' => $item]);
 }
 

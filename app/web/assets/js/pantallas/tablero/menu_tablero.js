@@ -10,6 +10,7 @@
 //   deja crear, cambiar y borrar etiquetas del tablero.
 // - Ajustes (sólo quien administra el espacio, como el servidor): PATCH /api/boards/:id optimista al cambiar.
 // - Borrar (manager): confirma escribiendo el nombre; DELETE /api/boards/:id y vuelve al espacio.
+// - Correo a este tablero (Task 26): dirección, copiar, lista destino y regenerar (correo_tablero.js).
 import { h, icono } from '../../nucleo/dom.js';
 import { t } from '../../nucleo/i18n.js';
 import { pedir } from '../../nucleo/api.js';
@@ -26,6 +27,7 @@ import { textoAccion, compararRecientes, fechaActividad } from '../tarjeta/activ
 import { mensajeError } from './lista.js';
 import { abrirCopiarTablero, marcarPlantillaTablero } from './plantillas.js';
 import { abrirAutomatizacion } from '../automatizacion/reglas.js';
+import { vistaCorreo } from './correo_tablero.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -97,6 +99,7 @@ export function abrirMenuTablero(ctx) {
       item(t('menuTablero.etiquetas'), 'tag', (b2) => abrirEtiquetas(b2), { popup: 'dialog' }),
       item(t('menuTablero.campos'), 'sliders-horizontal', () => irA('campos'), { destino: 'campos' }),
       c.administrar ? item(t('menuTablero.ajustes'), 'settings', () => irA('ajustes'), { destino: 'ajustes' }) : null,
+      item(t('correoTablero.titulo'), 'mail', () => irA('correo'), { destino: 'correo' }),
       esMiembro && b ? item(b.isSubscribed ? t('tablero.dejarSeguir') : t('tablero.seguir'), b.isSubscribed ? 'eye-off' : 'eye',
         () => ctx.seguir(!b.isSubscribed)) : null,
       h('li', { class: 'menu-tablero__separador', role: 'presentation' }),
@@ -352,10 +355,13 @@ export function abrirMenuTablero(ctx) {
   const enfocarCuerpo = () => { if (!el.contains(document.activeElement)) titulo.focus(); };
 
   let firma = '';
+  const firmaCorreo = () => JSON.stringify([store.estado.xBoards?.get(boardId) ?? null, caps().editar,
+    valores(store.estado, 'lists').filter((l) => l.boardId === boardId && l.type === 'active').sort(porPosicion).map((l) => [l.id, l.name])]);
   function pintar(forzar = false) {
     if (cerrado) return;
     // Los ajustes se repintan sólo al entrar: si no, un cambio que llega por /changes movería el foco del formulario.
-    const nueva = vista === 'ajustes' ? 'ajustes' : null;
+    // El correo, en cambio, cuando cambia su xBoard (activar, regenerar) o las listas del tablero.
+    const nueva = vista === 'ajustes' ? 'ajustes' : vista === 'correo' ? firmaCorreo() : null;
     if (!forzar && nueva && firma === nueva) return;
     firma = nueva ?? '';
     titulo.textContent = t(`menuTablero.vista.${vista}`);
@@ -363,7 +369,7 @@ export function abrirMenuTablero(ctx) {
     const foco = el.contains(document.activeElement) && cuerpo.contains(document.activeElement)
       ? [...cuerpo.querySelectorAll('button, a, input, select')].indexOf(document.activeElement) : -1;
     const contenido = vista === 'actividad' ? vistaActividad() : vista === 'ajustes' ? vistaAjustes()
-      : vista === 'campos' ? vistaCampos() : vistaInicio();
+      : vista === 'campos' ? vistaCampos() : vista === 'correo' ? vistaCorreo({ store, boardId, caps }) : vistaInicio();
     cuerpo.replaceChildren(...[contenido].flat().filter(Boolean));
     if (foco >= 0) {
       const controles = [...cuerpo.querySelectorAll('button, a, input, select')];

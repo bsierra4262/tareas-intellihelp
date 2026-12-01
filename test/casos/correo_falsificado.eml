@@ -1,0 +1,12 @@
+Delivered-To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Authentication-Results: mx.google.com;
+       spf=fail (google.com: domain of u2@x.com does not designate 9.9.9.9 as permitted sender) smtp.mailfrom=u2@x.com;
+       dmarc=fail (p=NONE sp=NONE dis=NONE) header.from=x.com
+From: Usuario Dos <u2@x.com>
+To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Subject: Tarjeta trucha
+Message-ID: <falso-1@x.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Esto no lo mando Usuario Dos.

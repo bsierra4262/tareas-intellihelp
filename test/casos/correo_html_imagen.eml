@@ -1,0 +1,30 @@
+Delivered-To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@x.com header.s=s1 header.b=AbCd;
+       spf=pass (google.com: domain of u2@x.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=u2@x.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=x.com
+From: u2@x.com
+To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Subject: Captura del error
+Message-ID: <html-1@x.com>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="REL_Bound"
+
+--REL_Bound
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><head><style>p{color:red}</style><title>t</title></head><body>
+<p>Mir=C3=A1 la <b>captura</b>:</p><script>alert(1)</script>
+<p><img src=3D"cid:img1@x.com"> &lt;b&gt;no es HTML&lt;/b&gt; &amp; [enlace](javascript:alert(1))</p>
+<ul><li>uno</li><li>dos</li></ul>
+<div class=3D"gmail_quote"><blockquote>Texto citado viejo</blockquote></div>
+</body></html>
+--REL_Bound
+Content-Type: image/png; name="captura.png"
+Content-Transfer-Encoding: base64
+Content-ID: <img1@x.com>
+Content-Disposition: inline; filename="captura.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+--REL_Bound--

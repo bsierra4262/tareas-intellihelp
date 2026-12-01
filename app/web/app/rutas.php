@@ -191,6 +191,7 @@ ruta('GET', '/api/x/boards/:id', 'api_x_tablero_ver');
 // Imagen de fondo para un tablero: a diferencia de la ruta de Planka, no cambia el fondo del proyecto.
 ruta('POST', '/api/x/projects/:projectId/background-images', 'api_x_fondo_crear');
 ruta('PATCH', '/api/x/boards/:id', 'api_x_tablero_actualizar');
+ruta('POST', '/api/x/boards/:id/email/regenerate', 'api_x_tablero_correo_regenerar');
 ruta('PUT', '/api/x/boards/:id/star', 'api_x_estrella_poner');
 ruta('DELETE', '/api/x/boards/:id/star', 'api_x_estrella_quitar');
 ruta('GET', '/api/x/stars', 'api_x_estrellas_index');

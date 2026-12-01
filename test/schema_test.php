@@ -17,7 +17,9 @@ $propias = ['id_secuencia', 'api_falla', 'api_uso',
     // Migración 002 (extensiones de la interfaz, Plan 3)
     'x_tarjeta', 'x_tarea', 'x_lista', 'x_tablero', 'x_estrella', 'x_preferencia', 'x_campo',
     // Migración 003 (automatización, Plan 3)
-    'x_regla', 'x_evento', 'x_regla_ejecucion'];
+    'x_regla', 'x_evento', 'x_regla_ejecucion',
+    // Migración 004 (correo a tablero, Plan 3)
+    'x_cursor', 'x_correo_procesado'];
 
 $hay = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
     ->fetchAll(PDO::FETCH_COLUMN);

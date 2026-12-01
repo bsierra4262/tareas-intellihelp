@@ -30,6 +30,12 @@ return [
     'backup' => ['dir' => '', 'dias' => '', 'copias_archivos' => ''],
     // Máximo por archivo subido, en bytes (vacío = 26214400, 25 MB).
     'subidas' => ['max_bytes' => ''],
+    // Correo a tablero (IMAP, sólo lectura). APAGADO salvo activo = true (vacío o false = apagado: el cron no se conecta).
+    // usuario = la casilla (p. ej. la de ITHOS); las direcciones de los tableros son <usuario>+t<token>@<dominio>.
+    // clave = contraseña de aplicación de Google (la misma de correo.clave_app si es la misma cuenta).
+    // host vacío = imap.gmail.com. port vacío = 993 (IMAPS).
+    // Sólo se leen los mensajes a <usuario>+t<token>@: nada de la casilla se marca, mueve ni borra.
+    'imap' => ['activo' => '', 'host' => '', 'port' => '', 'usuario' => '', 'clave' => ''],
     // Clave pública VAPID (base64url) para las notificaciones push del navegador. Vacío = push apagado. La privada NO va acá.
     'vapid_publica' => '',
 ];

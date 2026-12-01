@@ -1,0 +1,20 @@
+Delivered-To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@x.com header.s=s1 header.b=AbCd;
+       spf=pass (google.com: domain of u2@x.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=u2@x.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=x.com
+From: u2@x.com
+To: ithos+ta1b2c3d4e5f60718@intellihelp.tech
+Subject: Re: Pedido de la planilla
+Message-ID: <cita-1@x.com>
+In-Reply-To: <original@otro.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Listo, ya la subo hoy.
+
+El lun, 30 nov 2026 a las 9:00, Cliente <cliente@otro.example>
+escribió:
+
+> Necesitamos la planilla actualizada.
+> Gracias.
