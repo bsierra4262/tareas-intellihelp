@@ -223,3 +223,105 @@ igual($antes, [$cuenta('board'), $cuenta('list'), $cuenta('card'), $cuenta('labe
     'test_x_copiar_falla_revierte: ni listas, ni tarjetas, ni etiquetas, ni membresías, ni x_tablero sueltas');
 ok($cuenta('cambio', "evento = 'boardDelete' AND JSON_VALUE(datos, '$.item.name') = 'Rota'") > 0,
     'test_x_copiar_falla_revierte: el borrado se avisa (boardDelete)');
+
+// ============================================================
+//  Task 27: votos (POST/DELETE /api/x/cards/:id/vote) y tarjetas espejo (/api/x/cards/:id/mirrors, /api/x/mirrors/:id).
+// ============================================================
+fx_usuario(5, 'boardUser');    // editor sólo del tablero destino 3001 (no ve el origen 3000)
+fx_board(3000, 10, 'Tablero origen');
+fx_board(3001, 10, 'Tablero destino');
+fx_membresia(3100, 3000, 10, 2, 'editor');
+fx_membresia(3101, 3000, 10, 3, 'viewer');
+fx_membresia(3102, 3001, 10, 2, 'editor');
+fx_membresia(3103, 3001, 10, 5, 'editor');
+fx_membresia(3104, 3001, 10, 3, 'viewer');
+fx_lista(3200, 3000, 'active', 65536, 'Origen hacer');
+fx_lista(3210, 3001, 'active', 65536, 'Destino uno');
+fx_lista(3211, 3001, 'active', 131072, 'Destino dos');
+fx_lista(3212, 3001, 'trash', null, null);
+fx_card(3300, 3000, 3200, 'Secreta del origen', 65536, 2);
+fx_card(3301, 3001, 3210, 'Propia del destino', 65536, 2);
+fx_insertar('label', ['id' => 3400, 'board_id' => 3000, 'position' => 65536, 'name' => 'Etiqueta origen', 'color' => 'berry-red', 'created_at' => $fecha]);
+fx_insertar('card_label', ['id' => 3401, 'card_id' => 3300, 'label_id' => 3400, 'created_at' => $fecha]);
+fx_insertar('card_membership', ['id' => 3402, 'card_id' => 3300, 'user_id' => 2, 'created_at' => $fecha]);
+fx_insertar('x_tablero', ['board_id' => 3000, 'votos' => 'miembros']);
+$cambios = fn(string $evento) => q('SELECT datos FROM cambio WHERE evento = ? ORDER BY id', [$evento])->fetchAll(PDO::FETCH_COLUMN);
+
+// ---- test_x_votar ----
+$r = fx_llamar('POST', '/api/x/cards/3300/vote', 3);
+igual(200, $r->status, 'test_x_votar: el viewer (ve el tablero) vota ' . json_encode($r->cuerpo['message'] ?? ''));
+igual(['3300', '3'], [$r->cuerpo['item']['cardId'] ?? null, $r->cuerpo['item']['userId'] ?? null], 'test_x_votar: {item: {cardId, userId}}');
+ok(isset($r->cuerpo['item']['id']), 'test_x_votar: el ítem lleva id (el store indexa por id)');
+$r = fx_llamar('POST', '/api/x/cards/3300/vote', 3);
+igual([200, 1], [$r->status, $cuenta('x_voto', 'card_id = 3300')], 'test_x_votar: votar dos veces es idempotente');
+igual(1, count($cambios('xVoteUpdate')), 'test_x_votar: el segundo voto no emite otro cambio');
+fx_llamar('POST', '/api/x/cards/3300/vote', 2);
+$r = fx_llamar('GET', '/api/x/boards/3000', 3);
+$votos = $r->cuerpo['included']['votes'] ?? [];
+igual([['3300', '2', '3000'], ['3300', '3', '3000']], array_map(fn($v) => [$v['cardId'], $v['userId'], $v['boardId']], $votos),
+    'test_x_votar: GET /api/x/boards/:id trae included.votes con boardId');
+$r = fx_llamar('DELETE', '/api/x/cards/3300/vote', 3);
+igual([200, 1], [$r->status, $cuenta('x_voto', 'card_id = 3300')], 'test_x_votar: DELETE quita el voto propio y nada más');
+$r = fx_llamar('DELETE', '/api/x/cards/3300/vote', 3);
+igual([200, 1], [$r->status, count($cambios('xVoteDelete'))], 'test_x_votar: quitar de nuevo es idempotente (sin otro cambio)');
+$r = fx_llamar('POST', '/api/x/cards/3301/vote', 2);
+igual([403, 0], [$r->status, $cuenta('x_voto', 'card_id = 3301')], 'test_x_votar: tablero con voting disabled 403');
+$r = fx_llamar('POST', '/api/x/cards/3300/vote', 4);
+igual(404, $r->status, 'test_x_votar: quien no ve el tablero 404');
+$r = fx_llamar('POST', '/api/x/cards/999999/vote', 2);
+igual(404, $r->status, 'test_x_votar: tarjeta inexistente 404');
+
+// ---- test_x_espejo_sin_acceso ----
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 131072]);
+igual(200, $r->status, 'test_x_espejo_sin_acceso: el editor de los dos crea el espejo ' . json_encode($r->cuerpo['message'] ?? ''));
+$espejo = $r->cuerpo['item'] ?? [];
+$eid = (string)($espejo['id'] ?? '0');
+igual(['3300', '3001', '3210', 131072], [$espejo['cardId'] ?? null, $espejo['boardId'] ?? null, $espejo['listId'] ?? null, $espejo['position'] ?? null],
+    'test_x_espejo_sin_acceso: {id, cardId, boardId (el que lo muestra), listId, position}');
+igual(['Secreta del origen', 'Tablero origen', 'Origen hacer', ['Etiqueta origen'], ['2']],
+    [$espejo['source']['card']['name'] ?? null, $espejo['source']['boardName'] ?? null, $espejo['source']['listName'] ?? null,
+     array_column($espejo['source']['labels'] ?? [], 'name'), array_column($espejo['source']['users'] ?? [], 'id')],
+    'test_x_espejo_sin_acceso: quien ve el origen recibe source {card, labels, users, boardName, listName}');
+$r = fx_llamar('GET', '/api/x/boards/3001', 5);
+$espejos = $r->cuerpo['included']['mirrors'] ?? [];
+igual([[$eid, null]], array_map(fn($m) => [$m['id'], $m['source']], $espejos), 'test_x_espejo_sin_acceso: quien no ve el origen recibe source:null');
+ok(!str_contains((string)json_encode($r->cuerpo), 'Secreta del origen') && !str_contains((string)json_encode($r->cuerpo), 'Etiqueta origen'),
+    'test_x_espejo_sin_acceso: ni el nombre ni las etiquetas del origen salen en la respuesta');
+$r = fx_llamar('GET', '/api/x/boards/3001', 2);
+igual('Secreta del origen', $r->cuerpo['included']['mirrors'][0]['source']['card']['name'] ?? null, 'test_x_espejo_sin_acceso: el que ve los dos sí ve el origen');
+$feed = $cambios('xMirrorUpdate');
+ok(count($feed) === 1 && !str_contains($feed[0], 'Secreta') && !str_contains($feed[0], 'source'),
+    'test_x_espejo_sin_acceso: el cambio del feed (lo ven todos los del destino) no lleva source');
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 5, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+igual(404, $r->status, 'test_x_espejo_sin_acceso: no se espeja una tarjeta que no se ve (404)');
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 3, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+igual(403, $r->status, 'test_x_espejo_sin_acceso: viewer del destino 403');
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 2, ['boardId' => '3001', 'listId' => '3200', 'position' => 1]);
+igual(404, $r->status, 'test_x_espejo_sin_acceso: lista de otro tablero 404');
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 2, ['boardId' => '3001', 'listId' => '3212', 'position' => 1]);
+igual(404, $r->status, 'test_x_espejo_sin_acceso: la papelera no recibe espejos (404)');
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 2, ['boardId' => '3001', 'listId' => '3210']);
+igual(400, $r->status, 'test_x_espejo_sin_acceso: sin position 400');
+
+// PATCH y DELETE del espejo: editor del tablero que lo muestra.
+$r = fx_llamar('PATCH', "/api/x/mirrors/$eid", 5, ['listId' => '3211', 'position' => 7]);
+igual([200, '3211', 7, null], [$r->status, $r->cuerpo['item']['listId'] ?? null, $r->cuerpo['item']['position'] ?? null, array_key_exists('source', $r->cuerpo['item'] ?? []) ? $r->cuerpo['item']['source'] : 'x'],
+    'test_x_espejo_sin_acceso: PATCH mueve el espejo (el editor del destino, sin ver el origen: source null)');
+$r = fx_llamar('PATCH', "/api/x/mirrors/$eid", 5, ['listId' => '3200']);
+igual(404, $r->status, 'test_x_espejo_sin_acceso: PATCH a una lista de otro tablero 404');
+$r = fx_llamar('PATCH', "/api/x/mirrors/$eid", 3, ['position' => 1]);
+igual(403, $r->status, 'test_x_espejo_sin_acceso: PATCH del viewer 403');
+$r = fx_llamar('DELETE', "/api/x/mirrors/$eid", 4);
+igual(404, $r->status, 'test_x_espejo_sin_acceso: DELETE de quien no ve el destino 404');
+$r = fx_llamar('DELETE', "/api/x/mirrors/$eid", 5);
+igual([200, 0], [$r->status, $cuenta('x_espejo')], 'test_x_espejo_sin_acceso: DELETE lo borra');
+igual(1, count($cambios('xMirrorDelete')), 'test_x_espejo_sin_acceso: DELETE avisa xMirrorDelete');
+
+// ---- test_x_espejo_cascada ----
+$r = fx_llamar('POST', '/api/x/cards/3300/mirrors', 2, ['boardId' => '3001', 'listId' => '3210', 'position' => 1]);
+igual([200, 1], [$r->status, $cuenta('x_espejo', 'card_id = 3300')], 'test_x_espejo_cascada: espejo creado');
+fx_llamar('POST', '/api/x/cards/3300/vote', 2);
+$r = fx_llamar('DELETE', '/api/cards/3300', 2);
+igual(200, $r->status, 'test_x_espejo_cascada: se borra la tarjeta origen');
+igual([0, 0], [$cuenta('x_espejo', 'card_id = 3300'), $cuenta('x_voto', 'card_id = 3300')],
+    'test_x_espejo_cascada: borrar la card origen borra sus espejos y votos');

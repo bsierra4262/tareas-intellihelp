@@ -3,7 +3,9 @@
 // (assigneeUserId de Planka) y vencimiento (PATCH /api/x/tasks/:id {dueDate}, extensión propia).
 // Los ítems se arrastran (SortableJS, por el asa) dentro de una checklist y entre las de la misma tarjeta; sin
 // arrastrar: Alt+↑/↓ en el ítem y el menú del ítem (Subir, Bajar, Mover a…).
-// Un ítem vinculado a otra tarjeta (linkedCardId) es un enlace a ella y sólo se puede mover (como en el servidor).
+// Un ítem vinculado a otra tarjeta (linkedCardId) es un enlace a ella (con su nombre y su lista) y sólo se puede mover
+// (como en el servidor); su casilla sigue el isDueCompleted de esa tarjeta. "Convertir en tarjeta" (Task 27, decisión 8)
+// arma uno así sin endpoint propio: crea la tarjeta, crea el ítem vinculado en la misma posición y borra el original.
 // Lo puro (tareasDeLista, progreso, posicionDestino, vencimientoTarea) se prueba en node.
 import Sortable from '../../../vendor/sortablejs-1.15.6/sortable.esm.js';
 import { h, icono, reconciliar } from '../../nucleo/dom.js';
@@ -11,7 +13,7 @@ import { t, plural } from '../../nucleo/i18n.js';
 import { pedir } from '../../nucleo/api.js';
 import { avisar } from '../../nucleo/avisos.js';
 import { posicionEntre } from '../../nucleo/posiciones.js';
-import { porPosicion, estadoVencimiento } from '../../nucleo/selectores.js';
+import { porPosicion, estadoVencimiento, listasVisibles } from '../../nucleo/selectores.js';
 import { avatar } from '../../componentes/avatar.js';
 import { abrirMenu } from '../../componentes/menu.js';
 import { abrirPopover } from '../../componentes/popover.js';
@@ -69,8 +71,54 @@ export function vencimientoTarea(tarea, xTask, ahora = new Date()) {
   return estadoVencimiento({ dueDate: xTask?.dueDate ?? null, isDueCompleted: !!tarea.isCompleted }, ahora);
 }
 
+/**
+ * Lo que muestra un ítem vinculado: {nombre, lista (nombre de la lista de la tarjeta, o null), hecha}. Con la tarjeta
+ * en el store, su nombre y su isDueCompleted; si no (es de otro tablero y no está cargada), lo del ítem. Pura.
+ */
+export function tareaVinculada(estado, tarea) {
+  const card = estado.cards?.get(String(tarea.linkedCardId)) ?? null;
+  if (!card) return { nombre: tarea.name ?? t('checklist.vinculada'), lista: null, hecha: !!tarea.isCompleted };
+  return { nombre: card.name ?? '', lista: estado.lists?.get(card.listId)?.name ?? null, hecha: !!card.isDueCompleted };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Escrituras
+
+/**
+ * Convierte el ítem en una tarjeta al final de `lista` (decisión 8, sólo rutas de Planka): POST de la tarjeta con el
+ * nombre del ítem, POST de un ítem con linkedCardId en la misma checklist y posición, y DELETE del original. Si algo
+ * falla a mitad, se avisa y queda lo que ya se hizo (la tarjeta existe). Devuelve el id del ítem vinculado nuevo, o
+ * null si no terminó. `deps` para los tests.
+ */
+export async function convertirEnTarjeta(ctx, tarea, lista, deps = { pedir, avisar }) {
+  const { store } = ctx;
+  const enLista = valores(store.estado, 'cards').filter((c) => c.listId === lista.id && c.position != null);
+  const position = posicionEntre(enLista.sort(porPosicion).at(-1)?.position ?? null, null);
+  const board = store.estado.boards?.get(String(lista.boardId));
+  let card = null;
+  let vinculado = null;
+  try {
+    const r = await deps.pedir('POST', `/api/lists/${enc(lista.id)}/cards`,
+      { type: board?.defaultCardType ?? 'project', position, name: tarea.name ?? '' });
+    store.aplicar(r, 'cards');
+    card = r.item;
+    const v = await deps.pedir('POST', `/api/task-lists/${enc(tarea.taskListId)}/tasks`,
+      { position: tarea.position, linkedCardId: String(card.id) });
+    store.aplicar(v, 'tasks');
+    vinculado = String(v.item.id);
+    await deps.pedir('DELETE', `/api/tasks/${enc(tarea.id)}`);
+    store.lote(() => {
+      store.quitar('tasks', tarea.id);
+      store.quitar('xTasks', tarea.id);
+    });
+  } catch (e) {
+    console.error(e);
+    deps.avisar(card ? t('checklist.convertidaAMedias', { nombre: card.name ?? '' }) : mensajeError(e), { tipo: 'error' });
+    return null;
+  }
+  deps.avisar(t('checklist.convertida', { nombre: card.name ?? '', lista: lista.name ?? '' }), { tipo: 'ok' });
+  return vinculado;
+}
 
 /** PATCH /api/tasks/:id optimista. */
 async function actualizarTarea(ctx, id, cambios) {
@@ -329,7 +377,7 @@ export function crearChecklists(ctx) {
   }
 
   function nombreTarea(tarea) {
-    if (tarea.linkedCardId != null) return store.estado.cards.get(String(tarea.linkedCardId))?.name ?? tarea.name ?? t('checklist.vinculada');
+    if (tarea.linkedCardId != null) return tareaVinculada(store.estado, tarea).nombre;
     return tarea.name ?? '';
   }
 
@@ -529,21 +577,24 @@ export function crearChecklists(ctx) {
         elF.dataset.taskId = x.id;
         const pendiente = esTemporal(x.id);
         const vinculada = x.linkedCardId != null;
+        const enlace = vinculada ? tareaVinculada(store.estado, x) : null;
         const editable = caps.editar && !pendiente;
         const texto = nombreTarea(x);
+        const hecha = enlace ? enlace.hecha : !!x.isCompleted;
         elF.classList.toggle('tarea--pendiente', pendiente);
-        elF.classList.toggle('tarea--hecha', !!x.isCompleted);
+        elF.classList.toggle('tarea--hecha', hecha);
         asa.hidden = !caps.editar;
-        casilla.checked = !!x.isCompleted;
+        casilla.checked = hecha;
         casilla.disabled = !editable || vinculada;
         casilla.setAttribute('aria-label', texto);
-        const nuevaFirmaNombre = JSON.stringify([vinculada, editable, texto, x.linkedCardId]);
+        const nuevaFirmaNombre = JSON.stringify([vinculada, editable, texto, x.linkedCardId, enlace?.lista ?? null]);
         if (!editando && nuevaFirmaNombre !== firmaNombre) {
           firmaNombre = nuevaFirmaNombre;
           const conFoco = nombre.contains(document.activeElement);
           let nodo;
           if (vinculada) {
-            nodo = h('a', { class: 'tarea__texto tarea__texto--vinculada', href: `/cards/${enc(x.linkedCardId)}` }, icono('link'), h('span', {}, texto));
+            nodo = h('a', { class: 'tarea__texto tarea__texto--vinculada', href: `/cards/${enc(x.linkedCardId)}` }, icono('link'), h('span', {}, texto),
+              enlace.lista ? h('span', { class: 'tarea__lista' }, t('checklist.enLista', { lista: enlace.lista })) : null);
           } else if (editable) {
             nodo = h('button', { type: 'button', class: 'tarea__texto', title: t('checklist.renombrarItem'), onClick: () => renombrarTarea() }, texto);
           } else {
@@ -653,6 +704,9 @@ export function crearChecklists(ctx) {
         quitar = store.suscribir(() => sel.refrescar());
       }
 
+      /** Listas del tablero de la tarjeta que reciben la tarjeta nueva. */
+      const destinosTarjeta = () => listasVisibles(store.estado, ctx.boardId());
+
       function abrirMenuTarea() {
         const otras = listasDeTarjeta(store.estado, cardId).filter((l) => l.id !== tarea.taskListId);
         abrirMenu(menuT, [
@@ -660,6 +714,14 @@ export function crearChecklists(ctx) {
           { texto: t('checklist.bajar'), icono: 'arrow-down', atajo: 'Alt+↓', accion: () => moverUnLugar(tarea, 1, ul) },
           otras.length ? { tipo: 'grupo', texto: t('checklist.moverA'),
             items: otras.map((l) => ({ texto: l.name, icono: 'list-checks', accion: () => moverAOtra(tarea, l) })) } : null,
+          // Decisión 8 (Task 27): el ítem pasa a ser una tarjeta de la lista elegida y queda vinculado a ella.
+          tarea.linkedCardId == null && destinosTarjeta().length ? { tipo: 'grupo', texto: t('checklist.convertirEn'),
+            items: destinosTarjeta().map((l) => ({ texto: l.name, icono: 'kanban', accion: () => {
+              convertirEnTarjeta(ctx, tarea, l).then((nuevo) => {
+                // La fila original se fue: el foco pasa al ítem vinculado que la reemplaza.
+                if (nuevo) requestAnimationFrame(() => ul.querySelector(`.tarea[data-task-id="${CSS.escape(nuevo)}"] .tarea__texto`)?.focus());
+              });
+            } })) } : null,
           { tipo: 'separador' },
           { texto: t('checklist.borrarItem'), icono: 'trash-2', peligro: true, accion: () => {
             const vecino = elF.nextElementSibling ?? elF.previousElementSibling;

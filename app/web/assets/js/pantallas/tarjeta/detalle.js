@@ -31,6 +31,7 @@ import { crearCampos, abrirNuevoGrupo } from './campos.js';
 import { crearAdjuntos } from './adjuntos.js';
 import { crearComentarios } from './comentarios.js';
 import { abrirDestino, agregarCronometro, archivarOMostrar, crearCronometro, estaEnSistema, mandarASistema } from './acciones.js';
+import { crearVotos } from './votos.js';
 import { urlSegura } from '../../nucleo/dom.js';
 import { crearBotonesTarjeta } from '../automatizacion/botones.js';
 
@@ -145,7 +146,8 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const fichaSeguir = h('div', { class: 'ficha', role: 'group', 'aria-label': t('detalle.notificaciones') },
     h('h3', { class: 'ficha__titulo' }, t('detalle.notificaciones')), h('div', { class: 'ficha__fila' }, seguir));
   const cronometro = crearCronometro(ctx);
-  const fichas = h('div', { class: 'detalle__fichas' }, miembros.el, etiquetas.el, fechas.el, cronometro.el, fichaSeguir);
+  const votos = crearVotos(ctx); // Task 27: sólo con la votación del tablero activada
+  const fichas = h('div', { class: 'detalle__fichas' }, miembros.el, etiquetas.el, fechas.el, cronometro.el, votos.el, fichaSeguir);
   const descripcion = crearDescripcion(ctx);
   // Las Tasks 10 y 11 (checklists, campos, adjuntos, actividad) agregan sus secciones acá.
   const secciones = h('div', { class: 'detalle__secciones' });
@@ -169,6 +171,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const accUnirme = boton(t('detalle.unirme'), 'user', () => unirme());
   const accMover = boton(t('acciones.mover'), 'move', () => abrirDestino('mover', ctx), { 'aria-haspopup': 'dialog' });
   const accCopiar = boton(t('acciones.copiar'), 'copy', () => abrirDestino('copiar', ctx), { 'aria-haspopup': 'dialog' });
+  const accEspejo = boton(t('espejos.crear'), 'link', () => abrirDestino('espejo', ctx), { 'aria-haspopup': 'dialog' });
   const accArchivar = boton(t('acciones.archivar'), 'archive', () => archivarOMostrar(store, cardId), { 'aria-keyshortcuts': 'c' });
   const accPapelera = boton(t('acciones.papelera'), 'trash-2', () => mandarASistema(store, cardId, 'trash'));
   const accEnlace = boton(t('detalle.copiarEnlace'), 'link', () => copiarEnlace());
@@ -184,7 +187,7 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
   const lateral = h('aside', { class: 'detalle__lateral', 'aria-label': t('detalle.acciones') },
     grupoAgregar,
     botonesRegla.el,
-    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accPlantilla, accArchivar, accPapelera, accEnlace));
+    h('div', { class: 'detalle__grupo' }, h('h3', { class: 'detalle__grupo-titulo' }, t('detalle.acciones')), accUnirme, accMover, accCopiar, accEspejo, accPlantilla, accArchivar, accPapelera, accEnlace));
 
   const principal = h('div', { class: 'detalle__principal' }, ubicacion, estadoLista, fichas, descripcion.el, secciones);
   const raiz = h('div', { class: 'detalle', 'data-card-id': cardId }, h('div', { class: 'detalle__columnas' }, principal, lateral));
@@ -340,9 +343,12 @@ function abrir(cardId, { store, sesion, alCambios }, opciones) {
     grupoAgregar.hidden = !caps.editar;
     accUnirme.hidden = !caps.editar;
     cronometro.pintar(estado, card, caps);
+    votos.pintar(estado, card);
     botonesRegla.pintar(estado, card, caps);
     const enSistema = estaEnSistema(estado, card);
     for (const b of [accMover, accCopiar, accArchivar, accCronometro, accPlantilla]) b.hidden = !caps.editar;
+    // Espejo: basta con ver la tarjeta (el diálogo ofrece los tableros donde se edita); no desde el archivo o la papelera.
+    accEspejo.hidden = !!estaEnSistema(estado, card);
     const esPlantilla = !!estado.xCards?.get(cardId)?.isTemplate;
     accPlantilla.replaceChildren(icono('bookmark'), h('span', {}, esPlantilla ? t('plantillas.tarjetaQuitar') : t('plantillas.tarjetaConvertir')));
     accPapelera.hidden = !caps.editar || enSistema === 'trash';

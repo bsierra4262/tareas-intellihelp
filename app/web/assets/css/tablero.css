@@ -541,3 +541,19 @@ button.lista__nombre { cursor: text; }
   .tablero__lienzo { gap: .625rem; padding: .625rem .75rem .75rem; scroll-snap-type: x mandatory; scroll-padding-inline: .75rem; }
   .lista, .agregar-lista { width: min(86vw, 320px); scroll-snap-align: start; }
 }
+
+/* ---------- Tarjeta espejo (Task 27): borde punteado y una línea con su origen ---------- */
+.tarjeta-mini--espejo { box-shadow: none; outline: 1px dashed var(--borde-control); outline-offset: -1px; }
+.tarjeta-mini__espejo {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  margin: 0;
+  color: var(--texto-3);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+.tarjeta-mini__espejo .icono { flex: none; width: 14px; height: 14px; }
+.tarjeta-mini__enlace--fijo { color: var(--texto-3); font-style: italic; }
+.tarjeta-mini--sin-acceso { background: var(--fondo); }
+.tarjeta-mini--hecha .tarjeta-mini__enlace { text-decoration: line-through; text-decoration-color: var(--texto-3); }

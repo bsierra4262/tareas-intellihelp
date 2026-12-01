@@ -17,12 +17,12 @@ $cuenta = fn(string $tabla, string $donde = '1=1', array $p = []) => (int)qv("SE
 $tablasNuevas = ['esquema_version', 'cambio', 'webhook_envio', 'correo_cola', 'servicio_envio', 'recordatorio_enviado', 'cron_estado'];
 
 // --- test_db() ya deja aplicadas las migraciones ---
-igual([1, 2, 3, 4], array_map('intval', q('SELECT version FROM esquema_version ORDER BY version')->fetchAll(PDO::FETCH_COLUMN)),
-    'test_migraciones_idempotentes: test_db() deja aplicadas las migraciones 1 a 4');
+igual([1, 2, 3, 4, 5], array_map('intval', q('SELECT version FROM esquema_version ORDER BY version')->fetchAll(PDO::FETCH_COLUMN)),
+    'test_migraciones_idempotentes: test_db() deja aplicadas las migraciones 1 a 5');
 
 // --- test_migraciones_idempotentes: desde una base con solo schema.sql ---
 foreach ($tablasNuevas as $t) { db()->exec("DROP TABLE IF EXISTS `$t`"); }
-igual([1, 2, 3, 4], aplicar_migraciones(db()), 'test_migraciones_idempotentes: la primera vez aplica de la 1 a la 4 (de la 2 a la 4 son idempotentes: sus tablas y columnas ya estaban)');
+igual([1, 2, 3, 4, 5], aplicar_migraciones(db()), 'test_migraciones_idempotentes: la primera vez aplica de la 1 a la 5 (de la 2 a la 5 son idempotentes: sus tablas y columnas ya estaban)');
 igual([], aplicar_migraciones(db()), 'test_migraciones_idempotentes: la segunda vez no aplica nada');
 $hay = q('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchAll(PDO::FETCH_COLUMN);
 igual([], array_values(array_diff($tablasNuevas, $hay)), 'test_migraciones_idempotentes: existen las 6 tablas nuevas y esquema_version');

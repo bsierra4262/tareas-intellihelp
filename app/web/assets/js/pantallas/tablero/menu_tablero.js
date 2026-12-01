@@ -8,7 +8,8 @@
 //   nuevas llegan por /changes. Se muestran las del tablero que hay en el store.
 // - Etiquetas: el selector de etiquetas marca las que filtran el tablero (tocar una filtra) y, a quien edita, le
 //   deja crear, cambiar y borrar etiquetas del tablero.
-// - Ajustes (sólo quien administra el espacio, como el servidor): PATCH /api/boards/:id optimista al cambiar.
+// - Ajustes (sólo quien administra el espacio, como el servidor): PATCH /api/boards/:id optimista al cambiar;
+//   "Envejecer tarjetas sin actividad" es board.displayCardAges (decisión 9). Votos (Task 27): xBoard.voting.
 // - Borrar (manager): confirma escribiendo el nombre; DELETE /api/boards/:id y vuelve al espacio.
 // - Correo a este tablero (Task 26): dirección, copiar, lista destino y regenerar (correo_tablero.js).
 import { h, icono } from '../../nucleo/dom.js';
@@ -227,7 +228,37 @@ export function abrirMenuTablero(ctx) {
             'aria-describedby': id(`${k}-ayuda`), onChange: (e) => guardarAjuste({ [k]: e.currentTarget.checked }) }),
           t(`menuTablero.ajuste.${k}`)),
         h('p', { class: 'menu-tablero__ayuda', id: id(`${k}-ayuda`) }, t(`menuTablero.ajuste.${k}Ayuda`)))),
+      ajusteVotos(id),
       h('div', { class: 'campo' }, h('label', { htmlFor: tipo.id }, t('menuTablero.ajuste.defaultCardType')), tipo));
+  }
+
+  /**
+   * Votos (Task 27): PATCH /api/x/boards/:id {voting} optimista sobre xBoards. El servidor pide manager del espacio
+   * (ya lo es quien ve Ajustes) y editor del tablero: sin ser editor, la casilla queda deshabilitada y lo explica.
+   */
+  function ajusteVotos(id) {
+    const x = store.estado.xBoards?.get(boardId);
+    const editar = caps().editar;
+    const guardar = async (activar) => {
+      const voting = activar ? 'members' : 'disabled';
+      if (!store.estado.xBoards?.has(boardId)) {
+        store.upsert('xBoards', { id: boardId, boardId, background: null, voting: 'disabled', isTemplate: false, emailAddress: null });
+      }
+      try {
+        const r = await store.optimista('xBoards', boardId, { voting }, pedir('PATCH', `/api/x/boards/${enc(boardId)}`, { voting }));
+        if (r?.item) store.upsert('xBoards', { ...store.estado.xBoards.get(boardId), ...r.item });
+      } catch (e) {
+        console.error(e);
+        avisar(mensajeError(e), { tipo: 'error' });
+      }
+    };
+    return h('div', { class: 'menu-tablero__ajuste' },
+      h('label', { class: 'selector__check', htmlFor: id('voting') },
+        h('input', { type: 'checkbox', id: id('voting'), class: 'selector__casilla', checked: x?.voting === 'members', disabled: !editar,
+          'aria-describedby': id('voting-ayuda'), onChange: (e) => guardar(e.currentTarget.checked) }),
+        t('menuTablero.ajuste.voting')),
+      h('p', { class: 'menu-tablero__ayuda', id: id('voting-ayuda') },
+        t('menuTablero.ajuste.votingAyuda'), editar ? null : ` ${t('menuTablero.ajuste.votingSinEditar')}`));
   }
 
   // ---------- campos personalizados del tablero ----------

@@ -13,6 +13,7 @@ import { abrirPopover } from '../../componentes/popover.js';
 import { abrirModal } from '../../componentes/modal.js';
 import { datosTarjeta, tarjetaMini } from './tarjeta_mini.js';
 import { plantillasDeTarjeta, crearDesdePlantilla } from './plantillas.js';
+import { ordenarConEspejos, datosEspejo, espejoMini } from './espejos.js';
 
 let temporales = 0;
 /** Id provisorio de algo que se está creando (la mini lo muestra como pendiente). */
@@ -61,13 +62,15 @@ export function editarEnLugar(contenedor, { valor, etiqueta, maximo = 128, clase
 
 /**
  * Crea la columna de `lista`. `ctx` = {store, boardId, board(), listas(), alCopiada?}.
- * Devuelve {el, pintar(estado, lista, comun), abrirComposer()}; comun = {indice, ahora, caps, edades}.
+ * Devuelve {el, pintar(estado, lista, comun), abrirComposer()}; comun = {indice, ahora, caps, edades, cumple?, espejos?}
+ * (espejos: Map listId → espejos de la lista, de espejosPorLista; Task 27).
  */
 export function crearColumna(listaInicial, ctx) {
   const { store } = ctx;
   let lista = listaInicial;
   let caps = { editar: false };
   let tarjetas = [];
+  let espejosLista = []; // espejos de la lista (Task 27): las tarjetas nuevas van después de ellos
   let vistas = 0; // las que pasan el filtro (todas, sin filtro)
   let filtrando = false;
   let firmaCabecera = '';
@@ -414,7 +417,7 @@ export function crearColumna(listaInicial, ctx) {
   async function crearTarjeta(name) {
     const board = ctx.board();
     const ultima = tarjetas[tarjetas.length - 1];
-    const position = (ultima?.position ?? 0) + POS_GAP;
+    const position = Math.max(ultima?.position ?? 0, ...espejosLista.map((m) => m.position ?? 0)) + POS_GAP;
     const tmp = idTemporal();
     store.upsert('cards', {
       id: tmp, boardId: ctx.boardId, listId: id, name, position, type: board?.defaultCardType ?? 'project',
@@ -473,15 +476,26 @@ export function crearColumna(listaInicial, ctx) {
     vistas = aPintar.length;
     pintarCabecera();
     // Cada mini se rearma sólo si cambió lo que muestra (la clave incluye la firma).
-    const items = aPintar.map((card) => {
-      const d = datosTarjeta(estado, card, { ahora: comun.ahora, indice: comun.indice, edades: comun.edades });
-      return { d, clave: `${card.id}\u0000${caps.editar}\u0000${JSON.stringify(d)}` };
+    // Espejos (Task 27): intercalados por posición; con un filtro activo no se muestran (sus datos son de otro tablero).
+    espejosLista = comun.espejos?.get(id) ?? [];
+    const espejos = filtrando ? [] : espejosLista;
+    const items = ordenarConEspejos(aPintar, espejos).map((it) => {
+      if (it.tipo === 'espejo') {
+        const d = datosEspejo(it.espejo);
+        return { espejo: true, d, clave: `espejo:${d.id}\u0000${caps.editar}\u0000${JSON.stringify(d)}` };
+      }
+      const d = datosTarjeta(estado, it.card, { ahora: comun.ahora, indice: comun.indice, edades: comun.edades });
+      return { d, clave: `${it.card.id}\u0000${caps.editar}\u0000${JSON.stringify(d)}` };
     });
     const activo = ul.contains(document.activeElement) ? document.activeElement : null;
-    const pista = activo ? { card: activo.closest('[data-card-id]')?.dataset.cardId, clase: activo.className } : null;
-    reconciliar(ul, items, (x) => x.clave, (x) => (ctx.decorarTarjeta ? ctx.decorarTarjeta(tarjetaMini(x.d), x.d) : tarjetaMini(x.d)));
+    const marcado = activo?.closest('[data-card-id], [data-espejo-id]');
+    const pista = activo ? { card: marcado?.dataset.cardId, espejo: marcado?.dataset.espejoId, clase: activo.className } : null;
+    reconciliar(ul, items, (x) => x.clave, (x) => {
+      if (x.espejo) return ctx.decorarEspejo ? ctx.decorarEspejo(espejoMini(x.d), x.d) : espejoMini(x.d);
+      return ctx.decorarTarjeta ? ctx.decorarTarjeta(tarjetaMini(x.d), x.d) : tarjetaMini(x.d);
+    });
     if (pista && !activo.isConnected) { // la mini enfocada se rearmó: el foco pasa a la nueva
-      const li = [...ul.children].find((x) => x.dataset.cardId === pista.card);
+      const li = [...ul.children].find((x) => (pista.espejo ? x.dataset.espejoId === pista.espejo : x.dataset.cardId === pista.card));
       const nuevo = li && ([...li.querySelectorAll('a, button')].find((x) => x.className === pista.clase) ?? li.querySelector('a'));
       nuevo?.focus();
     }

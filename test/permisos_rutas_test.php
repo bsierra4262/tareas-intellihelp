@@ -38,7 +38,7 @@ const IDS_MUNDO = [
     'task-lists' => '500', 'tasks' => '510', 'attachments' => '600', 'comments' => '700',
     'base-custom-field-groups' => '800', 'custom-field-groups' => '810', 'customFieldGroupId:' => '810',
     'custom-fields' => '820', 'customFieldId:' => '820', 'notifications' => '900', 'notification-services' => '950',
-    'webhooks' => '960', 'users' => '1', 'userId:' => '1', 'rules' => '1100',
+    'webhooks' => '960', 'users' => '1', 'userId:' => '1', 'rules' => '1100', 'mirrors' => '1200',
     'user-avatars' => '11111111-1111-4111-8111-111111111111', 'background-images-archivo' => '22222222-2222-4222-8222-222222222222',
 ];
 
@@ -137,6 +137,8 @@ const CUERPOS_MINIMOS = [
     'POST /api/x/boards/:id/rules' => ['type' => 'boton_tarjeta', 'name' => 'x', 'trigger' => [], 'actions' => [['tipo' => 'seguir']]],
     'PATCH /api/x/rules/:id' => ['name' => 'x'],
     'POST /api/x/rules/:id/run' => ['cardId' => '300'],
+    'POST /api/x/cards/:id/mirrors' => ['boardId' => '100', 'listId' => '200', 'position' => 65536],
+    'PATCH /api/x/mirrors/:id' => ['position' => 1],
 ];
 
 /** Nombres únicos de los objetos del mundo: ninguno puede aparecer en una respuesta al que no es miembro. */
@@ -196,6 +198,7 @@ function prr_mundo(string $datos): void {
         'created_at' => $f]);
     fx_insertar('x_regla', ['id' => 1100, 'board_id' => 100, 'tipo' => 'boton_tarjeta', 'nombre' => 'MUNDOregla', 'disparador' => '{}',
         'acciones' => json_encode([['tipo' => 'seguir']]), 'activa' => 1, 'creador_user_id' => 1, 'created_at' => $f]);
+    q('INSERT INTO x_espejo (id, card_id, board_id, list_id, posicion, creador_user_id, created_at) VALUES (1200, 300, 100, 201, 65536, 1, ?)', [$f]);
     // Archivos públicos del mundo (avatar del usuario 1, fondo y favicon).
     foreach (['protected/user-avatars/11111111-1111-4111-8111-111111111111/original.png',
         'protected/background-images/22222222-2222-4222-8222-222222222222/original.png', 'protected/favicons/mundo.example.png'] as $a) {
@@ -349,7 +352,7 @@ igual([], $noLlegan, 'test_no_miembro_nunca_ve: control, el dueño recibe 200 en
 $PREFIJOS_VIEWER = ['/api/boards/', '/api/lists/', '/api/cards/', '/api/labels/', '/api/task-lists/', '/api/tasks/',
     '/api/attachments/', '/api/comments/', '/api/custom-field-groups/', '/api/custom-fields/',
     // Extensiones propias (Plan 3)
-    '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/', '/api/x/rules/'];
+    '/api/x/boards/', '/api/x/lists/', '/api/x/cards/', '/api/x/tasks/', '/api/x/custom-fields/', '/api/x/rules/', '/api/x/mirrors/'];
 // La estrella es personal: cualquiera que ve el tablero la pone o la saca.
 $EXCEPCIONES_VIEWER = ['POST /api/cards/:id/read-notifications', 'PUT /api/x/boards/:id/star', 'DELETE /api/x/boards/:id/star'];
 // Solo del manager del proyecto: Planka contesta 404 (Board not found) a quien no lo es, aunque sea miembro.

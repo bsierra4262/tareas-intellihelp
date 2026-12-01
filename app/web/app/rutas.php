@@ -33,6 +33,8 @@ require_once __DIR__ . '/x/mis_tarjetas.php';
 require_once __DIR__ . '/x/invitaciones.php';
 require_once __DIR__ . '/x/plantillas.php';
 require_once __DIR__ . '/x/automatizacion/api.php';
+require_once __DIR__ . '/x/votos.php';
+require_once __DIR__ . '/x/espejos.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -214,3 +216,9 @@ ruta('PATCH', '/api/x/rules/:id', 'api_x_regla_actualizar');
 ruta('DELETE', '/api/x/rules/:id', 'api_x_regla_borrar');
 ruta('POST', '/api/x/rules/:id/run', 'api_x_regla_correr');
 ruta('GET', '/api/x/rules/:id/runs', 'api_x_regla_ejecuciones');
+// Votos y tarjetas espejo (Task 27).
+ruta('POST', '/api/x/cards/:id/vote', 'api_x_votar');
+ruta('DELETE', '/api/x/cards/:id/vote', 'api_x_quitar_voto');
+ruta('POST', '/api/x/cards/:id/mirrors', 'api_x_espejo_crear');
+ruta('PATCH', '/api/x/mirrors/:id', 'api_x_espejo_actualizar');
+ruta('DELETE', '/api/x/mirrors/:id', 'api_x_espejo_borrar');

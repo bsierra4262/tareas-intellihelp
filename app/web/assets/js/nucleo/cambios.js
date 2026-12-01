@@ -15,6 +15,8 @@
 //  - Un *Create de algo quitado hace menos de 30 s (store.borradoReciente) tampoco lo revive.
 //  - commentCreate/commentDelete de otros ajustan commentsTotal de la tarjeta (contarComentario).
 //  - La misma fila puede llegar dos veces (por el board y por el usuario): todo es idempotente.
+//  - xMirrorUpdate (espejos, Task 27) no trae `source`: se conserva el del store; un espejo nuevo sin source se
+//    completa pidiendo GET /api/x/boards/:id enseguida (iniciarSondeo).
 
 const enc = encodeURIComponent;
 
@@ -197,6 +199,9 @@ export function aplicarCambios(store, cambios, { boardId = null, ahora = Date.no
         if (actual && !store.esPendiente(tipo, id)) store.upsert(tipo, { ...actual, ...item, id });
       } else if (accion === 'actualizar') {
         store.upsert(tipo, { ...(actual ?? {}), ...item, id });
+      } else if (tipo === 'mirrors' && actual && !('source' in item)) {
+        // El feed nunca trae `source` (depende de quién mira): se conserva el que ya había.
+        store.upsert(tipo, { ...actual, ...item, id });
       } else {
         store.upsert(tipo, { ...item, id }); // crear / reemplazar: el ítem viene entero
       }
@@ -283,6 +288,8 @@ export function aplicarExtras(store, boardId, respuesta, antes = null) {
 }
 
 const DIFERIDOS_MAX = 500;
+/** Espera antes de pedir los extras por un espejo que llegó sin source (junta varios avisos). */
+const ESPEJO_NUEVO_MS = 300;
 /** Espera antes de recargar el tablero por llegadas (junta las filas de una misma mudanza). */
 const RECARGA_LLEGADAS_MS = 500;
 
@@ -309,6 +316,8 @@ export function iniciarSondeo({
   let detenido = false;
   let timer = null;
   let timerEspejos = null;
+  let extrasEnVuelo = false;
+  let extrasOtraVez = false;
   let diferidos = [];
   let inicioFallido = false;
   let perdido = false; // el tablero dio 404/403: no se consulta más (la pantalla muestra "no encontrado")
@@ -377,6 +386,12 @@ export function iniciarSondeo({
       diferidos = res.diferidos.slice(-DIFERIDOS_MAX);
       if (r.cursor !== null) cursor = r.cursor;
       if (res.llegadas.length) completarLlegadas(res.llegadas);
+      // Espejo nuevo (o de antes) sin `source`: se completa ya con los extras en vez de esperar la vuelta de 60 s.
+      if (tablero !== null && espejos > 0 && r.cambios.some((c) => c.tipo === 'mirrors' && c.accion !== 'borrar'
+        && store.estado.mirrors?.get(c.id) && !('source' in store.estado.mirrors.get(c.id)))) {
+        clearTimeout(timerEspejos);
+        timerEspejos = setTimeout(traerExtras, ESPEJO_NUEVO_MS);
+      }
       if (res.aplicados || res.quitadas.cards.length || res.quitadas.lists.length) llamar(alAplicar, res);
     } catch (err) {
       if (detenido || err?.name === 'AbortError') return;
@@ -398,7 +413,11 @@ export function iniciarSondeo({
     }
   }
 
+  /** Una sola vuelta de extras a la vez; pedida durante otra en vuelo, se repite apenas termina. */
   async function traerExtras() {
+    if (extrasEnVuelo) { extrasOtraVez = true; return; }
+    extrasEnVuelo = true;
+    clearTimeout(timerEspejos);
     if (!detenido && !perdido && esVisible()) {
       try {
         const antes = fotoExtras(store);
@@ -406,7 +425,11 @@ export function iniciarSondeo({
         if (!detenido) aplicarExtras(store, tablero, r, antes);
       } catch { /* la próxima vuelta lo intenta de nuevo */ }
     }
-    if (!detenido && !perdido) timerEspejos = setTimeout(traerExtras, espejos);
+    extrasEnVuelo = false;
+    const otra = extrasOtraVez;
+    extrasOtraVez = false;
+    clearTimeout(timerEspejos);
+    if (!detenido && !perdido) timerEspejos = setTimeout(traerExtras, otra ? ESPEJO_NUEVO_MS : espejos);
   }
 
   function alCambiarVisibilidad() {

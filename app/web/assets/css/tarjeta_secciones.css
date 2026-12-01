@@ -247,3 +247,5 @@
   .campo__configurar { width: 40px; }
   .campo__casilla { width: 24px; height: 24px; background-size: 16px 16px; }
 }
+/* Ítem vinculado (Task 27): la lista de la tarjeta, en gris al lado del nombre. */
+.tarea__lista { margin-left: .375rem; color: var(--texto-3); font-size: .8125rem; }

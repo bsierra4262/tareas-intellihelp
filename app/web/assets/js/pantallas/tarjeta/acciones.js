@@ -8,6 +8,8 @@
 //   {boardId, listId, position, name} (el servidor ya resuelve el otro tablero); Mover = PATCH /api/cards/:id
 //   {boardId?, listId, position}. Entre tableros el servidor re-crea las etiquetas por nombre y quita los miembros
 //   que no son del tablero destino: el diálogo lo avisa antes de confirmar.
+// - Crear espejo en… (Task 27): el mismo diálogo, modo 'espejo' = POST /api/x/cards/:id/mirrors {boardId, listId,
+//   position}; la tarjeta no cambia y aparece también en esa lista (ver pantallas/tablero/espejos.js).
 import { h, icono } from '../../nucleo/dom.js';
 import { t, plural } from '../../nucleo/i18n.js';
 import { pedir } from '../../nucleo/api.js';
@@ -17,6 +19,7 @@ import { listasVisibles, listaDeSistema, tarjetasDeLista, porPosicion, miembrosD
 import { posicionParaIndice } from '../../nucleo/posiciones.js';
 import { abrirModal } from '../../componentes/modal.js';
 import { mensajeError } from '../tablero/lista.js';
+import { crearEspejo } from '../tablero/espejos.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
@@ -261,12 +264,15 @@ async function datosTablero(ctx, boardId) {
   };
 }
 
-/** Abre el diálogo de `modo` ('copiar' | 'mover') para la tarjeta de `ctx`. */
+/** Abre el diálogo de `modo` ('copiar' | 'mover' | 'espejo') para la tarjeta de `ctx`. */
 export function abrirDestino(modo, ctx) {
   const { store, cardId } = ctx;
   const card = ctx.card();
   if (!card) return;
+  const espejo = modo === 'espejo';
   const copiar = modo === 'copiar';
+  /** Como copiar: la tarjeta no se va, va al final por defecto y no hay que avisar qué cambia en el destino. */
+  const agrega = copiar || espejo;
   const estado = store.estado;
   const idUnico = `destino-${modo}-${cardId}`;
   const cache = new Map();
@@ -287,17 +293,18 @@ export function abrirDestino(modo, ctx) {
   const selLista = h('select', { id: `${idUnico}-lista` });
   const selPosicion = h('select', { id: `${idUnico}-posicion` });
   const nota = h('div', { class: 'destino__nota', role: 'status', 'aria-live': 'polite' });
-  const confirmarBtn = h('button', { type: 'submit', class: 'boton boton--primario' }, t(copiar ? 'acciones.copiarBoton' : 'acciones.moverBoton'));
+  const confirmarBtn = h('button', { type: 'submit', class: 'boton boton--primario' },
+    t(espejo ? 'espejos.crearBoton' : copiar ? 'acciones.copiarBoton' : 'acciones.moverBoton'));
   const campo = (id, texto, control) => h('div', { class: 'campo' }, h('label', { htmlFor: id }, texto), control);
 
   const opciones = (items, texto) => items.map((x) => h('option', { value: x.id }, texto(x)));
 
   function pintarPosiciones(listaId) {
     const tarjetas = datos?.tarjetasDe(listaId) ?? [];
-    const opts = opcionesPosicion(tarjetas, copiar ? null : cardId);
+    const opts = opcionesPosicion(tarjetas, agrega ? null : cardId);
     const mismaLista = listaId === card.listId && datos && selTablero.value === card.boardId;
     selPosicion.replaceChildren(...opts.map((o, i) => h('option', { value: String(i) }, String(o.numero))));
-    selPosicion.value = String(Math.min(indicePosicionInicial({ copiar, mismaLista, tarjetas, card }), opts.length - 1));
+    selPosicion.value = String(Math.min(indicePosicionInicial({ copiar: agrega, mismaLista, tarjetas, card }), opts.length - 1));
     selPosicion._opciones = opts;
   }
   function pintarListas() {
@@ -319,7 +326,7 @@ export function abrirDestino(modo, ctx) {
     } else if (!datos.listas.length) {
       nota.classList.add('destino__nota--error');
       nota.append(icono('triangle-alert'), h('p', {}, t('acciones.sinListas')));
-    } else if (otro) {
+    } else if (otro && !espejo) {
       const nombres = (lista) => lista.map((n) => n || t('acciones.etiquetaSinNombre')).join(', ');
       const tareas = valores(estado, 'taskLists').filter((tl) => tl.cardId === cardId).map((tl) => tl.id);
       const a = avisosDestino({
@@ -396,7 +403,11 @@ export function abrirDestino(modo, ctx) {
     enviando = true;
     confirmarBtn.disabled = true;
     try {
-      if (copiar) {
+      if (espejo) {
+        await crearEspejo(store, cardId, { boardId, listId, position }, ctx.boardId());
+        modal.cerrar();
+        avisar(t('espejos.creado', { ubicacion }), { tipo: 'ok' });
+      } else if (copiar) {
         const texto = nombre.value.trim() || card.name;
         const r = await pedir('POST', `/api/cards/${enc(cardId)}/duplicate`, { boardId, listId, position, name: texto });
         if (!otroTablero) store.aplicar(r, 'cards');
@@ -425,7 +436,7 @@ export function abrirDestino(modo, ctx) {
   }
 
   const form = h('form', { class: 'formulario destino', onSubmit: (ev) => { ev.preventDefault(); enviar(); } },
-    h('p', { class: 'destino__origen' }, t(copiar ? 'acciones.copiarAyuda' : 'acciones.moverAyuda', { nombre: card.name })),
+    h('p', { class: 'destino__origen' }, t(espejo ? 'espejos.crearAyuda' : copiar ? 'acciones.copiarAyuda' : 'acciones.moverAyuda', { nombre: card.name })),
     copiar ? campo(nombre.id, t('acciones.nombre'), nombre) : null,
     h('div', { class: 'destino__grilla' },
       campo(selEspacio.id, t('acciones.espacio'), selEspacio),
@@ -436,7 +447,7 @@ export function abrirDestino(modo, ctx) {
     h('div', { class: 'modal__acciones' },
       h('button', { type: 'button', class: 'boton', onClick: () => modal.cerrar() }, t('accion.cancelar')), confirmarBtn));
 
-  modal = abrirModal({ titulo: t(copiar ? 'acciones.copiarTitulo' : 'acciones.moverTitulo'), contenido: form,
+  modal = abrirModal({ titulo: t(espejo ? 'espejos.crearTitulo' : copiar ? 'acciones.copiarTitulo' : 'acciones.moverTitulo'), contenido: form,
     enfocar: nombre ?? selEspacio });
   nombre?.select();
   elegirEspacio();

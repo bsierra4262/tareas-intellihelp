@@ -13,17 +13,37 @@ import { posicionParaIndice } from '../../nucleo/posiciones.js';
 import { porPosicion } from '../../nucleo/selectores.js';
 import { registrarAtajo } from '../../nucleo/atajos.js';
 import { abrirModal } from '../../componentes/modal.js';
+import { abrirMenu } from '../../componentes/menu.js';
 
 const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
 
-/** Qué se mueve: tipo del store, ruta del PATCH, hermanos en el destino y cuerpo. */
+/** Clave de un espejo entre los hermanos de una lista (las tarjetas usan su id; los espejos, otro espacio de ids). */
+export const claveEspejo = (id) => `espejo:${id}`;
+
+/**
+ * Tarjetas y espejos (Task 27) de una lista, como hermanos {id: clave, position}: comparten las posiciones, así una
+ * tarjeta soltada junto a un espejo queda a su lado (y al revés).
+ */
+const hermanosDeLista = (estado, listId) => [
+  ...valores(estado, 'cards').filter((c) => c.listId === listId),
+  ...valores(estado, 'mirrors').filter((m) => m.listId === listId).map((m) => ({ id: claveEspejo(m.id), position: m.position })),
+];
+
+/** Qué se mueve: tipo del store, ruta del PATCH, hermanos en el destino, cuerpo y clave entre los hermanos. */
 const TIPOS = {
   tarjeta: {
     store: 'cards',
     ruta: (id) => `/api/cards/${enc(id)}`,
-    hermanos: (estado, listId) => valores(estado, 'cards').filter((c) => c.listId === listId),
+    hermanos: hermanosDeLista,
     cuerpo: (listId, position) => ({ listId, position }),
+  },
+  espejo: {
+    store: 'mirrors',
+    ruta: (id) => `/api/x/mirrors/${enc(id)}`,
+    hermanos: hermanosDeLista,
+    cuerpo: (listId, position) => ({ listId, position }),
+    clave: claveEspejo,
   },
   lista: {
     store: 'lists',
@@ -50,7 +70,8 @@ const TIPOS = {
 export function calcularMovimiento({ estado, tipo, id, destinoId, indice, visibles = null }) {
   const def = TIPOS[tipo];
   if (!def) throw new Error(`calcularMovimiento: tipo desconocido "${tipo}"`);
-  id = String(id);
+  const ruta = def.ruta(String(id));
+  id = def.clave ? def.clave(id) : String(id);
   destinoId = String(destinoId);
   const todos = def.hermanos(estado, destinoId).filter((x) => x.id !== id).sort(porPosicion);
   let k; // índice entre todos
@@ -64,7 +85,7 @@ export function calcularMovimiento({ estado, tipo, id, destinoId, indice, visibl
     else k = lugar(vis[Math.min(indice, vis.length) - 1]) + 1;
   }
   const position = posicionParaIndice(todos.map((x) => x.position ?? null), k);
-  return { ruta: def.ruta(id), cuerpo: def.cuerpo(destinoId, position) };
+  return { ruta, cuerpo: def.cuerpo(destinoId, position) };
 }
 
 /**
@@ -188,6 +209,10 @@ const idsEn = (padre, selector, atributo) => [...padre.children]
   .filter((x) => x.matches(selector))
   .map((x) => x.dataset[atributo]);
 
+/** Clave de una mini entre sus hermanas: id de la tarjeta o claveEspejo(id) de un espejo (null si no es ninguna). */
+const claveDe = (li) => (li.dataset.cardId ? li.dataset.cardId : li.dataset.espejoId ? claveEspejo(li.dataset.espejoId) : null);
+const clavesEn = (ul) => [...ul.children].map(claveDe).filter(Boolean);
+
 let activo = null; // el tablero montado (para moverConTeclado)
 
 /** Mueve con el teclado la tarjeta `cardId` del tablero abierto. Devuelve false si no hay a dónde. */
@@ -232,7 +257,7 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
   const ulDe = (listId) => listasEl.querySelector(`.lista[data-list-id="${CSS.escape(listId)}"] .lista__tarjetas`);
   const visiblesDe = (listId) => {
     const ul = ulDe(listId);
-    return ul ? idsEn(ul, '[data-card-id]', 'cardId') : [];
+    return ul ? clavesEn(ul) : [];
   };
   const listasEnOrden = () => idsEn(listasEl, '.lista[data-list-id]:not(.lista--pendiente)', 'listId');
 
@@ -240,12 +265,13 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     const li = evt.item;
     const ul = li.parentElement;
     const listId = ul ? listaDe(ul) : null;
-    const hermanos = ul ? [...ul.children].filter((x) => x.dataset.cardId) : [];
+    const hermanos = ul ? [...ul.children].filter(claveDe) : [];
     const cambio = listId && !(evt.from === evt.to && evt.oldIndex === evt.newIndex);
+    const espejo = li.dataset.espejoId ?? null;
     soltar(() => {
       if (cambio) {
-        aplicarMovimiento(store, 'tarjeta', li.dataset.cardId, listId, hermanos.indexOf(li),
-          hermanos.filter((x) => x !== li).map((x) => x.dataset.cardId));
+        aplicarMovimiento(store, espejo ? 'espejo' : 'tarjeta', espejo ?? li.dataset.cardId, listId, hermanos.indexOf(li),
+          hermanos.filter((x) => x !== li).map(claveDe));
       }
     });
   }
@@ -360,18 +386,25 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     return true;
   }
 
-  /** Diálogo "Mover tarjeta": lista y posición con <select> (la alternativa para lectores de pantalla). */
-  function abrirMover(cardId) {
-    const card = store.estado.cards.get(String(cardId));
-    if (!card || !puedeEditar()) return;
+  /**
+   * Diálogo "Mover tarjeta" (o espejo, `tipo` 'espejo'): lista y posición con <select> (la alternativa para lectores
+   * de pantalla).
+   */
+  function abrirMover(cardId, tipo = 'tarjeta') {
+    const esEspejo = tipo === 'espejo';
+    const item = store.estado[esEspejo ? 'mirrors' : 'cards'].get(String(cardId));
+    if (!item || !puedeEditar()) return;
+    const clave = esEspejo ? claveEspejo(item.id) : item.id;
+    const nombreItem = esEspejo ? (item.source?.card?.name || t('espejos.espejo')) : (item.name ?? '');
+    const card = { id: item.id, listId: item.listId, name: nombreItem };
     const listas = listasEnOrden();
     const selLista = h('select', { id: `mover-lista-${card.id}` },
       listas.map((id) => h('option', { value: id, selected: id === card.listId }, nombreLista(id))));
     const selPos = h('select', { id: `mover-pos-${card.id}` });
     function opcionesPosicion() {
       const destino = selLista.value;
-      const otras = TIPOS.tarjeta.hermanos(store.estado, destino).filter((c) => c.id !== card.id).sort(porPosicion);
-      const actual = destino === card.listId ? TIPOS.tarjeta.hermanos(store.estado, destino).sort(porPosicion).findIndex((c) => c.id === card.id) : otras.length;
+      const otras = TIPOS.tarjeta.hermanos(store.estado, destino).filter((c) => c.id !== clave).sort(porPosicion);
+      const actual = destino === card.listId ? TIPOS.tarjeta.hermanos(store.estado, destino).sort(porPosicion).findIndex((c) => c.id === clave) : otras.length;
       selPos.replaceChildren(...Array.from({ length: otras.length + 1 }, (_, i) =>
         h('option', { value: String(i), selected: i === actual }, String(i + 1))));
     }
@@ -382,11 +415,12 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     const form = h('form', { class: 'formulario', onSubmit: (e) => {
       e.preventDefault();
       const listId = selLista.value;
-      const promesa = aplicarMovimiento(store, 'tarjeta', card.id, listId, Number(selPos.value));
+      const promesa = aplicarMovimiento(store, tipo, card.id, listId, Number(selPos.value));
       movida = !!promesa;
       modal.cerrar();
       if (!promesa) anunciar(t('arrastre.sinCambio'));
-      else promesa.then((ok) => { if (ok) anunciarTarjeta(card.id); });
+      else if (!esEspejo) promesa.then((ok) => { if (ok) anunciarTarjeta(card.id); });
+      else promesa.then((ok) => { if (ok) anunciar(t('espejos.movido', { lista: nombreLista(listId) })); });
     } },
     h('div', { class: 'campo' }, h('label', { htmlFor: selLista.id }, t('arrastre.lista')), selLista),
     h('div', { class: 'campo' }, h('label', { htmlFor: selPos.id }, t('arrastre.posicion')), selPos),
@@ -396,7 +430,9 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     modal = abrirModal({
       titulo: t('arrastre.moverTitulo', { nombre: card.name ?? '' }), contenido: form, enfocar: selLista,
       // En otra lista la mini se arma de nuevo: el foco vuelve a su botón "Mover…" (el de antes ya no está).
-      alCerrar: () => { if (movida) reenfocar(`.tarjeta-mini[data-card-id="${CSS.escape(card.id)}"] .tarjeta-mini__mover`); },
+      alCerrar: () => {
+        if (movida) reenfocar(`.tarjeta-mini[data-${esEspejo ? 'espejo' : 'card'}-id="${CSS.escape(card.id)}"] .tarjeta-mini__mover`);
+      },
     });
   }
 
@@ -408,6 +444,31 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
       'aria-label': t('arrastre.moverTarjeta', { nombre: d.nombre }), title: t('arrastre.mover'),
       onClick: (e) => { e.preventDefault(); e.stopPropagation(); abrirMover(d.id); },
     }, icono('move')));
+    return li;
+  }
+
+  /**
+   * Menú del espejo (Task 27), para quien edita: abrir la tarjeta original, "Mover…" (sin arrastrar) y quitar el
+   * espejo. `acciones.quitar(id)` lo pone la pantalla.
+   */
+  function decorarEspejo(li, d, acciones) {
+    if (!puedeEditar()) return li;
+    const boton = h('button', {
+      type: 'button', class: 'tarjeta-mini__mover tarjeta-mini__menu-espejo', 'aria-haspopup': 'menu',
+      'aria-label': t('espejos.acciones', { nombre: d.nombre || t('espejos.espejo') }), title: t('espejos.accionesCorto'),
+      onClick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        abrirMenu(boton, [
+          !d.sinAcceso && !d.cargando ? { texto: t('espejos.abrirOriginal'), icono: 'external-link',
+            accion: () => li.querySelector('a.tarjeta-mini__enlace')?.click() } : null,
+          { texto: t('arrastre.mover'), icono: 'move', accion: () => abrirMover(d.id, 'espejo') },
+          { tipo: 'separador' },
+          { texto: t('espejos.quitar'), icono: 'trash-2', peligro: true, accion: () => acciones.quitar(d.id) },
+        ], { etiqueta: t('espejos.accionesCorto') });
+      },
+    }, icono('ellipsis'));
+    li.append(boton);
     return li;
   }
 
@@ -447,6 +508,7 @@ export function activarArrastre(contenedorTablero, { store, boardId, puedeEditar
     moverConTeclado: moverTarjeta,
     moverLista,
     decorarTarjeta,
+    decorarEspejo,
     destruir() {
       for (const s of sortables.values()) s.destroy();
       sortables.clear();

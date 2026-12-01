@@ -24,6 +24,8 @@ import { indiceTablero, alCambiarEtiquetas, etiquetasExpandidas } from './tarjet
 import { crearColumna, editarEnLugar, idTemporal, esTemporal, mensajeError } from './lista.js';
 import { alternarEstrella } from '../inicio.js';
 import { activarArrastre } from './arrastre.js';
+import { espejosPorLista, quitarEspejo } from './espejos.js';
+import { aplicarExtras } from '../../nucleo/cambios.js';
 import { registrarAtajosMini } from '../tarjeta/acciones.js';
 import { abrirArchivo, cerrarArchivo } from './archivo.js';
 import { abrirCompartir } from './miembros.js';
@@ -107,7 +109,8 @@ export async function cargarTablero(boardId, store, { senal, anotar = true } = {
   store.lote(() => {
     purgarTablero(store, id, tablero);
     store.aplicar(tablero, 'boards');
-    store.aplicar(extras);
+    // aplicarExtras además saca los extras de este tablero que ya no vienen (espejos quitados, votos retirados...).
+    aplicarExtras(store, id, extras);
   });
   if (anotar) anotarReciente(id);
 }
@@ -184,6 +187,14 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
     indice: () => indice ?? indiceTablero(store.estado),
     // Arrastre (Task 7): "Mover…" en cada mini y correr la lista sin arrastrar.
     decorarTarjeta: (li, d) => arrastre?.decorarTarjeta(li, d) ?? li,
+    // Espejos (Task 27): su menú (abrir el original, mover, quitar) para quien edita.
+    decorarEspejo: (li, d) => arrastre?.decorarEspejo(li, d, { quitar: (id) => {
+      // La mini desaparece: el foco pasa a la vecina (o al pie de la lista) en vez de perderse.
+      const el = lienzo.querySelector(`[data-espejo-id="${CSS.escape(String(id))}"]`);
+      const vecina = el?.nextElementSibling ?? el?.previousElementSibling;
+      (vecina?.querySelector('a, button') ?? el?.closest('.lista')?.querySelector('.lista__agregar, .lista__menu'))?.focus();
+      quitarEspejo(store, id);
+    } }) ?? li,
     moverLista: (listId, delta) => arrastre?.moverLista(listId, delta),
     // Filtros (Task 15): ¿el filtro vigente deja afuera a esta tarjeta?
     ocultaPorFiltro: (card) => hayFiltro(filtro) && !cumpleFiltro(store.estado, card, filtro, new Date(), usuario.id),
@@ -483,7 +494,7 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
       vistaUI.pintar(estado, { indice, ahora, caps, cumple, filtrando: hayFiltro(filtro) });
       return;
     }
-    const comun = { indice, ahora, caps, edades: !!board.displayCardAges, cumple };
+    const comun = { indice, ahora, caps, edades: !!board.displayCardAges, cumple, espejos: espejosPorLista(estado, boardId) };
     reconciliar(listasEl, listas, (l) => l.id, (l) => {
       const col = crearColumna(l, ctxLista);
       columnas.set(col.el, col);

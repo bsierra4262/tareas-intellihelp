@@ -7,6 +7,7 @@ import { formatearFecha } from '../../nucleo/fechas.js';
 import { estadoVencimiento, edadTarjeta, porPosicion } from '../../nucleo/selectores.js';
 import { ETIQUETAS, textoSobre } from '../../nucleo/colores.js';
 import { avatar } from '../../componentes/avatar.js';
+import { votacionActiva } from '../tarjeta/votos.js';
 
 const CARBON = '#2A2A2A';
 const MAX_MIEMBROS = 3;
@@ -110,7 +111,8 @@ export function insigniasTarjeta(estado, card, ahora = new Date(), indice = null
       completo: tareas.hechas === tareas.total });
   }
   if (card.stopwatch?.startedAt) fuera.push({ tipo: 'cronometro' });
-  const votos = ix.votos.get(id) ?? 0;
+  // Votos (Task 27): sólo con la votación del tablero activada.
+  const votos = votacionActiva(estado, card.boardId) ? ix.votos.get(id) ?? 0 : 0;
   if (votos > 0) fuera.push({ tipo: 'votos', texto: String(votos), n: votos });
   for (const c of ix.campos.get(id) ?? []) {
     const texto = textoCampo(estado, c);

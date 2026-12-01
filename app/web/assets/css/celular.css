@@ -55,6 +55,7 @@ button, summary, [role=button], [role=tab], [role^=menuitem], .tarjeta-mini, .li
   .selector__campo { min-height: 40px; }
   .barra .barra__campo { min-height: 40px; }
   select:not([multiple]) { min-height: 40px; }
+  .ficha-voto { min-height: 40px; }
   /* Las etiquetas de la tarjeta (mostrar/ocultar nombres): 24 px de alto sin mover el diseño. */
   .tarjeta-mini__etiquetas { padding-block: 8px; margin-block: -8px; }
 }

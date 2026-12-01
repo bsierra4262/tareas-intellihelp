@@ -553,3 +553,29 @@
 
 /* Más oscuro que el de las modales chicas: la tarjeta tapa el tablero y el foco tiene que quedar en ella. */
 .modal--tarjeta::backdrop { background: rgb(20 20 20 / .7); }
+
+/* Votos (Task 27): botón con contador; marcado = voté. */
+.ficha-voto {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 32px;
+  padding: 0 .625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radio-sm);
+  background: var(--columna);
+  color: var(--texto);
+  font-weight: 600;
+}
+@media (hover: hover) and (pointer: fine) { .ficha-voto:hover { background: var(--borde-fuerte); } }
+.ficha-voto .icono { width: 16px; height: 16px; }
+.ficha-voto--mio { border-color: var(--acento-texto); color: var(--acento-texto); }
+.ficha-voto__cuenta {
+  min-width: 1.5rem;
+  padding: 0 .375rem;
+  border-radius: var(--radio-pildora);
+  background: var(--superficie);
+  color: var(--texto);
+  text-align: center;
+}
+.ficha-voto__quienes { margin: .25rem 0 0; color: var(--texto-3); font-size: .8125rem; }
