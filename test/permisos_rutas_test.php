@@ -288,6 +288,8 @@ $LISTA_BLANCA = array_merge(RUTAS_PUBLICAS, PANTALLAS_WEB, [
     'GET /api/x/stars', 'GET /api/x/boards', 'GET /api/x/me/preferences', 'PATCH /api/x/me/preferences', 'GET /api/x/me/cards',
     // Plantillas de tablero: sólo las de los tableros que ve (Task 23)
     'GET /api/x/templates/boards',
+    // Push del navegador: sólo las suscripciones propias de quien llama (Task 29)
+    'GET /api/x/push/key', 'POST /api/x/push/subscriptions', 'DELETE /api/x/push/subscriptions',
     'GET /', 'GET /oidc-callback', 'POST /logout', 'POST /oidc-backchannel-logout',   // web: no usan credenciales de la API
     // Planka sirve protected/ (avatares, fondos y favicons) a cualquier usuario autenticado (protectedStaticDirServer
     // de routes.js): el path lleva un UUID que solo conoce quien ve el objeto. Se mantiene igual.

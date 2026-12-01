@@ -5,8 +5,9 @@
 // - /api/*, /attachments/* y el HTML de la app (lleva el usuario y el token CSRF) NUNCA se cachean: van a la red.
 // - Navegación sin red → una página "Sin conexión" generada acá (sin scripts, con su propia CSP).
 // - Al activarse, borra los cachés de otras versiones.
+// - Push (Task 29): muestra el aviso {title, body, url} y al tocarlo abre la tarjeta (sólo rutas propias).
 // Script clásico (no módulo: los SW de módulo no andan en todos los navegadores). Lo que prueba
-// test/js/sw.test.js queda en self.PRECACHE, self.debeCachear y self.paginaSinConexion.
+// test/js/sw.test.js queda en self.PRECACHE, self.debeCachear, self.paginaSinConexion, self.destinoPush y self.avisoPush.
 'use strict';
 
 const VERSION = new URL(self.location).searchParams.get('v') || 'sin-version';
@@ -29,7 +30,7 @@ self.PRECACHE = [
   'js/nucleo/permisos.js', 'js/nucleo/posiciones.js', 'js/nucleo/recientes.js', 'js/nucleo/rutas.js',
   'js/nucleo/selectores.js', 'js/nucleo/store.js', 'js/nucleo/tema.js',
   'js/i18n/es.js', 'js/i18n/en.js',
-  'js/pwa/registro.js',
+  'js/pwa/registro.js', 'js/pwa/push.js',
   'img/iconos.svg', 'img/favicon.ico', 'img/logo.png', 'img/logo-192.png', 'img/logo-512.png',
   'img/logo-maskable-512.png',
   'vendor/saira-5.1.0/files/saira-latin-wght-normal.woff2',
@@ -119,4 +120,52 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(req).catch(() => self.paginaSinConexion(req.url)));
   }
   // Todo lo demás (/api/*, /attachments/*, otros orígenes) sigue de largo, sin pasar por el caché.
+});
+
+// ---------- Notificaciones push (Task 29) ----------
+// El servidor manda {title, body, url} cifrado (RFC 8291); el navegador ya lo descifró. Sólo se aceptan direcciones
+// de la propia app ("/cards/…"): un mensaje raro no puede llevar a otro sitio.
+
+/** Dirección segura para abrir al tocar el aviso: una ruta propia que empieza con "/" (no "//" ni "/\"), o "/". */
+self.destinoPush = function destinoPush(url) {
+  if (typeof url !== 'string' || !/^\/(?![/\\])/.test(url)) return '/';
+  const destino = new URL(url, self.location);
+  return destino.origin === new URL(self.location).origin ? destino.pathname + destino.search + destino.hash : '/';
+};
+
+/** Lo que se muestra de un mensaje push: [título, opciones de showNotification]. */
+self.avisoPush = function avisoPush(datos) {
+  const d = datos && typeof datos === 'object' ? datos : {};
+  const texto = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  return [texto(d.title, 120) || 'Tareas IntelliHelp', {
+    body: texto(d.body, 300),
+    icon: BASE + 'img/logo-192.png',
+    lang: String(self.navigator?.language || '').toLowerCase().startsWith('en') ? 'en' : 'es',
+    data: { url: self.destinoPush(d.url) },
+  }];
+};
+
+self.addEventListener('push', (e) => {
+  let datos = null;
+  try { datos = e.data ? e.data.json() : null; } catch { datos = null; }
+  const [titulo, opciones] = self.avisoPush(datos);
+  e.waitUntil(self.registration.showNotification(titulo, opciones));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = self.destinoPush(e.notification.data?.url);
+  e.waitUntil((async () => {
+    // Una ventana de la app ya abierta: se trae al frente y va a la tarjeta; si no hay, se abre una.
+    const ventanas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const propia = ventanas.find((c) => new URL(c.url).origin === new URL(self.location).origin);
+    if (propia) {
+      await propia.focus();
+      if (propia.navigate) {
+        const navegada = await propia.navigate(url).catch(() => null);
+        if (navegada) return;
+      }
+    }
+    await self.clients.openWindow(url);
+  })());
 });

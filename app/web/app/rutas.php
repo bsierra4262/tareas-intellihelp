@@ -36,6 +36,7 @@ require_once __DIR__ . '/x/automatizacion/api.php';
 require_once __DIR__ . '/x/votos.php';
 require_once __DIR__ . '/x/espejos.php';
 require_once __DIR__ . '/x/exportar.php';
+require_once __DIR__ . '/x/push.php';
 
 require_once __DIR__ . '/pages/inicio.php';
 require_once __DIR__ . '/pages/app.php';
@@ -225,3 +226,7 @@ ruta('PATCH', '/api/x/mirrors/:id', 'api_x_espejo_actualizar');
 ruta('DELETE', '/api/x/mirrors/:id', 'api_x_espejo_borrar');
 // Task 28: exportar
 ruta('GET', '/api/x/boards/:id/export', 'api_x_tablero_exportar');
+// Task 29: notificaciones push del navegador (personales: sólo las suscripciones propias)
+ruta('GET', '/api/x/push/key', 'api_x_push_clave');
+ruta('POST', '/api/x/push/subscriptions', 'api_x_push_suscribir');
+ruta('DELETE', '/api/x/push/subscriptions', 'api_x_push_desuscribir');

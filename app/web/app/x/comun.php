@@ -61,3 +61,13 @@ function x_id(array $params, string $nombre = 'id'): string {
 function x_ahora_db(): string {
     return (string)qv('SELECT UTC_TIMESTAMP(3)');
 }
+
+/** Valor de x_cursor (null si no está): marcas de lectura de los procesos del cron (correo a tablero, push). */
+function x_cursor_leer(string $nombre): ?string {
+    $v = qv('SELECT valor FROM x_cursor WHERE nombre = ?', [$nombre]);
+    return $v === null ? null : (string)$v;
+}
+
+function x_cursor_poner(string $nombre, string $valor): void {
+    q('INSERT INTO x_cursor (nombre, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [$nombre, $valor]);
+}

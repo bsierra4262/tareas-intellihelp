@@ -36,6 +36,10 @@ return [
     // host vacío = imap.gmail.com. port vacío = 993 (IMAPS).
     // Sólo se leen los mensajes a <usuario>+t<token>@: nada de la casilla se marca, mueve ni borra.
     'imap' => ['activo' => '', 'host' => '', 'port' => '', 'usuario' => '', 'clave' => ''],
-    // Clave pública VAPID (base64url) para las notificaciones push del navegador. Vacío = push apagado. La privada NO va acá.
+    // Notificaciones push del navegador (VAPID). El par lo genera `php bin/generar_vapid.php` y se carga SÓLO en la config del
+    // servidor y en el repo privado -claves (nunca en este repo). Con alguna de las dos vacía, push queda apagado.
+    // vapid_sujeto vacío = mailto:sistemas@intellihelp.tech (el contacto que ven los servicios de push).
     'vapid_publica' => '',
+    'vapid_privada' => '',
+    'vapid_sujeto' => '',
 ];

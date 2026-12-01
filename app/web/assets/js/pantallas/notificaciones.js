@@ -1,5 +1,5 @@
 // Notificaciones: la campana de la barra (contador + panel con las no leídas), la página /notificaciones y los
-// ajustes de aviso (correo y las casillas de Planka; los monta también Perfil, Task 18).
+// ajustes de aviso (correo, push de este navegador y las casillas de Planka; los monta también Perfil, Task 18).
 // Sin sondeo propio (ruling P4): las notificaciones llegan por el feed único (notificationCreate/Update) y se
 // recargan (GET /api/notifications) cuando arranca un sondeo y en cada resync. Viven en el store (`notifications`).
 // Lo puro (textoNotificacion, noLeidas, contadorCampana, resumenAjustes) se prueba en node.
@@ -11,6 +11,7 @@ import { formatearFecha } from '../nucleo/fechas.js';
 import { avisar } from '../nucleo/avisos.js';
 import { abrirPopover } from '../componentes/popover.js';
 import { avatar } from '../componentes/avatar.js';
+import { activarPush, desactivarPush, estadoPush, resumenPush } from '../pwa/push.js';
 
 const MAX_EN_PANEL = 8;
 const MAX_COMENTARIO = 140;
@@ -281,6 +282,43 @@ const CASILLAS = [
 ];
 
 /**
+ * Interruptor de push de ESTE navegador (Task 29). Arranca deshabilitado hasta saber el estado; el permiso del
+ * navegador se pide recién al prenderlo (pwa/push.js). `senal` corta la consulta inicial si se desmonta.
+ */
+function ajustePush(sesion, senal) {
+  const id = 'ajuste-push';
+  const ayuda = h('span', { class: 'ajuste__ayuda', id: `${id}-ayuda`, 'aria-live': 'polite' }, traducir('notif.pushAyuda'));
+  const pintar = (estado) => {
+    const r = resumenPush(estado);
+    input.checked = r.marcado;
+    input.disabled = r.deshabilitado;
+    ayuda.textContent = traducir(r.ayuda);
+  };
+  const input = h('input', {
+    type: 'checkbox', id, class: 'campo__casilla', role: 'switch', disabled: true, 'aria-describedby': `${id}-ayuda`,
+    onChange: async () => {
+      const prender = input.checked;
+      input.disabled = true;
+      try {
+        const estado = prender ? await activarPush() : (await desactivarPush(), 'inactivo');
+        pintar(estado);
+        if (prender && estado === 'bloqueado') avisar(traducir('notif.pushBloqueadoAhora'), { tipo: 'error' });
+      } catch (e) {
+        console.error(e);
+        avisar(traducir('notif.pushError'), { tipo: 'error' });
+        pintar(await estadoPush({ clavePublica: sesion.vapidPublica }).catch(() => 'inactivo'));
+      }
+    },
+  });
+  estadoPush({ clavePublica: sesion.vapidPublica }).then((estado) => { if (!senal.aborted) pintar(estado); })
+    .catch((e) => { console.warn('push:', e); if (!senal.aborted) pintar('no-soportado'); });
+  return h('fieldset', { class: 'ajustes__grupo' },
+    h('legend', { class: 'ajustes__leyenda' }, traducir('notif.push')),
+    h('div', { class: 'ajuste' }, input,
+      h('label', { htmlFor: id, class: 'ajuste__texto' }, h('span', { class: 'ajuste__nombre' }, traducir('notif.pushActivar')), ayuda)));
+}
+
+/**
  * Ajustes de aviso en `contenedor`: correo (instantáneo / nunca, /api/x/me/preferences) y las tres casillas del
  * usuario de Planka (PATCH /api/users/:id). Cada cambio se guarda al instante; si falla, el control vuelve atrás.
  * Lo usa la página de notificaciones y, más adelante, Perfil. Devuelve la función que corta lo que quede en vuelo.
@@ -346,9 +384,12 @@ export function montarAjustes(contenedor, { store, sesion }) {
       return h('div', { class: 'ajuste' }, input, h('label', { htmlFor: id, class: 'ajuste__texto' }, traducir(`notif.correo_${valor}`)));
     }));
 
+  const grupoPush = ajustePush(sesion, control.signal);
+
   vaciar(contenedor).append(h('section', { class: 'ajustes', 'aria-labelledby': 'ajustes-notif-titulo' },
     h('h2', { class: 'ajustes__titulo', id: 'ajustes-notif-titulo' }, traducir('notif.ajustes')),
     grupoCorreo,
+    grupoPush,
     h('fieldset', { class: 'ajustes__grupo' }, h('legend', { class: 'ajustes__leyenda' }, traducir('notif.suscripciones')), ...filas)));
 
   pedir('GET', '/api/x/me/preferences', undefined, { senal: control.signal }).then((r) => {

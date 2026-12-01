@@ -235,3 +235,74 @@ test('página Sin conexión: el enlace Reintentar nunca empieza con // ni /\\ (s
   const normal = await self.paginaSinConexion('https://tareas.test/boards/1?x=2').text();
   assert.match(normal, /href="\/boards\/1\?x=2"/);
 });
+
+// ---------- push (Task 29) ----------
+
+test('se registran push y notificationclick (sin tocar las reglas del caché)', () => {
+  const { oyentes } = cargarSw();
+  for (const tipo of ['push', 'notificationclick']) assert.equal(typeof oyentes[tipo], 'function', tipo);
+});
+
+test('destinoPush: sólo rutas propias; cualquier otra cosa va a /', () => {
+  const { self } = cargarSw('v1');
+  assert.equal(self.destinoPush('/cards/123'), '/cards/123');
+  assert.equal(self.destinoPush('/cards/1?x=2#c'), '/cards/1?x=2#c');
+  for (const malo of ['https://evil.test/x', '//evil.test/x', '/\\evil.test', 'javascript:alert(1)', '', null, 42, 'cards/1']) {
+    assert.equal(self.destinoPush(malo), '/', String(malo));
+  }
+});
+
+test('push: muestra título, texto e ícono; un mensaje roto igual muestra algo', async () => {
+  const { self, oyentes } = cargarSw('v1');
+  const mostradas = [];
+  self.registration = { showNotification: async (titulo, opciones) => { mostradas.push([titulo, opciones]); } };
+  const evento = (data) => {
+    const ev = { data, espera: null };
+    ev.waitUntil = (p) => { ev.espera = p; };
+    return ev;
+  };
+  const ev = evento({ json: () => ({ title: 'Nuevo comentario', body: 'Ana comentó en «X»', url: '/cards/9' }) });
+  oyentes.push(ev);
+  await ev.espera;
+  assert.equal(mostradas[0][0], 'Nuevo comentario');
+  assert.equal(mostradas[0][1].body, 'Ana comentó en «X»');
+  assert.equal(mostradas[0][1].icon, '/assets/v/v1/img/logo-192.png');
+  assert.deepEqual({ ...mostradas[0][1].data }, { url: '/cards/9' });
+  const roto = evento({ json: () => { throw new SyntaxError('no es JSON'); } });
+  oyentes.push(roto);
+  await roto.espera;
+  assert.equal(mostradas[1][0], 'Tareas IntelliHelp');
+  assert.equal(mostradas[1][1].data.url, '/');
+  const ajeno = evento({ json: () => ({ title: 'x', body: 'y', url: 'https://evil.test/' }) });
+  oyentes.push(ajeno);
+  await ajeno.espera;
+  assert.equal(mostradas[2][1].data.url, '/');
+});
+
+test('notificationclick: cierra, trae al frente una ventana de la app y la lleva a la tarjeta; si no hay, abre una', async () => {
+  const { self, oyentes } = cargarSw('v1');
+  const hechos = [];
+  const ventana = (url) => ({
+    url,
+    focus: async () => { hechos.push(['focus', url]); },
+    navigate: async (destino) => { hechos.push(['navigate', destino]); return {}; },
+  });
+  let abiertas = [ventana('https://otro.test/'), ventana(`${ORIGEN}/boards/1`)];
+  self.clients.matchAll = async () => abiertas;
+  self.clients.openWindow = async (url) => { hechos.push(['open', url]); };
+  const clic = (url) => {
+    const ev = { notification: { data: { url }, close: () => hechos.push(['close']) }, espera: null };
+    ev.waitUntil = (p) => { ev.espera = p; };
+    return ev;
+  };
+  let ev = clic('/cards/9');
+  oyentes.notificationclick(ev);
+  await ev.espera;
+  assert.deepEqual(hechos, [['close'], ['focus', `${ORIGEN}/boards/1`], ['navigate', '/cards/9']]);
+  hechos.length = 0;
+  abiertas = [];
+  ev = clic('//evil.test/');
+  oyentes.notificationclick(ev);
+  await ev.espera;
+  assert.deepEqual(hechos, [['close'], ['open', '/']]);
+});

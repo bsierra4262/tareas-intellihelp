@@ -6,6 +6,7 @@ require_once __DIR__ . '/../archivos.php';
 require_once __DIR__ . '/../permisos.php';
 require_once __DIR__ . '/imap.php';
 require_once __DIR__ . '/interna.php';
+require_once __DIR__ . '/comun.php';   // x_cursor_leer / x_cursor_poner
 require_once __DIR__ . '/automatizacion/acciones.php';   // x_posicion_en_lista
 
 // ============================================================
@@ -84,16 +85,6 @@ function correo_max_bytes(): int {
 function correo_memoria_alcanza(int $bytes): bool {
     $limite = ini_a_bytes((string)ini_get('memory_limit'));
     return $limite <= 0 || memory_get_usage(true) + $bytes * CORREO_FACTOR_MEMORIA < $limite;
-}
-
-/** Valor de x_cursor (null si no está). */
-function x_cursor_leer(string $nombre): ?string {
-    $v = qv('SELECT valor FROM x_cursor WHERE nombre = ?', [$nombre]);
-    return $v === null ? null : (string)$v;
-}
-
-function x_cursor_poner(string $nombre, string $valor): void {
-    q('INSERT INTO x_cursor (nombre, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [$nombre, $valor]);
 }
 
 // ------------------------------------------------------------

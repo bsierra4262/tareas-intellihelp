@@ -26,6 +26,7 @@ import { aplicarBase } from './nucleo/base.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
 import { CLAVES_FILTRO } from './nucleo/filtros.js';
 import { registrarServiceWorker, hayVersionNueva, avisarFallaDeCarga } from './pwa/registro.js';
+import { soportaPush, antesDeSalir } from './pwa/push.js';
 
 const PANTALLAS = {
   inicio: () => import('./pantallas/inicio.js'),
@@ -400,8 +401,14 @@ function iniciar() {
   store.upsert('users', sesion.usuario);
   document.addEventListener('click', interceptarEnlaces);
   // Salir a propósito (el formulario de /logout) borra los borradores de este usuario; si la sesión vence, quedan.
+  // Si este navegador tiene push (permiso dado), primero se desuscribe (pwa/push.js) y después se manda el formulario.
   document.addEventListener('submit', (e) => {
-    if (e.target?.matches?.('form[action="/logout"]')) borrarBorradoresDe(sesion.usuario.id);
+    if (!e.target?.matches?.('form[action="/logout"]')) return;
+    borrarBorradoresDe(sesion.usuario.id);
+    if (soportaPush() && Notification.permission === 'granted') {
+      e.preventDefault();
+      antesDeSalir(e.target);
+    }
   });
   montarTodo();
   alCambiarRuta(mostrar);
