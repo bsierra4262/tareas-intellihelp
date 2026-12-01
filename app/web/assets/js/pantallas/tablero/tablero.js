@@ -573,8 +573,10 @@ export function montar(contenedor, ruta, { store, sesion, carga, alCambiarCarga,
 
   /** Resync de /changes (se perdieron cambios): recarga sin esqueleto, así quedan el scroll y lo abierto. */
   // Si llega mientras se carga (el cursor salió tarde) o mientras otra recarga sigue en vuelo, se hace al terminar.
-  /** Reglas de automatización (botones del encabezado y del detalle): aparte, sin frenar ni romper la carga. */
+  /** Reglas de automatización (botones del encabezado y del detalle), sólo para quien edita: aparte, sin frenar ni romper la carga. */
   function traerReglas() {
+    // Sólo quien edita usa los botones; quien sólo mira ve las reglas en el panel, que las pide al abrirse.
+    if (!capacidades(store.estado, boardId, usuario).editar) return;
     cargarReglas(store, boardId, { senal: control.signal }).catch((e) => {
       if (e?.name !== 'AbortError' && !control.signal.aborted) console.warn(e);
     });

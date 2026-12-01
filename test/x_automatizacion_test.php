@@ -142,10 +142,26 @@ igual(['error', 'El creador de la regla ya no tiene permiso'], [$ej['estado'] ??
     'test_regla_creador_sin_permiso: ejecución con error');
 igual(0, (int)qv('SELECT activa FROM x_regla WHERE id = ?', [$c]), 'test_regla_creador_sin_permiso: la regla se desactivó');
 igual(0, $cuenta('card_label', 'card_id = ?', [$nueva]), 'test_regla_creador_sin_permiso: no actuó');
-fx_membresia(1002, 100, 10, 2, 'editor');
 $r = fx_llamar('PATCH', "/api/x/rules/$c", 1, ['isActive' => true]);
 igual([200, true, '1'], [$r->status, $r->cuerpo['item']['isActive'] ?? null, $r->cuerpo['item']['creatorUserId'] ?? null],
-    'test_regla_creador_sin_permiso: otro editor la reactiva y pasa a ser el creador');
+    'test_regla_creador_sin_permiso: otro editor la reactiva y, como el creador ya no puede editar, pasa a ser el creador');
+fx_membresia(1002, 100, 10, 2, 'editor');
+
+// ---- test_regla_patch_creador (Task 25): pausar, reactivar o renombrar no cambia de creador; cambiar lo que hace, sí ----
+$d = $crear(['type' => 'regla', 'name' => 'De Brian', 'trigger' => ['evento' => 'tarjeta_creada'],
+    'actions' => [['tipo' => 'agregar_etiqueta', 'labelId' => '400']]], 1);
+$creadorDe = fn() => (string)qv('SELECT creador_user_id FROM x_regla WHERE id = ?', [$d]);
+$r = fx_llamar('PATCH', "/api/x/rules/$d", 2, ['isActive' => false]);
+igual([200, false, '1', '1'], [$r->status, $r->cuerpo['item']['isActive'] ?? null, $r->cuerpo['item']['creatorUserId'] ?? null, $creadorDe()],
+    'test_regla_patch_creador: el editor 2 pausa la regla de 1 y el creador sigue siendo 1');
+$r = fx_llamar('PATCH', "/api/x/rules/$d", 2, ['isActive' => true, 'name' => 'Renombrada']);
+igual([200, 'Renombrada', '1'], [$r->status, $r->cuerpo['item']['name'] ?? null, $creadorDe()],
+    'test_regla_patch_creador: reactivar y renombrar tampoco cambian el creador (1 sigue pudiendo editar)');
+$r = fx_llamar('PATCH', "/api/x/rules/$d", 2, ['actions' => [['tipo' => 'archivar']]]);
+igual([200, '2'], [$r->status, $creadorDe()], 'test_regla_patch_creador: cambiar las acciones lo hace creador al que edita');
+$r = fx_llamar('PATCH', "/api/x/rules/$d", 2, []);
+igual(200, $r->status, 'test_regla_patch_creador: PATCH vacío responde la regla sin cambios');
+q('DELETE FROM x_regla WHERE id = ?', [$d]);
 
 // ---- más eventos: etiqueta, comentario con texto, vencimiento hecho, miembro, checklist completa ----
 $desactivar_todo();
@@ -374,6 +390,17 @@ q("INSERT INTO x_regla_ejecucion (regla_id, card_id, clave, estado, detalle, cre
    VALUES (?, 304, '2020-01-01T00:00:00.000Z', 'ok', '', UTC_TIMESTAMP(3) - INTERVAL 40 DAY)", [$ve]);
 automatizacion_cron($ahora);
 igual(0, $cuenta('x_regla_ejecucion', "clave = '2020-01-01T00:00:00.000Z'"), 'test_purga_vencimiento: la de una fecha ya pasada se purga');
+
+// ---- test_regla_limite_tablero_codigo (Task 25): la regla 101 del tablero da 422 E_RULE_LIMIT ----
+$faltan = X_REGLAS_MAX_POR_TABLERO - $cuenta('x_regla', 'board_id = 101');
+for ($i = 0; $i < $faltan; $i++) {
+    q("INSERT INTO x_regla (id, board_id, tipo, nombre, disparador, acciones, activa, creador_user_id, created_at, updated_at)
+       VALUES (?, 101, 'boton_tablero', 'B', '{}', '[]', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", [nuevo_id()]);
+}
+$r = fx_llamar('POST', '/api/x/boards/101/rules', 1, ['type' => 'boton_tablero', 'name' => 'Una más', 'trigger' => [],
+    'actions' => [['tipo' => 'crear_tarjeta', 'listId' => '290', 'nombre' => 'X']]]);
+igual([422, 'E_RULE_LIMIT'], [$r->status, $r->cuerpo['code'] ?? null], 'test_regla_limite_tablero_codigo: pasado el máximo, 422 con código propio');
+q('DELETE FROM x_regla WHERE board_id = 101');
 
 @array_map('unlink', glob("$DATOS_AU/*") ?: []);
 @rmdir($DATOS_AU);

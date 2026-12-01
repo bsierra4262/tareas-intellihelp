@@ -34,6 +34,14 @@ test('error de la API es ErrorApi con status y code', async () => {
   assert.equal(vencida, 0);
 });
 
+test('el 400 trae sus problems en ErrorApi; sin ellos queda []', async () => {
+  respuesta = { status: 400, cuerpo: { code: 'E_MISSING_OR_INVALID_PARAMS', message: 'x', problems: ['Invalid "name": Value is required.', 3] } };
+  await assert.rejects(pedir('POST', '/api/x/boards/1/rules', {}), (e) => e instanceof ErrorApi
+    && JSON.stringify(e.problems) === JSON.stringify(['Invalid "name": Value is required.']));
+  respuesta = { status: 422, cuerpo: { code: 'E_RULE_LIMIT', message: 'Too many rules in this board' } };
+  await assert.rejects(pedir('POST', '/api/x/boards/1/rules', {}), (e) => e.code === 'E_RULE_LIMIT' && Array.isArray(e.problems) && !e.problems.length);
+});
+
 test('401 avisa sesión vencida; otro 403 no', async () => {
   respuesta = { status: 401, cuerpo: { code: 'E_UNAUTHORIZED', message: 'Access token is missing' } };
   await assert.rejects(pedir('GET', '/api/projects'), ErrorApi);

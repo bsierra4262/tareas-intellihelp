@@ -14,7 +14,8 @@ require_once __DIR__ . '/motor.php';
 //    DELETE /api/x/rules/:id                   {item}                       editor
 //    POST   /api/x/rules/:id/run               {cardId?} -> {item: ruleRun} (sólo botones)  editor
 //    GET    /api/x/rules/:id/runs?limit=50     {items: ruleRun[]}           cualquiera que ve el tablero
-//  Quien edita una regla pasa a ser su creador: las acciones corren como él (nadie hace actuar a otro).
+//  Quien cambia disparador o acciones pasa a ser su creador: las acciones corren como él (nadie hace actuar a otro).
+//  Pausar, reactivar o renombrar no cambia de creador (salvo reactivar una cuyo creador ya no puede editar).
 //  Los cambios salen por /changes como xRuleUpdate / xRuleDelete (sólo emitir_cambio, nunca webhooks).
 // ============================================================
 
@@ -48,7 +49,7 @@ function api_x_regla_crear(array $params): never {
     ]);
     [$disp, $acc] = x_regla_validar($in['type'], $in['trigger'], $in['actions'], $boardId);
     if ((int)qv('SELECT COUNT(*) FROM x_regla WHERE board_id = ?', [$boardId]) >= X_REGLAS_MAX_POR_TABLERO) {
-        error_api(422, 'E_UNPROCESSABLE_ENTITY', 'Too many rules in this board');
+        error_api(422, 'E_RULE_LIMIT', 'Too many rules in this board');   // código propio: la interfaz lo distingue
     }
     $id = nuevo_id();
     q('INSERT INTO x_regla (id, board_id, tipo, nombre, disparador, acciones, activa, creador_user_id, created_at, updated_at)
@@ -69,16 +70,24 @@ function api_x_regla_actualizar(array $params): never {
         'actions' => ['tipo' => 'json'],
         'isActive' => ['tipo' => 'boolean'],
     ]);
-    $v = ['creador_user_id' => $u['id']];
+    $v = [];
     if (array_key_exists('name', $in)) { $v['nombre'] = trim($in['name']); }
     if (array_key_exists('trigger', $in) || array_key_exists('actions', $in)) {
+        $v['creador_user_id'] = $u['id'];   // quien cambia lo que hace la regla pasa a ser su responsable
         [$disp, $acc] = x_regla_validar((string)$regla['tipo'],
             $in['trigger'] ?? json_decode((string)$regla['disparador'], true),
             $in['actions'] ?? json_decode((string)$regla['acciones'], true), $boardId);
         $v['disparador'] = x_json($disp);
         $v['acciones'] = x_json($acc);
     }
-    if (array_key_exists('isActive', $in)) { $v['activa'] = (int)$in['isActive']; }
+    if (array_key_exists('isActive', $in)) {
+        $v['activa'] = (int)$in['isActive'];
+        // Pausar o renombrar no cambia de responsable. Reactivar una regla cuyo responsable ya no puede editar el
+        // tablero (la que se desactivó sola por eso) la adopta quien la reactiva: si no, volvería a fallar.
+        $creador = $regla['creador_user_id'] === null ? null : usuario_activo((string)$regla['creador_user_id']);
+        if ($in['isActive'] && ($creador === null || !puede_editar_board($creador, $boardId))) { $v['creador_user_id'] = $u['id']; }
+    }
+    if ($v === []) { x_regla_responder((string)$regla['id']); }
     $sets = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($v)));
     q("UPDATE x_regla SET $sets, updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [...array_values($v), $regla['id']]);
     x_regla_responder((string)$regla['id']);

@@ -8,7 +8,7 @@ import { pedir } from '../../nucleo/api.js';
 import { avisar } from '../../nucleo/avisos.js';
 import { abrirMenu } from '../../componentes/menu.js';
 import { mensajeError } from '../tablero/lista.js';
-import { reglasDe } from './reglas.js';
+import { reglasDe, textoDetalle } from './reglas.js';
 import { textoCorreComo } from './editor_regla.js';
 
 const enc = encodeURIComponent;
@@ -30,7 +30,7 @@ export async function correrBoton(store, regla, cardId = null) {
   try {
     const r = await pedir('POST', `/api/x/rules/${enc(regla.id)}/run`, cardId == null ? {} : { cardId });
     const corrida = r?.item ?? null;
-    const detalle = corrida?.detail ?? '';
+    const detalle = textoDetalle(corrida?.detail);
     if (corrida?.status === 'error') avisar(t('automatizacion.boton.fallo', { nombre, detalle }), { tipo: 'error', ms: 8000 });
     else if (corrida?.status === 'omitida') avisar(t('automatizacion.boton.omitido', { nombre, detalle }), { tipo: 'info', ms: 8000 });
     else avisar(t('automatizacion.boton.listo', { nombre }), { tipo: 'ok' });

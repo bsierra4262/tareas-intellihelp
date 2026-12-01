@@ -6,7 +6,7 @@
 // los cambios de otros llegan por /changes como xRuleUpdate / xRuleDelete. Escrituras: POST/PATCH/DELETE
 // /api/x/rules… (editor_regla.js y acá); historial: GET /api/x/rules/:id/runs?limit=50.
 import { h, icono } from '../../nucleo/dom.js';
-import { t } from '../../nucleo/i18n.js';
+import { t, plural } from '../../nucleo/i18n.js';
 import { pedir } from '../../nucleo/api.js';
 import { avisar } from '../../nucleo/avisos.js';
 import { navegar } from '../../nucleo/rutas.js';
@@ -20,6 +20,49 @@ const enc = encodeURIComponent;
 const valores = (estado, tipo) => (estado[tipo] ? [...estado[tipo].values()] : []);
 const ICONO_TIPO = { regla: 'zap', boton_tarjeta: 'square-check-big', boton_tablero: 'layout-dashboard', programado: 'calendar', vencimiento: 'clock' };
 const CORRIDAS = 50;
+/** Máximo de automatizaciones por tablero (X_REGLAS_MAX_POR_TABLERO del servidor). */
+export const MAX_REGLAS = 100;
+const ESTADOS_CORRIDA = new Set(['ok', 'error', 'omitida']);
+/** Textos fijos del servidor (en español, x/automatizacion/*.php) → clave de t(). */
+const DETALLES = {
+  'El creador de la regla ya no tiene permiso': 'creadorSinPermiso',
+  'La tarjeta ya no está en el tablero': 'tarjetaFuera',
+  'La tarjeta ya no existe': 'tarjetaNoExiste',
+  'La lista ya no está en el tablero': 'listaFuera',
+  'La lista no acepta tarjetas': 'listaNoAcepta',
+  'La etiqueta ya no está en el tablero': 'etiquetaFuera',
+  'El usuario no es miembro del tablero': 'usuarioFuera',
+  'El tablero no tiene archivo': 'sinArchivo',
+  'Cadena de automatizaciones demasiado larga': 'cadenaLarga',
+  'Error interno': 'interno',
+  'Acción desconocida': 'desconocida',
+};
+
+/**
+ * El `detail` de una corrida en el idioma de la interfaz: los textos conocidos del servidor se traducen (también
+ * dentro de "Acción N (tipo): …"); lo que no se conoce (p. ej. un "422 …" de la API) se muestra tal cual. Pura.
+ */
+export function textoDetalle(detalle, tr = t, pl = plural) {
+  const d = String(detalle ?? '').trim();
+  if (!d) return '';
+  if (Object.hasOwn(DETALLES, d)) return tr(`automatizacion.detalle.${DETALLES[d]}`);
+  let m = /^Límite de (\d+) ejecuciones por minuto en el tablero$/.exec(d);
+  if (m) return tr('automatizacion.detalle.limiteTablero', { n: Number(m[1]) });
+  m = /^Límite de (\d+) ejecuciones por minuto$/.exec(d);
+  if (m) return tr('automatizacion.detalle.limiteRegla', { n: Number(m[1]) });
+  m = /^(\d+) acci(?:ón|ones)$/.exec(d);
+  if (m) return pl('automatizacion.detalle.acciones', Number(m[1]));
+  m = /^Acción (\d+) \(([a-z_]+)\): (.*)$/s.exec(d);
+  if (m) {
+    const clave = `automatizacion.tipoAccion.${m[2]}`;
+    const accion = tr(clave);
+    return tr('automatizacion.detalle.accionFallo', { n: m[1], accion: accion === clave ? m[2] : accion, detalle: textoDetalle(m[3], tr, pl) });
+  }
+  return d;
+}
+
+/** Nombre del estado de una corrida; uno que no se conoce se muestra tal cual. */
+export const textoEstado = (status, tr = t) => (ESTADOS_CORRIDA.has(status) ? tr(`automatizacion.corrida.${status}`) : String(status ?? ''));
 
 /** Reglas del tablero (de un tipo, si se pide), en el orden en que se crearon. Pura. */
 export function reglasDe(estado, boardId, tipo = null) {
@@ -130,8 +173,9 @@ export function abrirAutomatizacion({ store, boardId, caps, tipo = 'regla' }) {
   function vistaLista() {
     const c = caps();
     const reglas = reglasDe(store.estado, id, pestana);
-    const nueva = c.editar ? h('button', { type: 'button', class: 'boton boton--primario automatizacion__nueva', onClick: () => editar(null) },
-      icono('plus'), t(`automatizacion.nueva.${pestana}`)) : null;
+    const lleno = reglasDe(store.estado, id).length >= MAX_REGLAS;   // el máximo es por tablero, de todos los tipos
+    const nueva = c.editar ? h('button', { type: 'button', class: 'boton boton--primario automatizacion__nueva', onClick: () => editar(null),
+      disabled: lleno, 'aria-describedby': lleno ? 'automatizacion-lleno' : null }, icono('plus'), t(`automatizacion.nueva.${pestana}`)) : null;
     if (nueva) nueva.dataset.foco = 'nueva';
     const estadoTexto = carga.cargando && !reglas.length ? t('automatizacion.cargando')
       : carga.error ? t('automatizacion.errorCarga') : !reglas.length ? t('automatizacion.vacio') : '';
@@ -139,6 +183,7 @@ export function abrirAutomatizacion({ store, boardId, caps, tipo = 'regla' }) {
       h('div', { class: 'automatizacion__intro' },
         h('p', { class: 'automatizacion__ayuda' }, t(`automatizacion.ayuda.${pestana}`)), nueva),
       !c.editar ? h('p', { class: 'automatizacion__lectura', role: 'note' }, icono('eye'), t('automatizacion.soloLectura')) : null,
+      c.editar && lleno ? h('p', { class: 'automatizacion__lectura', id: 'automatizacion-lleno', role: 'note' }, icono('info'), t('regla.error.limite')) : null,
       h('p', { class: ['archivo__estado', !estadoTexto && 'solo-lectores'], role: 'status' }, estadoTexto),
       carga.error ? h('button', { type: 'button', class: 'boton', onClick: () => recargar() }, t('accion.reintentar')) : null,
       reglas.length ? h('ul', { class: 'automatizacion__lista', role: 'list' }, reglas.map(filaRegla)) : null,
@@ -233,10 +278,10 @@ export function abrirAutomatizacion({ store, boardId, caps, tipo = 'regla' }) {
         } }, card.name)
         : h('span', { class: 'automatizacion__meta' }, t('automatizacion.corrida.tarjetaFuera'));
     return h('li', { class: ['automatizacion__corrida', `automatizacion__corrida--${c.status}`] },
-      h('span', { class: 'automatizacion__corrida-estado' }, icono(ic), t(`automatizacion.corrida.${c.status}`) ?? c.status),
+      h('span', { class: 'automatizacion__corrida-estado' }, icono(ic), textoEstado(c.status)),
       h('div', { class: 'automatizacion__corrida-datos' },
         tarjeta,
-        c.detail ? h('span', { class: 'automatizacion__corrida-detalle' }, c.detail) : null),
+        c.detail ? h('span', { class: 'automatizacion__corrida-detalle', title: c.detail }, textoDetalle(c.detail)) : null),
       h('time', { class: 'automatizacion__meta', dateTime: c.createdAt, title: formatearFecha(c.createdAt, 'larga') }, formatearFecha(c.createdAt, 'relativa')));
   }
 

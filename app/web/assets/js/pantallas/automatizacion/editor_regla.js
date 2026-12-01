@@ -112,6 +112,8 @@ export function reglaValida(regla) {
   const acciones = Array.isArray(regla?.actions) ? regla.actions : [];
   if (vacio(regla?.name)) err('sinNombre');
   if (tipo === 'regla' && !Object.hasOwn(EVENTOS, d.evento ?? '')) err('sinEvento');
+  // Como x_texto del servidor: el filtro opcional, si está, no puede ser sólo espacios ni pasar de 200.
+  if (tipo === 'regla' && d.contiene != null && (vacio(d.contiene) || d.contiene.length > 200)) err('contiene');
   if (tipo === 'programado') {
     if (!HORA.test(String(d.hora ?? ''))) err('hora');
     if (d.frecuencia === 'semanal' && (!Array.isArray(d.dias) || !d.dias.length || d.dias.some((x) => !entero(x, 1, 7)))) err('sinDias');
@@ -133,7 +135,10 @@ export function reglaValida(regla) {
       case 'agregar_etiqueta': case 'quitar_etiqueta': if (vacio(a.labelId)) err('faltaEtiqueta'); break;
       case 'agregar_miembro': case 'quitar_miembro': if (vacio(a.userId)) err('faltaMiembro'); break;
       case 'comentar': if (vacio(a.texto)) err('faltaTexto'); break;
-      case 'agregar_checklist': if (vacio(a.nombre)) err('faltaNombre'); break;
+      case 'agregar_checklist':
+        if (vacio(a.nombre)) err('faltaNombre');
+        if ((a.items ?? []).some((x) => String(x).length > 1024)) err('itemLargo');
+        break;
       case 'crear_tarjeta':
         if (vacio(a.listId)) err('faltaLista');
         if (vacio(a.nombre)) err('faltaNombre');
@@ -157,6 +162,21 @@ export function textoCorreComo(regla, estado, tr = t) {
   const u = estado?.users?.get(String(regla.creatorUserId));
   const nombre = regla.creatorUserName || u?.name || u?.username;
   return nombre ? tr('automatizacion.correComo', { nombre }) : null;
+}
+
+/**
+ * Un problema del 400 del servidor ('Invalid "actions[1].listId": List not found in this board.') con la parte de la
+ * regla en palabras de la interfaz ("Acción 2 · listId: List not found in this board."). Pura.
+ */
+export function problemaLegible(problema, tr = t) {
+  const m = /^Invalid "([^"]+)":\s*(.*)$/.exec(String(problema));
+  if (!m) return String(problema);
+  const [, donde, que] = m;
+  const accion = /^actions\[(\d+)\](?:\.(.+))?$/.exec(donde);
+  if (accion) return [tr('automatizacion.editor.accionN', { n: Number(accion[1]) + 1 }), accion[2], que].filter(Boolean).join(' · ');
+  const disp = /^trigger(?:\.(.+))?$/.exec(donde);
+  if (disp) return [tr('automatizacion.editor.cuando'), disp[1], que].filter(Boolean).join(' · ');
+  return `${donde} · ${que}`;
 }
 
 // ---------- la frase ----------
@@ -496,10 +516,13 @@ export function crearEditorRegla({ store, boardId, regla = null, tipo = regla?.t
       x.dataset.foco = clave;
       return x;
     };
-    return h('li', { class: 'editor-regla__accion', 'aria-label': ed('accionN', { n }) },
+    const idN = `${pref}-a${i}-n`;
+    const idNombre = `${pref}-a${i}-nombre`;
+    return h('li', { class: 'editor-regla__accion', role: 'group', 'aria-labelledby': `${idN} ${idNombre}` },
       h('div', { class: 'editor-regla__accion-cabeza' },
         h('span', { class: 'editor-regla__numero-accion', 'aria-hidden': 'true' }, String(n)),
-        h('strong', { class: 'editor-regla__accion-nombre' }, t(`automatizacion.tipoAccion.${a.tipo}`)),
+        h('span', { class: 'solo-lectores', id: idN }, ed('accionN', { n })),
+        h('strong', { class: 'editor-regla__accion-nombre', id: idNombre }, t(`automatizacion.tipoAccion.${a.tipo}`)),
         h('span', { class: 'editor-regla__accion-botones' },
           boton(ed('subir', { n }), 'arrow-up', () => mover(-1), `a${i}-subir`, i === 0),
           boton(ed('bajar', { n }), 'arrow-down', () => mover(1), `a${i}-bajar`, i === total - 1),
@@ -582,9 +605,12 @@ export function crearEditorRegla({ store, boardId, regla = null, tipo = regla?.t
       alGuardar?.(r?.item ?? null);
     } catch (e) {
       console.error(e);
-      const clave = e?.status === 400 ? 'regla.error.servidor' : e?.status === 422 && /too many/i.test(e?.message ?? '') ? 'regla.error.limite' : null;
+      const clave = e?.code === 'E_RULE_LIMIT' ? 'regla.error.limite' : e?.status === 400 ? 'regla.error.servidor' : null;
+      const problemas = e?.status === 400 ? (e.problems ?? []).map(problemaLegible) : [];
       errores.hidden = false;
-      errores.replaceChildren(h('p', { class: 'editor-regla__errores-titulo' }, icono('circle-alert'), clave ? t(clave) : mensajeError(e)));
+      errores.replaceChildren(h('p', { class: 'editor-regla__errores-titulo' }, icono('circle-alert'), clave ? t(clave) : mensajeError(e)),
+        problemas.length ? h('p', {}, t('regla.error.campos')) : null,
+        problemas.length ? h('ul', {}, problemas.map((p) => h('li', {}, p))) : null);
       errores.focus();
     } finally {
       guardando = false;

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
 import { iniciarIdioma, t } from '../../app/web/assets/js/nucleo/i18n.js';
-import { fraseRegla, reglaValida, accionesPermitidas, reglaNueva, limpiarRegla, textoCorreComo } from '../../app/web/assets/js/pantallas/automatizacion/editor_regla.js';
-import { reglasDe } from '../../app/web/assets/js/pantallas/automatizacion/reglas.js';
+import { fraseRegla, reglaValida, accionesPermitidas, reglaNueva, limpiarRegla, textoCorreComo, problemaLegible } from '../../app/web/assets/js/pantallas/automatizacion/editor_regla.js';
+import { reglasDe, textoDetalle, textoEstado } from '../../app/web/assets/js/pantallas/automatizacion/reglas.js';
 import { botonesActivos } from '../../app/web/assets/js/pantallas/automatizacion/botones.js';
 
 function estado() {
@@ -139,4 +139,40 @@ test('textoCorreComo, reglasDe y botonesActivos', () => {
     r('5', 'boton_tarjeta', true, '2026-11-30T10:00:04.000Z', '11')] }, 'xRules');
   assert.deepEqual(reglasDe(s.estado, '10').map((x) => x.id), ['1', '2', '3', '4']);
   assert.deepEqual(botonesActivos(s.estado, '10', 'boton_tarjeta').map((x) => x.id), ['1', '3']);
+});
+
+test('reglaValida: «que diga» sólo espacios o largo, e ítems de checklist de más de 1024 (como x_texto del servidor)', () => {
+  const base = { type: 'regla', name: 'R', actions: [{ tipo: 'archivar' }] };
+  assert.deepEqual(reglaValida({ ...base, trigger: { evento: 'comentario', contiene: '   ' } }), ['regla.error.contiene']);
+  assert.deepEqual(reglaValida({ ...base, trigger: { evento: 'comentario', contiene: 'x'.repeat(201) } }), ['regla.error.contiene']);
+  assert.deepEqual(reglaValida({ ...base, trigger: { evento: 'comentario', contiene: 'urgente' } }), []);
+  assert.deepEqual(reglaValida(limpiarRegla({ ...base, trigger: { evento: 'comentario', contiene: '  ' } })), ['regla.error.contiene']);
+  assert.deepEqual(reglaValida({ ...base, trigger: { evento: 'tarjeta_movida' },
+    actions: [{ tipo: 'agregar_checklist', nombre: 'QA', items: ['ok', 'y'.repeat(1025)] }] }), ['regla.error.itemLargo']);
+});
+
+test('problemaLegible: el campo del 400 en palabras de la interfaz', () => {
+  iniciarIdioma('es');
+  assert.equal(problemaLegible('Invalid "actions[1].listId": List not found in this board.'), 'Acción 2 · listId · List not found in this board.');
+  assert.equal(problemaLegible('Invalid "trigger.labelId": Label not found in this board.'), 'Cuando… · labelId · Label not found in this board.');
+  assert.equal(problemaLegible('Invalid "actions": At least one action is required.'), 'actions · At least one action is required.');
+  assert.equal(problemaLegible('raro'), 'raro');
+});
+
+test('textoDetalle y textoEstado: los textos del servidor se traducen; lo desconocido queda tal cual', () => {
+  iniciarIdioma('en');
+  assert.equal(textoDetalle('La lista ya no está en el tablero'), 'The list is no longer on the board.');
+  assert.equal(textoDetalle('Acción 2 (mover): La lista ya no está en el tablero'), 'Action 2 (Move the card): The list is no longer on the board.');
+  assert.equal(textoDetalle('Acción 1 (comentar): 403 Not enough rights'), 'Action 1 (Comment): 403 Not enough rights');
+  assert.equal(textoDetalle('Límite de 30 ejecuciones por minuto'), 'It hit the limit of 30 runs per minute.');
+  assert.equal(textoDetalle('Límite de 300 ejecuciones por minuto en el tablero'), 'The board hit the limit of 300 runs per minute.');
+  assert.equal(textoDetalle('1 acción'), '1 action done.');
+  assert.equal(textoDetalle('3 acciones'), '3 actions done.');
+  assert.equal(textoDetalle('Algo nuevo del servidor'), 'Algo nuevo del servidor');
+  assert.equal(textoDetalle(null), '');
+  assert.equal(textoEstado('error'), 'Error');
+  assert.equal(textoEstado('omitida'), 'Skipped');
+  assert.equal(textoEstado('rara'), 'rara');
+  iniciarIdioma('es');
+  assert.equal(textoDetalle('El creador de la regla ya no tiene permiso'), 'Quien es responsable de la regla ya no puede editar el tablero.');
 });

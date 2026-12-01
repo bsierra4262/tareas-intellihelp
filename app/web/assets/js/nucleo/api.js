@@ -7,11 +7,13 @@
 const MENSAJE_CSRF = 'CSRF token missing or invalid';
 
 export class ErrorApi extends Error {
-  constructor(message, status, code = null) {
+  /** `problems`: los del 400 E_MISSING_OR_INVALID_PARAMS (qué campo falló), si vinieron; si no, []. */
+  constructor(message, status, code = null, problems = []) {
     super(message);
     this.name = 'ErrorApi';
     this.status = status;
     this.code = code;
+    this.problems = problems;
   }
 }
 
@@ -52,7 +54,8 @@ function resolver(status, texto) {
     sesionAvisada = true;
     try { config.alNoAutorizado?.(); } catch (e) { console.error(e); }
   }
-  throw new ErrorApi(cuerpo?.message || `HTTP ${status}`, status, cuerpo?.code ?? null);
+  const problemas = Array.isArray(cuerpo?.problems) ? cuerpo.problems.filter((p) => typeof p === 'string') : [];
+  throw new ErrorApi(cuerpo?.message || `HTTP ${status}`, status, cuerpo?.code ?? null, problemas);
 }
 
 /** Pide `ruta` a la API y devuelve el JSON. `senal` (AbortSignal) cancela; el AbortError se propaga tal cual. */
