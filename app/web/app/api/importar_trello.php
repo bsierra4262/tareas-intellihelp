@@ -19,7 +19,7 @@ require_once __DIR__ . '/../archivos.php';
 //  - Nada se baja de internet: los adjuntos de Trello sólo se guardan como enlaces http(s); el resto se descarta.
 //  - Textos sin caracteres de control (ni de dirección bidi) y cortados a los largos de la API.
 //  - Nunca se crean usuarios ni membresías: un miembro de Trello sólo se asocia a un usuario activo que ya existe
-//    (por email o username) Y ya es miembro del tablero nuevo; si no, se omite. Los comentarios quedan a nombre de
+//    (por email o username) Y ya es miembro del tablero nuevo (hoy: sólo quien importa); si no, se omite. Los comentarios quedan a nombre de
 //    quien importa, con el autor original anotado al pie.
 // ============================================================
 
@@ -32,7 +32,11 @@ const TRELLO_MAX_CHECKLISTS = 10000;
 const TRELLO_MAX_ITEMS = 50000;
 const TRELLO_MAX_COMENTARIOS = 20000;
 const TRELLO_MAX_ADJUNTOS = 20000;
-const TRELLO_MAX_ENTIDADES = 60000;
+const TRELLO_MAX_MIEMBROS = 1000;
+const TRELLO_MAX_REFERENCIAS_TARJETA = 200;   // idLabels + idMembers de una tarjeta
+const TRELLO_MAX_ENTIDADES = 60000;            // todo lo anterior + las referencias (etiquetas y miembros de tarjetas)
+/** Bytes de memoria que pide json_decode por byte de JSON (estimación holgada, para no pasar memory_limit). */
+const TRELLO_FACTOR_MEMORIA = 20;
 
 /** Color de etiqueta de Trello (sin _dark/_light) => color de la paleta de Planka. Desconocido o sin color: muddy-grey. */
 const TRELLO_COLORES = ['green' => 'fresh-salad', 'yellow' => 'egg-yellow', 'orange' => 'pumpkin-orange', 'red' => 'berry-red',
@@ -72,6 +76,9 @@ function trello_leer(array $subida): array {
     $texto = file_get_contents($subida['tmp'], false, null, 0, TRELLO_MAX_BYTES + 1);
     if ($texto === false) { trello_invalido(); }
     if (strlen($texto) > TRELLO_MAX_BYTES) { trello_excede(); }
+    // Antes de decodificar: si el árbol de PHP no entra en memory_limit, mejor un 422 que un fatal.
+    $limite = ini_a_bytes((string)ini_get('memory_limit'));
+    if ($limite > 0 && memory_get_usage() + strlen($texto) * TRELLO_FACTOR_MEMORIA > $limite) { trello_excede(); }
     try {
         $t = json_decode($texto, true, TRELLO_MAX_PROFUNDIDAD, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
     } catch (JsonException) {
@@ -91,11 +98,17 @@ function trello_leer(array $subida): array {
     $items = 0;
     foreach ($d['checklists'] as $k) { $items += is_array($k['checkItems'] ?? null) ? count($k['checkItems']) : 0; }
     $adjuntos = 0;
-    foreach ($d['cards'] as $c) { $adjuntos += is_array($c['attachments'] ?? null) ? count($c['attachments']) : 0; }
+    $referencias = 0;
+    foreach ($d['cards'] as $c) {
+        $adjuntos += is_array($c['attachments'] ?? null) ? count($c['attachments']) : 0;
+        $deTarjeta = (is_array($c['idLabels'] ?? null) ? count($c['idLabels']) : 0) + (is_array($c['idMembers'] ?? null) ? count($c['idMembers']) : 0);
+        if ($deTarjeta > TRELLO_MAX_REFERENCIAS_TARJETA) { trello_excede(); }
+        $referencias += $deTarjeta;
+    }
     $topes = [[count($d['lists']), TRELLO_MAX_LISTAS], [count($d['labels']), TRELLO_MAX_ETIQUETAS], [count($d['cards']), TRELLO_MAX_TARJETAS],
         [count($d['checklists']), TRELLO_MAX_CHECKLISTS], [$items, TRELLO_MAX_ITEMS], [count($d['comments']), TRELLO_MAX_COMENTARIOS],
-        [$adjuntos, TRELLO_MAX_ADJUNTOS]];
-    $total = 0;
+        [$adjuntos, TRELLO_MAX_ADJUNTOS], [count($d['members']), TRELLO_MAX_MIEMBROS]];
+    $total = $referencias;
     foreach ($topes as [$n, $max]) {
         if ($n > $max) { trello_excede(); }
         $total += $n;
@@ -142,19 +155,17 @@ function trello_importar(array $t, string $boardId, string $archivoId, array $u)
     $uid = (string)$u['id'];
     $ahora = (string)qv('SELECT UTC_TIMESTAMP(3)');
 
-    // Miembros de Trello -> usuarios activos existentes que ya son miembros del tablero (hoy, sólo quien importa).
-    $delTablero = array_flip(array_map('strval', q('SELECT user_id FROM board_membership WHERE board_id = ?', [$boardId])->fetchAll(PDO::FETCH_COLUMN)));
+    // Miembros de Trello -> sólo quien importa (el único miembro del tablero nuevo; no se crean membresías), si su
+    // email o username coincide. Sin consultas por miembro.
+    $propios = array_map('mb_strtolower', array_filter([(string)($u['email'] ?? ''), (string)($u['username'] ?? '')], fn($x) => $x !== ''));
     $miembros = [];
     $autores = [];
     foreach ($t['members'] as $m) {
         $mid = (string)$m['id'];
         $autores[$mid] = $m;
-        $email = is_string($m['email'] ?? null) ? $m['email'] : null;
-        $usuario = is_string($m['username'] ?? null) ? $m['username'] : null;
-        if ($email === null && $usuario === null) { continue; }
-        $f = q1('SELECT id FROM user_account WHERE is_deactivated = 0 AND (LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)) ORDER BY id LIMIT 1',
-            [$email ?? '', $usuario ?? '']);
-        if ($f !== null && isset($delTablero[(string)$f['id']])) { $miembros[$mid] = (string)$f['id']; }
+        foreach (['email', 'username'] as $campo) {
+            if (is_string($m[$campo] ?? null) && in_array(mb_strtolower($m[$campo]), $propios, true)) { $miembros[$mid] = $uid; }
+        }
     }
 
     $etiquetas = [];

@@ -126,6 +126,16 @@ igual("'@a", x_csv_celda_segura('@a'), 'test_export_csv_formula: @');
 igual("'\tx", x_csv_celda_segura("\tx"), 'test_export_csv_formula: tab');
 igual("'\rx", x_csv_celda_segura("\rx"), 'test_export_csv_formula: CR');
 igual('normal', x_csv_celda_segura('normal'), 'test_export_csv_formula: texto común sin tocar');
+igual("'  =1+1", x_csv_celda_segura('  =1+1'), 'test_export_csv_formula: = después de espacios');
+igual("'
+@SUM(A1)", x_csv_celda_segura("
+@SUM(A1)"), 'test_export_csv_formula: @ después de un salto');
+igual("'＝HYPERLINK(1)", x_csv_celda_segura('＝HYPERLINK(1)'), 'test_export_csv_formula: ＝ de ancho completo');
+igual("'＋1", x_csv_celda_segura('＋1'), 'test_export_csv_formula: ＋ de ancho completo');
+igual("'－1", x_csv_celda_segura('－1'), 'test_export_csv_formula: － de ancho completo');
+igual("'＠a", x_csv_celda_segura('＠a'), 'test_export_csv_formula: ＠ de ancho completo');
+igual('  hola', x_csv_celda_segura('  hola'), 'test_export_csv_formula: espacios con texto común sin tocar');
+igual('Ácido', x_csv_celda_segura('Ácido'), 'test_export_csv_formula: multibyte común sin tocar');
 
 // ---- test_export_sin_acceso ----
 $r = fx_llamar('GET', '/api/x/boards/100/export?format=json', 4);
@@ -220,6 +230,22 @@ $muchas = ['lists' => [['id' => 'L', 'name' => 'L', 'pos' => 1]], 'cards' => []]
 for ($i = 0; $i <= TRELLO_MAX_TARJETAS; $i++) { $muchas['cards'][] = ['id' => "c$i", 'name' => 'x', 'idList' => 'L', 'pos' => $i]; }
 $r = fx_llamar('POST', '/api/projects/10/boards', 1, ['name' => 'Malo', 'position' => 65536, 'importType' => 'trello'], $archivoTrello(json_encode($muchas)));
 igual([422, 'Import file exceeds limits'], [$r->status ?? null, $r->cuerpo['message'] ?? null], 'test_importar_invalido: más tarjetas que el tope 422');
+// Más miembros que el tope, demasiadas referencias en una tarjeta y referencias que suman más que el total.
+$conMiembros = ['lists' => [['id' => 'L', 'name' => 'L', 'pos' => 1]], 'cards' => [], 'members' => []];
+for ($i = 0; $i <= TRELLO_MAX_MIEMBROS; $i++) { $conMiembros['members'][] = ['id' => "m$i", 'username' => "m$i"]; }
+$r = fx_llamar('POST', '/api/projects/10/boards', 1, ['name' => 'Malo', 'position' => 65536, 'importType' => 'trello'], $archivoTrello(json_encode($conMiembros)));
+igual([422, 'Import file exceeds limits'], [$r->status ?? null, $r->cuerpo['message'] ?? null], 'test_importar_invalido: más miembros que el tope 422');
+$unaTarjeta = ['lists' => [['id' => 'L', 'name' => 'L', 'pos' => 1]],
+    'cards' => [['id' => 'c', 'name' => 'x', 'idList' => 'L', 'idLabels' => array_fill(0, TRELLO_MAX_REFERENCIAS_TARJETA + 1, 'l1')]]];
+$r = fx_llamar('POST', '/api/projects/10/boards', 1, ['name' => 'Malo', 'position' => 65536, 'importType' => 'trello'], $archivoTrello(json_encode($unaTarjeta)));
+igual([422, 'Import file exceeds limits'], [$r->status ?? null, $r->cuerpo['message'] ?? null], 'test_importar_invalido: demasiadas etiquetas en una tarjeta 422');
+$refs = ['lists' => [['id' => 'L', 'name' => 'L', 'pos' => 1]], 'cards' => []];
+$porTarjeta = TRELLO_MAX_REFERENCIAS_TARJETA;
+for ($i = 0; $i <= intdiv(TRELLO_MAX_ENTIDADES, $porTarjeta); $i++) {
+    $refs['cards'][] = ['id' => "c$i", 'name' => 'x', 'idList' => 'L', 'idMembers' => array_fill(0, $porTarjeta, 'm')];
+}
+$r = fx_llamar('POST', '/api/projects/10/boards', 1, ['name' => 'Malo', 'position' => 65536, 'importType' => 'trello'], $archivoTrello(json_encode($refs)));
+igual([422, 'Import file exceeds limits'], [$r->status ?? null, $r->cuerpo['message'] ?? null], 'test_importar_invalido: las referencias cuentan para el total 422');
 // Archivo más grande que el límite de importación.
 $r = fx_llamar('POST', '/api/projects/10/boards', 1, ['name' => 'Malo', 'position' => 65536, 'importType' => 'trello'],
     $archivoTrello('{"lists":[],"cards":[],"relleno":"' . str_repeat('a', TRELLO_MAX_BYTES) . '"}'));
