@@ -371,6 +371,18 @@ igual(0, $bcVivas(60), 'test_backchannel: cierra todas las sesiones del usuario 
 igual(1, $bcVivas(61), 'test_backchannel: las de otro usuario siguen');
 igual(200, $bcLlamar($bcToken(['aud' => ['x', 'tareas']]))->status, 'test_backchannel: aud como lista con el client_id vale');
 igual(200, $bcLlamar($bcToken(['sub' => 'sub-que-no-existe']))->status, 'test_backchannel: sub sin usuario da 200 sin cerrar nada');
+// App subida antes que la migración 007 (sin x_push): el logout igual cierra las sesiones y da 200 (no 500).
+$t4 = iniciar_sesion(['id' => 60], false);
+q('RENAME TABLE x_push TO x_push_aparte');
+$logAntes = ini_set('error_log', sys_get_temp_dir() . '/oidc_test_bc_' . getmypid() . '.log');
+try {
+    $r = $bcLlamar($bcToken());
+} finally {
+    ini_set('error_log', (string)$logAntes);
+    q('RENAME TABLE x_push_aparte TO x_push');
+}
+igual(200, $r->status, 'test_backchannel_sin_x_push: sin la tabla de push, el logout da 200');
+igual(0, $bcVivas(60), 'test_backchannel_sin_x_push: y cierra las sesiones igual');
 for ($i = 0; $i < AUTH_MAX_FALLAS; $i++) { registrar_falla('6.6.6.6'); }
 igual(429, $bcLlamar($bcToken())->status, 'test_backchannel: IP con demasiadas fallas da 429');
 q('DELETE FROM api_falla');
