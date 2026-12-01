@@ -54,15 +54,21 @@ function x_usuarios_de_carpeta(string $carpetaId): array {
 function x_avisar_ubicacion(string $proyectoId, ?string $carpetaId): void {
     try {
         $alcance = ['boards' => [], 'project' => $proyectoId, 'users' => x_usuarios_del_proyecto($proyectoId)];
+        $fila = $carpetaId === null ? null : q1('SELECT * FROM x_carpeta WHERE id = ?', [$carpetaId]);
     } catch (Throwable $e) {
         error_log('x_avisar_ubicacion: ' . $e->getMessage());
         return;
     }
     if ($carpetaId === null) {
         emitir_cambio('xProjectFolderDelete', ['item' => ['id' => $proyectoId]], $alcance);
-    } else {
-        emitir_cambio('xProjectFolderUpdate', ['item' => ['id' => $proyectoId, 'projectId' => $proyectoId, 'folderId' => $carpetaId]], $alcance);
+        return;
     }
+    // Con la carpeta: quien ve el proyecto pero todavía no veía la carpeta (p. ej. su primer proyecto de "Tareas ITHOS")
+    // la recibe acá y no tiene que esperar a recargar.
+    emitir_cambio('xProjectFolderUpdate', [
+        'item' => ['id' => $proyectoId, 'projectId' => $proyectoId, 'folderId' => $carpetaId],
+        'included' => ['xFolders' => $fila === null ? [] : [x_presentar_carpeta($fila)]],
+    ], $alcance);
 }
 
 /** 403 si no administra carpetas. */
@@ -174,9 +180,19 @@ function api_x_proyecto_carpeta(array $params): never {
 /**
  * Proyecto nuevo (POST /api/projects): si el proyecto anterior más reciente del mismo creador está en una carpeta,
  * el nuevo va a esa carpeta. "Creador" = el primer manager del proyecto (Planka no guarda quién lo creó, y el que lo
- * crea queda de manager antes que nadie). Llamar dentro de la transacción del alta; devuelve la carpeta o null.
+ * crea queda de manager antes que nadie). Llamar DESPUÉS del commit del alta: nunca tira (error_log y null), así una
+ * falla acá (p. ej. la app subida antes que la migración 009) no rompe ni deshace la creación. Devuelve la carpeta o null.
  */
 function x_carpeta_ubicar_nuevo(string $proyectoId, string $creadorId): ?string {
+    try {
+        return x_carpeta_ubicar_nuevo_o_tirar($proyectoId, $creadorId);
+    } catch (Throwable $e) {
+        error_log('x_carpeta_ubicar_nuevo: ' . $e->getMessage());
+        return null;
+    }
+}
+
+function x_carpeta_ubicar_nuevo_o_tirar(string $proyectoId, string $creadorId): ?string {
     $carpeta = qv('SELECT cp.carpeta_id FROM project p
         JOIN project_manager pm ON pm.project_id = p.id
             AND pm.id = (SELECT MIN(pm2.id) FROM project_manager pm2 WHERE pm2.project_id = p.id)

@@ -22,7 +22,7 @@ import { montarShell } from './pantallas/shell.js';
 import { montarCampana, cargarNotificaciones } from './pantallas/notificaciones.js';
 import { aplicarFondosTableros } from './pantallas/tablero/fondos.js';
 import { iniciarSondeo } from './nucleo/cambios.js';
-import { aplicarBase } from './nucleo/base.js';
+import { aplicarBase, vigilarCarpetas } from './nucleo/base.js';
 import { borrarBorradoresDe } from './nucleo/borradores.js';
 import { CLAVES_FILTRO } from './nucleo/filtros.js';
 import { registrarServiceWorker, hayVersionNueva, avisarFallaDeCarga } from './pwa/registro.js';
@@ -153,6 +153,7 @@ function registrarCreadores() {
   }
 }
 
+let vigiaCarpetas = null; // vigilarCarpetas (nucleo/base.js), una sola vez por pestaña
 let basePedida = null; // la carga en curso: dos pedidos juntos (arranque + cursor) comparten la misma
 
 /**
@@ -184,6 +185,8 @@ async function traerBase(silenciosa) {
       aplicarFondosTableros(store, fondos);
     });
     fijarCarga('listo');
+    // Desde la primera carga: un proyecto que aparece después (me sumaron a un tablero) puede estar en una carpeta.
+    vigiaCarpetas ??= vigilarCarpetas({ store, pedir });
   } catch (e) {
     console.error(e);
     // Una recarga silenciosa que falla deja lo que ya se veía.

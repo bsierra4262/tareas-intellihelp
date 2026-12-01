@@ -17,8 +17,8 @@ import { abrirMenu } from '../componentes/menu.js';
 import { abrirModal } from '../componentes/modal.js';
 import { confirmar } from '../componentes/confirmar.js';
 import {
-  agruparLateral, plegadoPorDefecto, estaPlegado, leerPliegues, guardarPliegues, posicionAlMover, puedeMoverProyecto,
-  administraCarpetas,
+  agruparLateral, plegadoPorDefecto, estaPlegado, leerPliegues, guardarPliegues, cambiosAlMover, puedeMoverProyecto,
+  administraCarpetas, podarPliegues,
 } from '../nucleo/carpetas.js';
 import { avatar } from '../componentes/avatar.js';
 import { montarDesplegable } from './buscar_barra.js';
@@ -328,6 +328,11 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
     }
   }
 
+  /** Guarda las posiciones de cambiosAlMover (una, o varias si hubo que renumerar por empates). */
+  async function moverCarpeta(cambios) {
+    for (const { id, position } of cambios) await guardarCarpeta(id, { position });
+  }
+
   async function renombrarCarpeta(carpeta) {
     const nombre = await pedirNombreCarpeta({ titulo: t('carpetas.renombrarTitulo'), valor: carpeta.name, aceptar: t('carpetas.guardar') });
     if (nombre && nombre !== carpeta.name) await guardarCarpeta(carpeta.id, { name: nombre });
@@ -366,12 +371,12 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
 
   function menuCarpeta(ancla, carpeta) {
     const lista = carpetasOrdenadas();
-    const arriba = posicionAlMover(lista, carpeta.id, -1);
-    const abajo = posicionAlMover(lista, carpeta.id, 1);
+    const arriba = cambiosAlMover(lista, carpeta.id, -1);
+    const abajo = cambiosAlMover(lista, carpeta.id, 1);
     abrirMenu(ancla, [
       { texto: t('carpetas.renombrar'), icono: 'pencil', accion: () => renombrarCarpeta(carpeta) },
-      { texto: t('carpetas.subir'), icono: 'arrow-up', deshabilitado: arriba === null, accion: () => guardarCarpeta(carpeta.id, { position: arriba }) },
-      { texto: t('carpetas.bajar'), icono: 'arrow-down', deshabilitado: abajo === null, accion: () => guardarCarpeta(carpeta.id, { position: abajo }) },
+      { texto: t('carpetas.subir'), icono: 'arrow-up', deshabilitado: !arriba.length, accion: () => moverCarpeta(arriba) },
+      { texto: t('carpetas.bajar'), icono: 'arrow-down', deshabilitado: !abajo.length, accion: () => moverCarpeta(abajo) },
       { tipo: 'separador' },
       { texto: t('carpetas.borrar'), icono: 'trash-2', peligro: true, accion: () => borrarCarpeta(carpeta) },
     ], { etiqueta: t('carpetas.acciones', { nombre: carpeta.name }) });
@@ -404,7 +409,8 @@ export function montarShell(raiz, { store, usuario, csrf, version, alCambiarIdio
 
   /** Pliega o despliega un bloque y lo recuerda en este navegador. */
   function alternarPliegue(clave, plegadoAhora) {
-    pliegues = { ...pliegues, [clave]: !plegadoAhora };
+    pliegues = podarPliegues({ ...pliegues, [clave]: !plegadoAhora }, store.estado.xFolders?.keys() ?? [],
+      store.estado.projects?.keys() ?? []);
     guardarPliegues(pliegues);
     pintarLateral(true);
   }

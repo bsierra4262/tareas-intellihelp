@@ -657,3 +657,12 @@ test('carpetas del lateral: xFolder* y xProjectFolder* (indexada por projectId) 
   assert.equal(store.estado.xFolders.size, 0);
   assert.deepEqual([...store.estado.xProjectFolders.keys()], ['10']); // huérfana: agruparLateral la deja suelta
 });
+
+test('xProjectFolderUpdate con included.xFolders: la carpeta que no tenía llega con la ubicación', () => {
+  const store = crearStore();
+  aplicarCambios(store, normalizarCambios({ cursor: '1', items: [{ id: '1', event: 'xProjectFolderUpdate', data: {
+    item: { id: '10', projectId: '10', folderId: '7' }, included: { xFolders: [{ id: '7', name: 'Tareas ITHOS', position: 1 }] },
+  } }] }).cambios);
+  assert.deepEqual(store.estado.xFolders.get('7'), { id: '7', name: 'Tareas ITHOS', position: 1 });
+  assert.equal(store.estado.xProjectFolders.get('10').folderId, '7');
+});

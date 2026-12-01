@@ -187,3 +187,30 @@ fx_llamar('PUT', '/api/x/projects/14/folder', 3, ['folderId' => $carpeta['id']])
 $r = fx_llamar('POST', '/api/projects', 5, ['type' => 'private', 'name' => 'Segundo de 5']);
 igual(0, $cuenta('x_carpeta_proyecto', 'project_id = ?', [$r->cuerpo['item']['id'] ?? '']),
     'test_x_carpetas_auto_ubicacion: un proyecto donde sólo es manager agregado no cuenta');
+
+// ---- test_x_carpetas_auto_ubicacion_no_rompe_alta (I1) ----
+// App subida antes que la migración: sin x_carpeta_proyecto, crear un proyecto igual anda.
+q('RENAME TABLE x_carpeta_proyecto TO x_carpeta_proyecto_aparte');
+$logAntes = ini_set('error_log', sys_get_temp_dir() . '/x_carpetas_test_' . getmypid() . '.log');
+try {
+    $r = fx_llamar('POST', '/api/projects', 2, ['type' => 'private', 'name' => 'Sin tabla de carpetas']);
+} finally {
+    ini_set('error_log', (string)$logAntes);
+    q('RENAME TABLE x_carpeta_proyecto_aparte TO x_carpeta_proyecto');
+}
+igual(200, $r->status, 'test_x_carpetas_auto_ubicacion_no_rompe_alta: sin la tabla, POST /api/projects da 200');
+igual(1, $cuenta('project', 'id = ?', [$r->cuerpo['item']['id'] ?? '']), 'test_x_carpetas_auto_ubicacion_no_rompe_alta: el proyecto quedó creado');
+igual(1, $cuenta('project_manager', 'project_id = ?', [$r->cuerpo['item']['id'] ?? '']), 'test_x_carpetas_auto_ubicacion_no_rompe_alta: con su manager');
+$sinTabla = $r->cuerpo['item']['id'] ?? '';
+
+// ---- test_x_carpetas_evento_trae_carpeta (I2) ----
+q('DELETE FROM cambio');
+fx_llamar('PUT', '/api/x/projects/11/folder', 2, ['folderId' => $otra]);
+$fila = json_decode((string)qv("SELECT datos FROM cambio WHERE evento = 'xProjectFolderUpdate' AND project_id = 11"), true);
+igual([['id' => $otra, 'name' => 'Otra bis', 'position' => 10.0]], $fila['included']['xFolders'] ?? null,
+    'test_x_carpetas_evento_trae_carpeta: xProjectFolderUpdate trae la carpeta en included.xFolders');
+fx_llamar('PUT', "/api/x/projects/$sinTabla/folder", 2, ['folderId' => $carpeta['id']]);   // el más reciente de 2, en la carpeta
+q('DELETE FROM cambio');
+$r = fx_llamar('POST', '/api/projects', 2, ['type' => 'private', 'name' => 'Auto con carpeta']);
+$fila = json_decode((string)qv("SELECT datos FROM cambio WHERE evento = 'xProjectFolderUpdate' AND project_id = ?", [$r->cuerpo['item']['id'] ?? '']), true);
+igual($carpeta['id'], $fila['included']['xFolders'][0]['id'] ?? null, 'test_x_carpetas_evento_trae_carpeta: también en la ubicación automática');

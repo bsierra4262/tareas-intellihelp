@@ -95,12 +95,9 @@ function api_proyecto_crear(array $params): never {
 
     $proyectoId = nuevo_id();
     $managerId = nuevo_id();
-    $carpeta = null;
-    $proyecto = en_transaccion(function () use ($in, $u, $proyectoId, $managerId, &$carpeta) {
+    $proyecto = en_transaccion(function () use ($in, $u, $proyectoId, $managerId) {
         insertar_fila('project', ['id' => $proyectoId, 'name' => $in['name'], 'description' => $in['description'] ?? null, 'is_hidden' => 0]);
         insertar_fila('project_manager', ['id' => $managerId, 'project_id' => $proyectoId, 'user_id' => $u['id']]);
-        // Extensión (carpetas del lateral): va a la carpeta del proyecto anterior del mismo creador. No cambia la respuesta.
-        $carpeta = x_carpeta_ubicar_nuevo($proyectoId, (string)$u['id']);
         if ($in['type'] === 'private') {
             return actualizar_fila('project', $proyectoId, ['owner_project_manager_id' => $managerId]);
         }
@@ -108,6 +105,9 @@ function api_proyecto_crear(array $params): never {
     });
     $item = presentar('project', $proyecto);
     emitir_evento('projectCreate', ['item' => $item], null, $u, ['boards' => [], 'project' => $proyectoId, 'users' => []]);
+    // Extensión (carpetas del lateral), ya fuera de la transacción: va a la carpeta del proyecto anterior del mismo
+    // creador. No cambia la respuesta y si falla (p. ej. sin la migración 009) el proyecto igual queda creado.
+    $carpeta = x_carpeta_ubicar_nuevo($proyectoId, (string)$u['id']);
     if ($carpeta !== null) { x_avisar_ubicacion($proyectoId, $carpeta); }
     json(200, [
         'item' => $item,

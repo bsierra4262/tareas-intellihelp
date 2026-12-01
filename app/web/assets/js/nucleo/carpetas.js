@@ -91,6 +91,33 @@ export function posicionAlMover(lista, id, paso) {
   return j === lista.length - 1 ? pos(j) + POS_GAP : (pos(j) + pos(j + 1)) / 2;
 }
 
+/**
+ * Qué carpetas hay que guardar ([{id, position}]) para mover `id` un lugar (`paso` -1 / +1) en `lista` (ya ordenada).
+ * Normalmente una sola (posicionAlMover); si las posiciones están empatadas (o en 0) y el punto medio no la separa de
+ * sus vecinas, se renumera todo en el orden nuevo y van sólo las que cambian. [] si no se puede mover.
+ */
+export function cambiosAlMover(lista, id, paso) {
+  const pos = posicionAlMover(lista, id, paso);
+  if (pos === null) return [];
+  const i = lista.findIndex((c) => texto(c.id) === texto(id));
+  const j = i + paso;
+  const p = (k) => (k < 0 || k >= lista.length ? null : Number(lista[k].position));
+  const [antes, despues] = paso < 0 ? [p(j - 1), p(j)] : [p(j), p(j + 1)];
+  if ((antes === null || pos > antes) && (despues === null || pos < despues)) return [{ id: lista[i].id, position: pos }];
+  const orden = [...lista];
+  [orden[i], orden[j]] = [orden[j], orden[i]];
+  return orden.map((c, k) => ({ id: c.id, position: (k + 1) * POS_GAP }))
+    .filter((c, k) => Number(orden[k].position) !== c.position);
+}
+
+/** Los pliegues sin las claves de carpetas o proyectos que ya no están (así no crecen para siempre). */
+export function podarPliegues(pliegues, idsCarpetas, idsProyectos) {
+  const carpetas = new Set([...idsCarpetas].map(texto));
+  const proyectos = new Set([...idsProyectos].map(texto));
+  return Object.fromEntries(Object.entries(pliegues ?? {}).filter(([k]) => (k.startsWith('c:') && carpetas.has(k.slice(2)))
+    || (k.startsWith('p:') && proyectos.has(k.slice(2)))));
+}
+
 /** ¿Puede cambiar de carpeta el proyecto? Manager del proyecto, o admin si es compartido (como el servidor). */
 export function puedeMoverProyecto(proyecto, managers, usuario) {
   if (managers.some((pm) => texto(pm.projectId) === texto(proyecto.id) && texto(pm.userId) === texto(usuario.id))) return true;

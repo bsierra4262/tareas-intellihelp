@@ -46,21 +46,79 @@ export function aplicarBase(store, { proyectos, fondos = null, estrellas = null,
       quitarSi('stars', (s) => !vigentes.has(String(s.id)));
       for (const s of estrellas.items ?? []) store.upsert('stars', { ...s, id: String(s.boardId) });
     }
-    if (carpetas) {
-      const vigentes = ids(carpetas.items);
-      quitarSi('xFolders', (c) => !vigentes.has(String(c.id)));
-      for (const c of carpetas.items ?? []) store.upsert('xFolders', { ...c, id: String(c.id) });
-      const ubicaciones = carpetas.included?.projectFolders ?? [];
-      const ubicados = new Set(ubicaciones.map((u) => String(u.projectId)));
-      quitarSi('xProjectFolders', (u) => !ubicados.has(String(u.id)));
-      for (const u of ubicaciones) {
-        store.upsert('xProjectFolders', { id: String(u.projectId), projectId: String(u.projectId), folderId: String(u.folderId) });
-      }
-    }
+    if (carpetas) aplicarCarpetas(store, carpetas);
     // Los fondos que vinieron los pone aplicarFondosTableros (pantallas/tablero/fondos.js); acá sólo se purga.
     if (fondos) {
       const vigentes = ids(fondos.items);
       quitarSi('xBoards', (x) => !vigentes.has(String(x.id)));
     }
   });
+}
+
+/** Pone en el store la respuesta de GET /api/x/folders y quita las carpetas y ubicaciones que no vinieron. */
+export function aplicarCarpetas(store, carpetas) {
+  store.lote(() => {
+    const vigentes = ids(carpetas?.items);
+    for (const c of valores(store.estado, 'xFolders')) if (!vigentes.has(String(c.id))) store.quitar('xFolders', c.id);
+    for (const c of carpetas?.items ?? []) store.upsert('xFolders', { ...c, id: String(c.id) });
+    const ubicaciones = carpetas?.included?.projectFolders ?? [];
+    const ubicados = new Set(ubicaciones.map((u) => String(u.projectId)));
+    for (const u of valores(store.estado, 'xProjectFolders')) if (!ubicados.has(String(u.id))) store.quitar('xProjectFolders', u.id);
+    for (const u of ubicaciones) {
+      store.upsert('xProjectFolders', { id: String(u.projectId), projectId: String(u.projectId), folderId: String(u.folderId) });
+    }
+  });
+}
+
+/**
+ * Las carpetas sólo llegan con la base o con el evento de ubicación. Si aparece un proyecto que no estaba (me sumaron a
+ * un tablero de un proyecto que ya está en una carpeta: no hay evento de carpeta para mí) o una ubicación con una
+ * carpeta que no tengo, se piden otra vez (una vez por proyecto o carpeta, con `espera` ms para juntar los cambios).
+ * Devuelve cómo dejar de vigilar.
+ */
+export function vigilarCarpetas({ store, pedir, espera = 300 }) {
+  const vistos = new Set(valores(store.estado, 'projects').map((p) => String(p.id)));
+  const intentadas = new Set();
+  let timer = null;
+  let enVuelo = false;
+  let otraVez = false;
+  let parado = false;
+
+  async function traer() {
+    timer = null;
+    if (enVuelo) { otraVez = true; return; }
+    enVuelo = true;
+    try {
+      const r = await pedir('GET', '/api/x/folders');
+      if (!parado) aplicarCarpetas(store, r);
+    } catch (e) {
+      console.warn('carpetas:', e);
+    } finally {
+      enVuelo = false;
+      if (otraVez && !parado) { otraVez = false; programar(); }
+    }
+  }
+  function programar() {
+    if (!timer && !parado) timer = setTimeout(traer, espera);
+  }
+  const quitar = store.suscribir((estado) => {
+    let falta = false;
+    for (const id of estado.projects?.keys() ?? []) {
+      if (esTemporal(id) || vistos.has(String(id))) continue;
+      vistos.add(String(id));
+      falta = true;
+    }
+    for (const u of estado.xProjectFolders?.values() ?? []) {
+      const c = String(u.folderId);
+      if (estado.xFolders?.has(c) || intentadas.has(c)) continue;
+      intentadas.add(c);
+      falta = true;
+    }
+    if (falta) programar();
+  });
+  return () => {
+    parado = true;
+    clearTimeout(timer);
+    quitar();
+  };
 }

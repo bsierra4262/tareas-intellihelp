@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearStore } from '../../app/web/assets/js/nucleo/store.js';
-import { aplicarBase } from '../../app/web/assets/js/nucleo/base.js';
+import { aplicarBase, vigilarCarpetas } from '../../app/web/assets/js/nucleo/base.js';
 import { capacidades } from '../../app/web/assets/js/nucleo/permisos.js';
 import { datosLateral } from '../../app/web/assets/js/pantallas/shell.js';
 
@@ -119,4 +119,36 @@ test('carpetas (GET /api/x/folders): entran al store; en un resync se va lo que 
   aplicarBase(store, { proyectos: respuesta(), carpetas: null }, yo.id);
   assert.deepEqual([...e.xFolders.keys()], ['1']);
   assert.deepEqual([...e.xProjectFolders.keys()], ['10']);
+});
+
+test('vigilarCarpetas: un proyecto nuevo o una carpeta desconocida piden GET /api/x/folders una vez', async () => {
+  const store = cargada();
+  const pedidos = [];
+  const respuesta = { items: [{ id: '7', name: 'Tareas ITHOS', position: 1 }], included: { projectFolders: [{ projectId: '30', folderId: '7' }] } };
+  const pedir = async (m, ruta) => { pedidos.push(`${m} ${ruta}`); return respuesta; };
+  const parar = vigilarCarpetas({ store, pedir, espera: 1 });
+  const esperar = () => new Promise((ok) => setTimeout(ok, 20));
+  store.upsert('stars', { id: '101', boardId: '101', position: 9 }); // nada que ver con carpetas
+  await esperar();
+  assert.deepEqual(pedidos, []);
+  // Me sumaron a un tablero de un proyecto que ya estaba en una carpeta: el proyecto aparece (sin evento de carpeta).
+  store.upsert('projects', { id: '30', name: 'Diciembre' });
+  await esperar();
+  assert.deepEqual(pedidos, ['GET /api/x/folders']);
+  assert.equal(store.estado.xFolders.get('7').name, 'Tareas ITHOS');
+  assert.equal(store.estado.xProjectFolders.get('30').folderId, '7');
+  // Una ubicación con carpeta desconocida: un pedido; si sigue sin venir, no insiste.
+  store.upsert('xProjectFolders', { id: '10', projectId: '10', folderId: '99' });
+  await esperar();
+  store.upsert('xProjectFolders', { id: '20', projectId: '20', folderId: '99' });
+  await esperar();
+  assert.equal(pedidos.length, 2);
+  // Un proyecto temporal (creado acá, sin respuesta) no cuenta.
+  store.upsert('projects', { id: 'tmp-1', name: 'x' });
+  await esperar();
+  assert.equal(pedidos.length, 2);
+  parar();
+  store.upsert('projects', { id: '31', name: 'Otro' });
+  await esperar();
+  assert.equal(pedidos.length, 2);
 });

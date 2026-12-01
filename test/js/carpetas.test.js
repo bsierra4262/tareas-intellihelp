@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparLateral, plegadoPorDefecto, estaPlegado, leerPliegues, guardarPliegues, posicionAlMover, puedeMoverProyecto,
+  cambiosAlMover, podarPliegues,
 } from '../../app/web/assets/js/nucleo/carpetas.js';
 
 const esp = (id, createdAt, extra = {}) => ({ proyecto: { id, name: `P${id}`, createdAt, ...extra }, tableros: [], esManager: false });
@@ -101,4 +102,23 @@ test('puedeMoverProyecto: manager del proyecto, o admin si el proyecto es compar
   assert.equal(puedeMoverProyecto({ id: '1', ownerProjectManagerId: 'x' }, managers, { id: '8', role: 'admin' }), false);
   assert.equal(puedeMoverProyecto({ id: '1', ownerProjectManagerId: null }, managers, { id: '8', role: 'admin' }), true);
   assert.equal(puedeMoverProyecto({ id: '1', ownerProjectManagerId: null }, managers, { id: '8', role: 'projectOwner' }), false);
+});
+
+test('cambiosAlMover: entre vecinas, una sola carpeta; con posiciones empatadas, renumera las que hagan falta', () => {
+  const lista = [{ id: 'a', position: 100 }, { id: 'b', position: 200 }, { id: 'c', position: 300 }];
+  assert.deepEqual(cambiosAlMover(lista, 'b', -1), [{ id: 'b', position: 50 }]);
+  assert.deepEqual(cambiosAlMover(lista, 'a', -1), []);
+  // Tres creadas en el mismo instante (misma posición): el punto medio no separa la del medio.
+  const empate = [{ id: 'a', position: 65536 }, { id: 'b', position: 65536 }, { id: 'c', position: 65536 }];
+  // Se renumera en el orden nuevo (a, c, b); las que ya tienen su número no se mandan.
+  assert.deepEqual(cambiosAlMover(empate, 'c', -1), [{ id: 'c', position: 131072 }, { id: 'b', position: 196608 }]);
+  assert.deepEqual(cambiosAlMover(empate, 'a', 1), [{ id: 'a', position: 131072 }, { id: 'c', position: 196608 }]);
+  // Arriba de todo con posición 0: 0/2 = 0 no la separa.
+  const cero = [{ id: 'a', position: 0 }, { id: 'b', position: 5 }];
+  assert.deepEqual(cambiosAlMover(cero, 'b', -1), [{ id: 'b', position: 65536 }, { id: 'a', position: 131072 }]);
+});
+
+test('podarPliegues: sólo quedan las claves de carpetas y proyectos que existen', () => {
+  assert.deepEqual(podarPliegues({ 'c:1': true, 'c:2': false, 'p:9': true, 'p:10': false, raro: true }, ['1'], ['10']),
+    { 'c:1': true, 'p:10': false });
 });
